@@ -1,0 +1,19 @@
+{
+  "name": "Aether Chess — 3D Lichess Tabletop",
+  "short_name": "Aether Chess",
+  "description": "High-detail 3D & HD-2D Pixel Lichess client with sculpted warriors, Move-Wheel animations, and extensive QOL.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0a0b0d",
+  "theme_color": "#141518",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "aether-chess-3d",
+  "version": "1.0.0",
+  "description": "Aether Chess — 4K 3D & HD-2D Pixel Lichess Client",
+  "private": true,
+  "scripts": {
+    "prepare:www": "node scripts/prepare-www.mjs",
+    "android:init": "npm run prepare:www && npx cap add android",
+    "android:sync": "npm run prepare:www && npx cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.0",
+    "chess.js": "1.0.0-beta.8",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0"
+  }
+}

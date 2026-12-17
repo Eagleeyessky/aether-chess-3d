@@ -1,0 +1,907 @@
+import * as THREE from 'three';
+import { createParticleSprite, createPixelSparkSprite } from './textures.js';
+import { buildGhostSilhouette } from './pieces.js';
+
+const MAX_SHARDS = 180;
+const MAX_PARTICLES = 720;
+
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+
+export class VFXManager {
+  constructor(scene, theme) {
+    this.scene = scene;
+    this.theme = theme;
+    this.sprite = createParticleSprite();
+    this.qualityScale = 1.0;
+
+    this.shockwaves = [];
+    this.slashes = [];
+    this.wakes = [];
+    this.ghosts = [];
+    this.wheels = [];
+    this.beams = [];
+    this.bolts = [];
+    this.lights = [];
+
+    this.annotationsGroup = new THREE.Group();
+    this.hintsGroup = new THREE.Group();
+    this.scene.add(this.annotationsGroup);
+    this.scene.add(this.hintsGroup);
+
+    this.initShardPool();
+    this.initParticlePool();
+  }
+
+  // ==================== ZERO-ALLOCATION INSTANCED SHARD POOL (1 DRAW CALL) ====================
+  initShardPool() {
+    const geo = new THREE.OctahedronGeometry(0.095, 0);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x332211,
+      emissiveIntensity: 0.65,
+      metalness: 0.78,
+      roughness: 0.18,
+      flatShading: true,
+    });
+    this.shardInstanced = new THREE.InstancedMesh(geo, mat, MAX_SHARDS);
+    this.shardInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shardInstanced.frustumCulled = false;
+
+    this.shardPool = [];
+    _dummy.scale.setScalar(0);
+    _dummy.updateMatrix();
+    for (let i = 0; i < MAX_SHARDS; i++) {
+      this.shardInstanced.setMatrixAt(i, _dummy.matrix);
+      this.shardInstanced.setColorAt(i, _color.setHex(0xffffff));
+      this.shardPool.push({
+        active: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+        rotVel: new THREE.Vector3(),
+        baseScale: 1,
+        life: 0,
+        duration: 1,
+      });
+    }
+    this.shardCursor = 0;
+    this.scene.add(this.shardInstanced);
+  }
+
+  // ==================== ZERO-ALLOCATION GPU PARTICLE BUFFER (1 DRAW CALL) ====================
+  initParticlePool() {
+    const positions = new Float32Array(MAX_PARTICLES * 3);
+    const colors = new Float32Array(MAX_PARTICLES * 3);
+    const sizes = new Float32Array(MAX_PARTICLES);
+
+    this.particleGeo = new THREE.BufferGeometry();
+    this.particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    this.particleGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+
+    // Custom crisp additive point shader for per-particle size & smooth fade
+    this.particleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        pointTexture: { value: this.sprite },
+      },
+      vertexShader: `
+        attribute float size;
+        varying vec3 vColor;
+        void main() {
+          vColor = color;
+          vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = size * (280.0 / max(1.0, -mvPosition.z));
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D pointTexture;
+        varying vec3 vColor;
+        void main() {
+          vec4 tex = texture2D(pointTexture, gl_PointCoord);
+          if (tex.a < 0.02) discard;
+          gl_FragColor = vec4(vColor * tex.rgb, tex.a);
+        }
+      `,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      vertexColors: true,
+    });
+
+    this.particlePoints = new THREE.Points(this.particleGeo, this.particleMat);
+    this.particlePoints.frustumCulled = false;
+    this.scene.add(this.particlePoints);
+
+    this.particlePool = [];
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      this.particlePool.push({
+        active: false,
+        pos: new THREE.Vector3(0, -100, 0),
+        vel: new THREE.Vector3(),
+        gravity: -6,
+        baseColor: new THREE.Color(1, 1, 1),
+        baseSize: 0.25,
+        life: 0,
+        duration: 1,
+        vortexCenter: null,
+      });
+      positions[i * 3 + 1] = -100;
+    }
+    this.particleCursor = 0;
+  }
+
+  setTheme(theme) {
+    this.theme = theme;
+  }
+
+  setQuality(mode) {
+    this.qualityScale = mode === 'ultra' ? 1.0 : mode === 'high' ? 0.65 : 0.35;
+  }
+
+  setPixelStyle(enabled) {
+    if (this.particleMat) {
+      this.particleMat.uniforms.pointTexture.value = enabled ? createPixelSparkSprite() : this.sprite;
+    }
+  }
+
+  allocParticle(pos, colorHex, vel, opts = {}) {
+    const slot = this.particlePool[this.particleCursor];
+    this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+
+    slot.active = true;
+    slot.pos.copy(pos);
+    slot.vel.copy(vel);
+    slot.gravity = opts.gravity ?? -6.2;
+    slot.baseColor.setHex(colorHex);
+    slot.baseSize = opts.size ?? 0.32;
+    slot.life = 0;
+    slot.duration = opts.duration ?? 0.9;
+    slot.vortexCenter = opts.vortexCenter ? opts.vortexCenter.clone() : null;
+  }
+
+  spawnFlashLight(pos, color, intensity = 6.0, duration = 0.45, distance = 9) {
+    // Cap simultaneous dynamic point lights for performance
+    if (this.lights.length >= 4) {
+      const oldest = this.lights.shift();
+      this.scene.remove(oldest.light);
+    }
+    const light = new THREE.PointLight(color, intensity, distance, 1.8);
+    light.position.set(pos.x, pos.y + 0.75, pos.z);
+    this.scene.add(light);
+    this.lights.push({ light, maxIntensity: intensity, life: 0, duration });
+  }
+
+  spawnShockwave(pos, color, maxRadius = 2.6, duration = 0.6, yOffset = 0.08) {
+    const geo = new THREE.RingGeometry(0.20, 0.34, 36);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, yOffset, pos.z);
+    this.scene.add(mesh);
+    this.shockwaves.push({ mesh, maxRadius, life: 0, duration });
+  }
+
+  // NEW EFFECT: 3D Mechanical/Arcane Move-Wheel (Launch Bearing Gear, Traveling Cyclone Wheel, or Landing Lock)
+  spawnMoveWheel(pos, colorHex, opts = {}) {
+    const mode = opts.mode || 'launch'; // 'launch' | 'land' | 'vertical'
+    const dir = opts.dir || new THREE.Vector3(0, 0, 1);
+    const radius = opts.radius ?? 0.52;
+    const duration = opts.duration ?? 0.56;
+
+    const group = new THREE.Group();
+    group.position.set(pos.x, opts.y ?? 0.06, pos.z);
+    if (mode === 'vertical') {
+      group.rotation.y = Math.atan2(dir.x, dir.z);
+    }
+
+    const matMain = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const matBright = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+
+    const outerRingGeo = new THREE.RingGeometry(radius * 0.82, radius, 24);
+    const innerRingGeo = new THREE.RingGeometry(radius * 0.42, radius * 0.54, 12);
+    if (mode !== 'vertical') {
+      outerRingGeo.rotateX(-Math.PI / 2);
+      innerRingGeo.rotateX(-Math.PI / 2);
+    }
+
+    const outer = new THREE.Mesh(outerRingGeo, matMain);
+    const inner = new THREE.Mesh(innerRingGeo, matBright);
+
+    // 8 radial clockwork wheel spokes / gear teeth
+    const spokeGeo = new THREE.BoxGeometry(0.036, 0.014, radius * 0.36);
+    const outerWheel = new THREE.Group();
+    outerWheel.add(outer);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tooth = new THREE.Mesh(spokeGeo, matMain);
+      if (mode === 'vertical') {
+        tooth.position.set(Math.cos(a) * radius * 0.72, Math.sin(a) * radius * 0.72, 0);
+        tooth.rotation.z = a + Math.PI / 2;
+        tooth.rotation.x = Math.PI / 2;
+      } else {
+        tooth.position.set(Math.cos(a) * radius * 0.72, 0.005, Math.sin(a) * radius * 0.72);
+        tooth.rotation.y = -a + Math.PI / 2;
+      }
+      outerWheel.add(tooth);
+    }
+
+    // Directional bearing chevron locking onto travel vector
+    const pointerGeo = new THREE.ConeGeometry(0.11, 0.24, 3);
+    pointerGeo.rotateX(Math.PI / 2);
+    const pointer = new THREE.Mesh(pointerGeo, matBright);
+    if (mode !== 'vertical') {
+      const yaw = Math.atan2(dir.x, dir.z);
+      pointer.position.set(Math.sin(yaw) * (radius + 0.14), 0.02, Math.cos(yaw) * (radius + 0.14));
+      pointer.rotation.y = yaw;
+      group.add(pointer);
+    }
+
+    group.add(outerWheel, inner);
+    this.scene.add(group);
+    this.wheels.push({
+      group,
+      outerWheel,
+      inner,
+      mats: [matMain, matBright],
+      geos: [outerRingGeo, innerRingGeo, spokeGeo, pointerGeo],
+      mode,
+      life: 0,
+      duration,
+    });
+  }
+
+  // Build an attachable spinning Cyclone Wheel disk carried underneath moving pieces
+  createAttachedWheel(colorHex, radius = 0.48) {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ringGeo = new THREE.RingGeometry(radius * 0.72, radius, 16);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeo, mat);
+    group.add(ring);
+
+    const toothGeo = new THREE.BoxGeometry(0.04, 0.015, radius * 0.42);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const spoke = new THREE.Mesh(toothGeo, mat);
+      spoke.position.set(Math.cos(a) * radius * 0.62, 0.004, Math.sin(a) * radius * 0.62);
+      spoke.rotation.y = -a + Math.PI / 2;
+      group.add(spoke);
+    }
+    group.userData = { mat, geos: [ringGeo, toothGeo] };
+    return group;
+  }
+
+  disposeAttachedWheel(wheel) {
+    if (!wheel) return;
+    if (wheel.parent) wheel.parent.remove(wheel);
+    if (wheel.userData?.mat) wheel.userData.mat.dispose();
+    if (wheel.userData?.geos) wheel.userData.geos.forEach((g) => g.dispose());
+  }
+
+  // NEW EFFECT: Curved Warrior Crescent Blade Slash tearing through impact point!
+  spawnBladeSlash(pos, dirVec, colorHex) {
+    const slashGroup = new THREE.Group();
+    slashGroup.position.set(pos.x, 0.72, pos.z);
+
+    const yaw = Math.atan2(dirVec.x, dirVec.z);
+    slashGroup.rotation.y = yaw;
+
+    // Two intersecting razor crescent arcs
+    const arcGeo = new THREE.RingGeometry(0.55, 0.96, 28, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    const mat1 = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 1.0,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const arc1 = new THREE.Mesh(arcGeo, mat1);
+    arc1.rotation.set(Math.PI * 0.32, 0, -0.45);
+    slashGroup.add(arc1);
+
+    const mat2 = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.95,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const arc2 = new THREE.Mesh(arcGeo, mat2);
+    arc2.scale.setScalar(0.84);
+    arc2.rotation.set(-Math.PI * 0.25, 0.2, 0.65);
+    slashGroup.add(arc2);
+
+    this.scene.add(slashGroup);
+    this.slashes.push({ group: slashGroup, mats: [mat1, mat2], geo: arcGeo, life: 0, duration: 0.34 });
+  }
+
+  // NEW EFFECT: Luminous Ground Energy Wake Ribbon left behind sliding pieces
+  spawnGroundWake(fromPos, toPos, colorHex) {
+    const dir = new THREE.Vector3().subVectors(toPos, fromPos);
+    dir.y = 0;
+    const len = dir.length();
+    if (len < 0.4) return;
+
+    const geo = new THREE.PlaneGeometry(0.32, len);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    const mid = new THREE.Vector3().addVectors(fromPos, toPos).multiplyScalar(0.5);
+    mesh.position.set(mid.x, 0.045, mid.z);
+    mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    this.scene.add(mesh);
+    this.wakes.push({ mesh, life: 0, duration: 0.72 });
+  }
+
+  // NEW EFFECT: Holographic Phantom Afterimage (for Knight vault leaps!)
+  spawnGhostAfterimage(type, color, worldPos, rotationEuler, tintHex) {
+    if (this.qualityScale < 0.5) return;
+    const ghost = buildGhostSilhouette(type, color, tintHex);
+    ghost.position.copy(worldPos);
+    ghost.rotation.copy(rotationEuler);
+    this.scene.add(ghost);
+    this.ghosts.push({ group: ghost, mat: ghost.userData.ghostMat, life: 0, duration: 0.44 });
+  }
+
+  // NEW EFFECT: Castling Twin-Portal Energy Bridge
+  spawnCastleBridge(kingPos, rookPos, colorHex) {
+    this.spawnShockwave(kingPos, colorHex, 1.6, 0.55, 0.09);
+    this.spawnShockwave(rookPos, colorHex, 1.6, 0.55, 0.09);
+
+    const mid = new THREE.Vector3().addVectors(kingPos, rookPos).multiplyScalar(0.5);
+    mid.y += 1.45;
+    const curve = new THREE.QuadraticBezierCurve3(
+      kingPos.clone().add(new THREE.Vector3(0, 0.15, 0)),
+      mid,
+      rookPos.clone().add(new THREE.Vector3(0, 0.15, 0))
+    );
+    const geo = new THREE.TubeGeometry(curve, 24, 0.055, 6, false);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    this.scene.add(mesh);
+    this.bolts.push({ mesh, life: 0, duration: 0.78 });
+  }
+
+  spawnParticles(pos, colorHex, count = 28, opts = {}) {
+    const n = Math.max(4, Math.round(count * this.qualityScale));
+    const speed = opts.speed ?? 3.8;
+    const upward = opts.upward ?? 3.2;
+    const duration = opts.life ?? 0.9;
+    const size = opts.size ?? 0.34;
+    const gravity = opts.gravity ?? -6.2;
+    const spread = opts.spread ?? 0.32;
+
+    const p = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      p.set(
+        pos.x + (Math.random() - 0.5) * spread,
+        pos.y + 0.25 + Math.random() * 0.65,
+        pos.z + (Math.random() - 0.5) * spread
+      );
+      const angle = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      v.set(Math.cos(angle) * spd, upward * (0.4 + Math.random() * 0.9), Math.sin(angle) * spd);
+      this.allocParticle(p, colorHex, v, {
+        gravity,
+        size: size * (0.65 + Math.random() * 0.75),
+        duration: duration * (0.7 + Math.random() * 0.55),
+        vortexCenter: opts.vortexCenter,
+      });
+    }
+  }
+
+  spawnTrailSpark(pos, colorHex) {
+    if (Math.random() > this.qualityScale) return;
+    const p = new THREE.Vector3(
+      pos.x + (Math.random() - 0.5) * 0.16,
+      pos.y + 0.18 + Math.random() * 0.25,
+      pos.z + (Math.random() - 0.5) * 0.16
+    );
+    const v = new THREE.Vector3(
+      (Math.random() - 0.5) * 0.5,
+      0.65 + Math.random() * 0.45,
+      (Math.random() - 0.5) * 0.5
+    );
+    this.allocParticle(p, colorHex, v, {
+      gravity: -0.5,
+      size: 0.26 + Math.random() * 0.22,
+      duration: 0.35 + Math.random() * 0.18,
+    });
+  }
+
+  // Over-the-Top Warrior Duel Capture Shatter (Zero-Allocation Instanced Shards + Blade Slash!)
+  spawnCaptureExplosion(pos, capturedColor, attackDir = new THREE.Vector3(0, 0, 1)) {
+    const pieceHex = capturedColor === 'w' ? this.theme.whitePieceColor : this.theme.blackPieceColor;
+    const accentHex = capturedColor === 'w' ? this.theme.whitePieceAccent : this.theme.blackPieceAccent;
+    const burstHex = this.theme.captureColor;
+
+    // 1. Razor Crescent Blade Slash!
+    this.spawnBladeSlash(pos, attackDir, burstHex);
+
+    // 2. Pooled Instanced Physics Shards
+    const shardCount = Math.max(12, Math.round(34 * this.qualityScale));
+    for (let i = 0; i < shardCount; i++) {
+      const idx = this.shardCursor;
+      this.shardCursor = (this.shardCursor + 1) % MAX_SHARDS;
+      const s = this.shardPool[idx];
+
+      s.active = true;
+      s.pos.set(
+        pos.x + (Math.random() - 0.5) * 0.36,
+        0.22 + Math.random() * 1.0,
+        pos.z + (Math.random() - 0.5) * 0.36
+      );
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 2.2 + Math.random() * 4.8;
+      s.vel.set(Math.cos(angle) * speed, 2.8 + Math.random() * 5.2, Math.sin(angle) * speed);
+      s.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      s.rotVel.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
+      s.baseScale = 0.65 + Math.random() * 1.15;
+      s.life = 0;
+      s.duration = 1.05 + Math.random() * 0.65;
+
+      const shardCol = i % 3 === 0 ? burstHex : i % 3 === 1 ? accentHex : pieceHex;
+      this.shardInstanced.setColorAt(idx, _color.setHex(shardCol));
+    }
+    if (this.shardInstanced.instanceColor) this.shardInstanced.instanceColor.needsUpdate = true;
+
+    // 3. Twin expanding shockwave rings
+    this.spawnShockwave(pos, burstHex, 2.9, 0.58, 0.085);
+    this.spawnShockwave(pos, accentHex, 1.9, 0.42, 0.14);
+
+    // 4. Radial GPU spark shower
+    this.spawnParticles(pos, burstHex, 52, { speed: 4.8, upward: 4.5, life: 0.95, size: 0.40 });
+    this.spawnParticles(pos, accentHex, 30, { speed: 3.3, upward: 5.8, life: 1.15, size: 0.32 });
+
+    // 5. Dynamic impact flash light
+    this.spawnFlashLight(pos, burstHex, 8.0, 0.48, 10);
+  }
+
+  // Ascension Forge Pillar for Pawn Promotion
+  spawnPromotionBeam(pos) {
+    const color = this.theme.promoColor;
+    const pillarGeo = new THREE.CylinderGeometry(0.16, 0.62, 13, 16, 1, true);
+    const pillarMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(pillarGeo, pillarMat);
+    mesh.position.set(pos.x, 6.5, pos.z);
+    this.scene.add(mesh);
+    this.beams.push({ mesh, life: 0, duration: 1.25 });
+
+    this.spawnShockwave(pos, color, 3.8, 0.92, 0.09);
+    this.spawnShockwave(pos, 0xffffff, 2.4, 0.62, 0.16);
+    this.spawnParticles(pos, color, 65, {
+      speed: 2.4,
+      upward: 6.4,
+      gravity: -1.4,
+      life: 1.45,
+      size: 0.42,
+      vortexCenter: pos,
+    });
+    this.spawnFlashLight(pos, color, 9.5, 1.1, 13);
+  }
+
+  // Jagged Electric Lightning Arc from checking warrior to King
+  spawnCheckLightning(fromPos, toPos, color = null) {
+    const boltColor = color ?? this.theme.checkColor;
+    const segments = 14;
+    const start = fromPos.clone().add(new THREE.Vector3(0, 1.0, 0));
+    const end = toPos.clone().add(new THREE.Vector3(0, 1.45, 0));
+
+    for (let b = 0; b < 2; b++) {
+      const points = [];
+      for (let i = 0; i <= segments; i++) {
+        const t = i / segments;
+        const p = new THREE.Vector3().lerpVectors(start, end, t);
+        if (i > 0 && i < segments) {
+          const jitter = 0.30 * Math.sin(t * Math.PI);
+          p.x += (Math.random() - 0.5) * jitter * 2;
+          p.y += Math.sin(t * Math.PI) * 0.8 + (Math.random() - 0.5) * jitter * 1.6;
+          p.z += (Math.random() - 0.5) * jitter * 2;
+        }
+        points.push(p);
+      }
+      const curve = new THREE.CatmullRomCurve3(points);
+      const geo = new THREE.TubeGeometry(curve, 22, b === 0 ? 0.044 : 0.022, 5, false);
+      const mat = new THREE.MeshBasicMaterial({
+        color: b === 0 ? boltColor : 0xffffff,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      this.scene.add(mesh);
+      this.bolts.push({ mesh, life: 0, duration: 0.78 });
+    }
+
+    this.spawnShockwave(toPos, boltColor, 2.4, 0.65, 0.09);
+    this.spawnParticles(toPos, boltColor, 32, { speed: 3.1, upward: 3.8, life: 0.85, size: 0.36 });
+    this.spawnFlashLight(toPos, boltColor, 7.5, 0.6, 11);
+  }
+
+  // Celebratory Fireworks Fountain
+  spawnVictoryFireworks(centerPos = new THREE.Vector3(0, 0, 0)) {
+    const colors = [this.theme.particleColorA, this.theme.particleColorB, this.theme.promoColor, 0xffffff];
+    for (let burst = 0; burst < 6; burst++) {
+      setTimeout(() => {
+        const offset = new THREE.Vector3(
+          centerPos.x + (Math.random() - 0.5) * 6.8,
+          1.8 + Math.random() * 3.0,
+          centerPos.z + (Math.random() - 0.5) * 6.8
+        );
+        const col = colors[burst % colors.length];
+        this.spawnParticles(offset, col, 64, { speed: 5.2, upward: 3.2, gravity: -4.2, life: 1.55, size: 0.44 });
+        this.spawnFlashLight(offset, col, 6.5, 0.7, 13);
+      }, burst * 260);
+    }
+  }
+
+  // Elevated Sharp 3D Arrow Mesh (for user annotations, hints, premoves)
+  createArrowMesh(fromPos, toPos, colorHex, opacity = 0.88, yHeight = 0.24) {
+    const group = new THREE.Group();
+    const dir = new THREE.Vector3().subVectors(toPos, fromPos);
+    dir.y = 0;
+    const len = dir.length();
+    if (len < 0.2) return group;
+
+    const unit = dir.clone().normalize();
+    const headLen = Math.min(0.46, len * 0.35);
+    const shaftLen = Math.max(0.1, len - headLen - 0.14);
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.9,
+      roughness: 0.18,
+      metalness: 0.4,
+      transparent: true,
+      opacity,
+      flatShading: true,
+    });
+
+    const shaftGeo = new THREE.BoxGeometry(0.14, 0.05, shaftLen);
+    const shaft = new THREE.Mesh(shaftGeo, mat);
+    const shaftMid = fromPos.clone().addScaledVector(unit, 0.1 + shaftLen / 2);
+    shaft.position.set(shaftMid.x, yHeight, shaftMid.z);
+    shaft.lookAt(toPos.x, yHeight, toPos.z);
+    group.add(shaft);
+
+    const headGeo = new THREE.ConeGeometry(0.23, headLen, 4);
+    headGeo.rotateX(Math.PI / 2);
+    headGeo.rotateZ(Math.PI / 4);
+    const head = new THREE.Mesh(headGeo, mat);
+    const headPos = fromPos.clone().addScaledVector(unit, 0.1 + shaftLen + headLen * 0.45);
+    head.position.set(headPos.x, yHeight, headPos.z);
+    head.lookAt(toPos.x + unit.x, yHeight, toPos.z + unit.z);
+    group.add(head);
+
+    return group;
+  }
+
+  createSquareRingMesh(pos, colorHex, opacity = 0.92) {
+    const geo = new THREE.RingGeometry(0.37, 0.46, 8);
+    geo.rotateX(-Math.PI / 2);
+    geo.rotateY(Math.PI / 8);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, 0.08, pos.z);
+    return mesh;
+  }
+
+  clearGroup(group) {
+    while (group.children.length > 0) {
+      const obj = group.children.pop();
+      obj.traverse((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+      });
+    }
+  }
+
+  clearAnnotations() {
+    this.clearGroup(this.annotationsGroup);
+  }
+
+  clearHints() {
+    this.clearGroup(this.hintsGroup);
+  }
+
+  setHintArrow(fromPos, toPos, color = 0x48e5c2) {
+    this.clearHints();
+    if (!fromPos || !toPos) return;
+    this.hintsGroup.add(this.createArrowMesh(fromPos, toPos, color, 0.85, 0.34));
+  }
+
+  update(dt) {
+    // 1. Update Instanced Shard Pool (1 draw call!)
+    let shardDirty = false;
+    for (let i = 0; i < MAX_SHARDS; i++) {
+      const s = this.shardPool[i];
+      if (!s.active) continue;
+      shardDirty = true;
+      s.life += dt;
+      if (s.life >= s.duration) {
+        s.active = false;
+        _dummy.scale.setScalar(0);
+        _dummy.updateMatrix();
+        this.shardInstanced.setMatrixAt(i, _dummy.matrix);
+        continue;
+      }
+
+      s.vel.y -= 14.5 * dt;
+      s.pos.addScaledVector(s.vel, dt);
+      s.rot.x += s.rotVel.x * dt;
+      s.rot.y += s.rotVel.y * dt;
+      s.rot.z += s.rotVel.z * dt;
+
+      if (s.pos.y < 0.08 && Math.abs(s.pos.x) < 4.6 && Math.abs(s.pos.z) < 4.6) {
+        s.pos.y = 0.08;
+        s.vel.y = Math.abs(s.vel.y) * 0.44;
+        s.vel.x *= 0.72;
+        s.vel.z *= 0.72;
+      }
+
+      const t = s.life / s.duration;
+      const sc = t > 0.55 ? s.baseScale * Math.max(0, 1 - (t - 0.55) / 0.45) : s.baseScale;
+      _dummy.position.copy(s.pos);
+      _dummy.rotation.copy(s.rot);
+      _dummy.scale.setScalar(sc);
+      _dummy.updateMatrix();
+      this.shardInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    if (shardDirty) this.shardInstanced.instanceMatrix.needsUpdate = true;
+
+    // 2. Update GPU Particle Pool (1 draw call!)
+    const posArr = this.particleGeo.attributes.position.array;
+    const colArr = this.particleGeo.attributes.color.array;
+    const sizeArr = this.particleGeo.attributes.size.array;
+    let pDirty = false;
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const p = this.particlePool[i];
+      if (!p.active) continue;
+      pDirty = true;
+      p.life += dt;
+      if (p.life >= p.duration) {
+        p.active = false;
+        sizeArr[i] = 0;
+        posArr[i * 3 + 1] = -100;
+        continue;
+      }
+
+      p.vel.y += p.gravity * dt;
+      if (p.vortexCenter) {
+        const dx = p.pos.x - p.vortexCenter.x;
+        const dz = p.pos.z - p.vortexCenter.z;
+        p.pos.x += (-dz * 5.6 - dx * 0.85) * dt;
+        p.pos.z += (dx * 5.6 - dz * 0.85) * dt;
+        p.pos.y += p.vel.y * dt * 0.68;
+      } else {
+        p.pos.addScaledVector(p.vel, dt);
+      }
+
+      const t = p.life / p.duration;
+      const fade = Math.max(0, 1 - t * t);
+      posArr[i * 3] = p.pos.x;
+      posArr[i * 3 + 1] = p.pos.y;
+      posArr[i * 3 + 2] = p.pos.z;
+      colArr[i * 3] = p.baseColor.r * fade;
+      colArr[i * 3 + 1] = p.baseColor.g * fade;
+      colArr[i * 3 + 2] = p.baseColor.b * fade;
+      sizeArr[i] = p.baseSize * (1 - t * 0.6);
+    }
+    if (pDirty) {
+      this.particleGeo.attributes.position.needsUpdate = true;
+      this.particleGeo.attributes.color.needsUpdate = true;
+      this.particleGeo.attributes.size.needsUpdate = true;
+    }
+
+    // 3. Update Blade Slashes
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const sl = this.slashes[i];
+      sl.life += dt;
+      if (sl.life >= sl.duration) {
+        this.scene.remove(sl.group);
+        sl.geo.dispose();
+        sl.mats.forEach((m) => m.dispose());
+        this.slashes.splice(i, 1);
+        continue;
+      }
+      const t = sl.life / sl.duration;
+      const ease = 1 - Math.pow(1 - t, 3);
+      sl.group.scale.setScalar(0.55 + ease * 1.45);
+      sl.group.rotation.y += dt * 7.5;
+      sl.mats.forEach((m) => { m.opacity = (1 - t) * 1.0; });
+    }
+
+    // 4. Update Ground Energy Wakes
+    for (let i = this.wakes.length - 1; i >= 0; i--) {
+      const w = this.wakes[i];
+      w.life += dt;
+      if (w.life >= w.duration) {
+        this.scene.remove(w.mesh);
+        w.mesh.geometry.dispose();
+        w.mesh.material.dispose();
+        this.wakes.splice(i, 1);
+        continue;
+      }
+      const t = w.life / w.duration;
+      w.mesh.material.opacity = (1 - t) * 0.65;
+      w.mesh.scale.x = 1 - t * 0.65;
+    }
+
+    // 5. Update Knight Phantom Afterimages
+    for (let i = this.ghosts.length - 1; i >= 0; i--) {
+      const g = this.ghosts[i];
+      g.life += dt;
+      if (g.life >= g.duration) {
+        this.scene.remove(g.group);
+        g.mat.dispose();
+        this.ghosts.splice(i, 1);
+        continue;
+      }
+      const t = g.life / g.duration;
+      g.mat.opacity = (1 - t) * 0.42;
+      g.group.scale.setScalar(1 + t * 0.08);
+    }
+
+    // 5b. Update 3D Move Wheels (launch bearing gears & landing lock wheels)
+    for (let i = this.wheels.length - 1; i >= 0; i--) {
+      const w = this.wheels[i];
+      w.life += dt;
+      if (w.life >= w.duration) {
+        this.scene.remove(w.group);
+        w.geos.forEach((g) => g.dispose());
+        w.mats.forEach((m) => m.dispose());
+        this.wheels.splice(i, 1);
+        continue;
+      }
+      const t = w.life / w.duration;
+      const ease = 1 - Math.pow(1 - t, 3);
+      if (w.mode === 'vertical') {
+        w.outerWheel.rotation.z += dt * 11.5;
+        w.inner.rotation.z -= dt * 16.0;
+        const sc = 0.75 + ease * 0.65;
+        w.group.scale.setScalar(sc);
+      } else if (w.mode === 'land') {
+        w.outerWheel.rotation.y -= dt * 9.5;
+        w.inner.rotation.y += dt * 14.0;
+        // Landing wheel contracts inward and locks shut!
+        const sc = 1.48 - ease * 0.62;
+        w.group.scale.setScalar(sc);
+      } else {
+        w.outerWheel.rotation.y += dt * 10.5;
+        w.inner.rotation.y -= dt * 15.0;
+        const sc = 0.72 + ease * 0.78;
+        w.group.scale.setScalar(sc);
+      }
+      const fade = Math.sin(t * Math.PI) * (1 - t * 0.25);
+      w.mats[0].opacity = Math.max(0, fade * 0.95);
+      w.mats[1].opacity = Math.max(0, fade * 0.85);
+    }
+
+    // 6. Update Shockwaves
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const w = this.shockwaves[i];
+      w.life += dt;
+      if (w.life >= w.duration) {
+        this.scene.remove(w.mesh);
+        w.mesh.geometry.dispose();
+        w.mesh.material.dispose();
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const t = w.life / w.duration;
+      const ease = 1 - Math.pow(1 - t, 3);
+      const scale = 0.5 + ease * w.maxRadius * 2.8;
+      w.mesh.scale.set(scale, 1, scale);
+      w.mesh.material.opacity = (1 - t) * 0.92;
+    }
+
+    // 7. Update Beams
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.life += dt;
+      if (b.life >= b.duration) {
+        this.scene.remove(b.mesh);
+        b.mesh.geometry.dispose();
+        b.mesh.material.dispose();
+        this.beams.splice(i, 1);
+        continue;
+      }
+      const t = b.life / b.duration;
+      b.mesh.rotation.y += dt * 4.2;
+      const pulse = Math.sin(t * Math.PI);
+      b.mesh.material.opacity = pulse * 0.78;
+      const rad = 0.65 + pulse * 0.65;
+      b.mesh.scale.set(rad, 1, rad);
+    }
+
+    // 8. Update Lightning Bolts & Castling Bridges
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i];
+      b.life += dt;
+      if (b.life >= b.duration) {
+        this.scene.remove(b.mesh);
+        b.mesh.geometry.dispose();
+        b.mesh.material.dispose();
+        this.bolts.splice(i, 1);
+        continue;
+      }
+      const t = b.life / b.duration;
+      b.mesh.material.opacity = (1 - t) * (0.65 + 0.35 * Math.sin(b.life * 62));
+    }
+
+    // 9. Update Flash Lights
+    for (let i = this.lights.length - 1; i >= 0; i--) {
+      const l = this.lights[i];
+      l.life += dt;
+      if (l.life >= l.duration) {
+        this.scene.remove(l.light);
+        this.lights.splice(i, 1);
+        continue;
+      }
+      const t = l.life / l.duration;
+      l.light.intensity = l.maxIntensity * Math.pow(1 - t, 2);
+    }
+  }
+}

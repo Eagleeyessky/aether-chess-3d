@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#141518" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <title>Aether — 3D Lichess Tabletop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "chess.js": "https://cdn.jsdelivr.net/npm/chess.js@1.0.0-beta.8/+esm"
+      }
+    }
+  </script>
+</head>
+<body class="ledger-closed">
+  <!-- Full-Viewport 4K 3D WebGL Board -->
+  <div id="canvas-container"></div>
+
+  <!-- Cinematic Typography Callout (minimal editorial flash) -->
+  <div id="cinematic-banner" class="cinematic-banner hidden">
+    <div id="cinematic-banner-title" class="banner-title">Check</div>
+    <div id="cinematic-banner-sub" class="banner-sub"></div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- Flush Left-Edge Advantage Gauge (4px whisper bar, zero chrome box) -->
+  <aside id="eval-bar-wrap" class="edge-eval" title="Position Evaluation (Lichess Cloud + Local)">
+    <div id="eval-score-top" class="edge-eval-num">0.0</div>
+    <div class="edge-eval-rail">
+      <div id="eval-fill-white" class="edge-eval-fill" style="height: 50%"></div>
+    </div>
+    <div id="eval-source" class="edge-eval-src">LOC</div>
+  </aside>
+
+  <!-- TOP-LEFT: Compact Physical Chess Clock & Match Unit -->
+  <section id="left-panel" class="clock-unit">
+    <div class="unit-header">
+      <div class="unit-brand">
+        <span class="unit-title">Aether</span>
+        <span id="fps-pill" class="fps-tag hidden">60 FPS</span>
+      </div>
+      <div class="unit-head-actions">
+        <button id="btn-new-game" class="key-btn accent-key" title="New Match or Lichess Lobby">New Match</button>
+        <button id="btn-lichess-auth" class="key-btn auth-key" title="Connect Lichess Account">
+          <span class="pip offline" id="auth-dot"></span>
+          <span id="auth-label">Lichess</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Opponent Strip -->
+    <div id="player-top" class="seat-row">
+      <div class="seat-main">
+        <span class="stone black" id="dot-top"></span>
+        <div class="seat-meta">
+          <span class="seat-name" id="name-top">Aether Tactician</span>
+          <span class="seat-elo" id="rating-top">Club</span>
+        </div>
+        <div class="seat-clock" id="clock-top">--:--</div>
+      </div>
+      <div class="seat-track"><div class="seat-track-fill" id="clock-bar-top"></div></div>
+      <div class="seat-spoils">
+        <span class="captured-icons" id="cap-top"></span>
+        <span class="material-diff" id="mat-top"></span>
+      </div>
+    </div>
+
+    <!-- Player Strip -->
+    <div id="player-bottom" class="seat-row">
+      <div class="seat-main">
+        <span class="stone white" id="dot-bottom"></span>
+        <div class="seat-meta">
+          <span class="seat-name" id="name-bottom">You</span>
+          <span class="seat-elo" id="rating-bottom">Player</span>
+        </div>
+        <div class="seat-clock" id="clock-bottom">--:--</div>
+      </div>
+      <div class="seat-track"><div class="seat-track-fill" id="clock-bar-bottom"></div></div>
+      <div class="seat-spoils">
+        <span class="captured-icons" id="cap-bottom"></span>
+        <span class="material-diff" id="mat-bottom"></span>
+      </div>
+    </div>
+
+    <!-- Compact Play Actions + Status Line -->
+    <div id="ctrl-play" class="unit-footer">
+      <div class="unit-status-line" id="game-status-bar">White to move</div>
+      <div class="unit-mini-btns" id="live-game-actions">
+        <button id="btn-takeback" class="mini-key" title="Undo / Takeback">Undo</button>
+        <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">Draw</button>
+        <button id="btn-resign" class="mini-key danger" title="Resign / Abort">Resign</button>
+      </div>
+    </div>
+
+    <div id="confirm-move-bar" class="inline-notice gold hidden">
+      <span>Play <strong id="confirm-move-san">e4</strong>?</span>
+      <div class="notice-btns">
+        <button id="btn-confirm-yes" class="mini-key accent-key">Yes</button>
+        <button id="btn-confirm-no" class="mini-key">No</button>
+      </div>
+    </div>
+
+    <div id="premove-bar" class="inline-notice violet hidden">
+      <span><strong id="premove-count">1</strong> premove queued</span>
+      <button id="btn-clear-premove" class="mini-key">Clear</button>
+    </div>
+  </section>
+
+  <!-- TOP-CENTER: Contextual Mode Strip (Only shown in TV / Puzzle / Cinema / Sandbox) -->
+  <section id="context-tray" class="context-tray hidden">
+    <!-- Lichess TV -->
+    <div id="ctrl-tv" class="ctx-bar hidden">
+      <span class="live-dot">● LIVE</span>
+      <div class="seg-row" id="tv-channel-chips">
+        <button class="seg-btn active" data-channel="top">Top</button>
+        <button class="seg-btn" data-channel="bullet">Bullet</button>
+        <button class="seg-btn" data-channel="blitz">Blitz</button>
+        <button class="seg-btn" data-channel="rapid">Rapid</button>
+        <button class="seg-btn" data-channel="classical">Classical</button>
+        <button class="seg-btn" data-channel="ultraBullet">Ultra</button>
+      </div>
+      <span id="tv-status-text" class="ctx-muted">Connecting...</span>
+    </div>
+
+    <!-- Lichess Puzzles -->
+    <div id="ctrl-puzzle" class="ctx-bar hidden">
+      <span id="puzzle-meta" class="ctx-strong">Daily Puzzle</span>
+      <span id="puzzle-prompt" class="ctx-muted">Find the winning move.</span>
+      <span class="streak-pill">Streak <strong id="puzzle-streak">0</strong></span>
+      <div id="puzzle-themes" class="hidden"></div>
+      <div class="ctx-actions">
+        <button id="btn-puzzle-hint" class="mini-key">Hint</button>
+        <button id="btn-puzzle-solution" class="mini-key">Reveal</button>
+        <button id="btn-puzzle-next" class="mini-key accent-key">Next →</button>
+      </div>
+    </div>
+
+    <!-- Cinema Classics -->
+    <div id="ctrl-cinema" class="ctx-bar hidden">
+      <select id="cinema-select" class="tray-select"></select>
+      <button id="btn-cinema-play" class="mini-key accent-key">▶ Play</button>
+      <label class="tempo-inline">Speed
+        <input id="cinema-speed" type="range" min="0.4" max="2.5" step="0.1" value="1.1" />
+      </label>
+      <span id="cinema-desc" class="ctx-muted hide-md"></span>
+    </div>
+
+    <!-- Sandbox -->
+    <div id="ctrl-sandbox" class="ctx-bar hidden">
+      <span class="ctx-strong">Sandbox</span>
+      <button id="btn-sandbox-reset" class="mini-key">Reset Board</button>
+      <button id="btn-sandbox-ai-move" class="mini-key accent-key">Play Engine Move</button>
+    </div>
+  </section>
+
+  <!-- TOP-RIGHT: Compact Ledger & Zen Triggers (zero clutter) -->
+  <div id="top-right-bar" class="top-right-bar">
+    <button id="btn-cmd-palette" class="key-btn" title="Command Palette (Ctrl+K)">⌘K</button>
+    <button id="btn-toggle-ledger" class="key-btn" title="Open Notation, Opening Book & Chat (Tab)">
+      <span>Ledger</span>
+      <span id="chat-badge" class="dot-badge hidden">0</span>
+    </button>
+    <button id="btn-zen" class="key-btn" title="Pure Board View (Z)">Zen</button>
+  </div>
+
+  <!-- Floating Zen Restore Button -->
+  <button id="btn-exit-zen" class="key-btn zen-restore hidden">Exit Zen (Z)</button>
+
+  <!-- BOTTOM-CENTER: Tactile Physical Hardware Instrument Dock -->
+  <footer id="bottom-dock" class="hardware-dock">
+    <nav class="dock-modes" id="mode-tabs">
+      <button class="mode-link active" data-mode="play">Play</button>
+      <button class="mode-link" data-mode="tv">TV</button>
+      <button class="mode-link" data-mode="puzzle">Puzzle</button>
+      <button class="mode-link" data-mode="cinema">Cinema</button>
+      <button class="mode-link" data-mode="sandbox">Sandbox</button>
+    </nav>
+
+    <span class="dock-sep"></span>
+
+    <form id="san-form" class="dock-san" autocomplete="off">
+      <input id="san-input" type="text" placeholder="Type move (e4, Nf3) [/]" />
+    </form>
+
+    <div class="dock-scrub">
+      <button id="nav-first" class="dock-key" title="First Move (Up)">|‹</button>
+      <button id="nav-prev" class="dock-key" title="Previous (Left)">‹</button>
+      <button id="nav-next" class="dock-key" title="Next (Right)">›</button>
+      <button id="nav-last" class="dock-key" title="Latest (Down)">›|</button>
+    </div>
+
+    <span class="dock-sep"></span>
+
+    <div class="dock-tools">
+      <button id="btn-pixel-mode" class="dock-key pixel-key" title="Songs of Conquest HD-2D Pixel Mode (X)">HD-2D</button>
+      <button id="btn-theme-cycle" class="dock-key" title="Cycle Realm Theme (T)"><span id="lbl-theme-short">Celestial</span></button>
+      <button id="btn-cam-cycle" class="dock-key" title="Cycle Camera Angle (C)"><span id="lbl-cam-short">Classic</span></button>
+      <button id="btn-flip" class="dock-key" title="Flip Board (F)">Flip</button>
+      <button id="btn-heatmap" class="dock-key" title="Square Control Heatmap (V)">Map</button>
+      <button id="btn-hint" class="dock-key" title="Best-Move 3D Arrow (H)">Hint</button>
+      <button id="btn-mute" class="dock-key icon-key" title="Mute Audio (M)">
+        <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
+        <svg id="icon-sound-off" class="hidden" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13 6.5L16.5 11.5M16.5 6.5L13 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
+      </button>
+      <button id="btn-settings" class="dock-key" title="Settings & QOL">Settings</button>
+      <button id="btn-shortcuts" class="dock-key" title="Keyboard & 3D Controls (?)">?</button>
+    </div>
+  </footer>
+
+  <!-- ON-DEMAND SLIDE-OUT EDITORIAL LEDGER (Closed by default! Open with Tab or Ledger button) -->
+  <aside id="right-panel" class="ledger-drawer">
+    <div class="ledger-head">
+      <div class="ledger-tabs">
+        <button class="right-tab active" data-tab="moves">Moves</button>
+        <button class="right-tab" data-tab="book">Book</button>
+        <button class="right-tab" data-tab="chat">Chat</button>
+        <button class="right-tab" data-tab="tools">FEN / PGN</button>
+      </div>
+      <button id="btn-close-ledger" class="close-x" title="Close Ledger (Tab)">✕</button>
+    </div>
+
+    <!-- Tab 1: Moves + Momentum Sparkline -->
+    <div id="tab-moves" class="tab-pane active">
+      <div class="spark-card" title="Click anywhere on the curve to jump to that move">
+        <div class="spark-top">
+          <span class="label-sm">Advantage Curve</span>
+          <button id="btn-branch-here" class="mini-key accent-key hidden">Branch Here</button>
+        </div>
+        <svg id="eval-sparkline" class="eval-sparkline" viewBox="0 0 260 44" preserveAspectRatio="none">
+          <line x1="0" y1="22" x2="260" y2="22" stroke="#34373f" stroke-dasharray="3,3" stroke-width="1"/>
+          <path id="spark-area" d="" fill="rgba(201,156,82,0.18)"/>
+          <path id="spark-line" d="" fill="none" stroke="var(--accent)" stroke-width="1.6"/>
+          <circle id="spark-marker" cx="0" cy="22" r="3" fill="#fff" class="hidden"/>
+        </svg>
+      </div>
+      <div id="move-list" class="move-list"></div>
+    </div>
+
+    <!-- Tab 2: Opening Explorer Book -->
+    <div id="tab-book" class="tab-pane">
+      <div class="book-head">
+        <div id="opening-name" class="opening-title">Starting Position</div>
+        <div class="db-switch">
+          <button class="mini-btn active" data-db="masters">Masters</button>
+          <button class="mini-btn" data-db="lichess">Lichess</button>
+        </div>
+      </div>
+      <div id="explorer-moves" class="codex-list">
+        <div class="muted-note">Querying Lichess Opening Book...</div>
+      </div>
+    </div>
+
+    <!-- Tab 3: Live Lichess Chat -->
+    <div id="tab-chat" class="tab-pane">
+      <div id="chat-log" class="chat-log">
+        <div class="muted-note">Connect to a live Lichess match to chat with your opponent.</div>
+      </div>
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input id="chat-input" class="input-field" type="text" placeholder="Write a message..." />
+        <button type="submit" class="key-btn accent-key">Send</button>
+      </form>
+    </div>
+
+    <!-- Tab 4: FEN / PGN Archive -->
+    <div id="tab-tools" class="tab-pane">
+      <div class="tool-block">
+        <label class="label-sm">Current FEN</label>
+        <textarea id="fen-box" class="code-field" rows="2"></textarea>
+        <div class="row-2">
+          <button id="btn-copy-fen" class="key-btn">Copy FEN</button>
+          <button id="btn-load-fen" class="key-btn accent-key">Load FEN</button>
+        </div>
+      </div>
+      <div class="tool-block">
+        <label class="label-sm">Match PGN</label>
+        <textarea id="pgn-box" class="code-field" rows="5" placeholder="Paste any PGN to watch in 3D Cinema..."></textarea>
+        <div class="row-2">
+          <button id="btn-copy-pgn" class="key-btn">Copy PGN</button>
+          <button id="btn-load-pgn" class="key-btn accent-key">Play PGN</button>
+        </div>
+      </div>
+      <button id="btn-open-lichess" class="key-btn full">Open on Lichess Analysis ↗</button>
+      <p class="muted-note">
+        Drag any piece directly off the board to lift and drop it into a square, or click-to-move. Right-drag draws 3D arrows (hold Shift / Ctrl / Alt for colors).
+      </p>
+    </div>
+  </aside>
+
+  <!-- MODAL: Command Palette (Ctrl+K) -->
+  <div id="modal-cmd" class="modal-backdrop hidden">
+    <div class="sheet-modal cmd-card">
+      <div class="cmd-input-row">
+        <input id="cmd-search" type="text" placeholder="Jump to any theme, camera, Lichess mode, classic game, or setting..." autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmd-list" class="cmd-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: Matchmaking & Lichess Lobby -->
+  <div id="modal-lobby" class="modal-backdrop hidden">
+    <div class="sheet-modal wide">
+      <div class="modal-head">
+        <h2>New Match & Lichess Lobby</h2>
+        <button class="close-x" data-close="modal-lobby">✕</button>
+      </div>
+      <div class="two-col">
+        <div class="col-stack">
+          <div class="col-heading">Local Tabletop</div>
+          <p class="muted-note">Instant offline play with full warrior Move-Wheel choreography.</p>
+          <label class="field">Opponent
+            <select id="local-opponent" class="input-field">
+              <option value="ai-1">Aether Novice — Casual</option>
+              <option value="ai-2" selected>Aether Tactician — Club</option>
+              <option value="ai-3">Aether Sovereign — Master</option>
+              <option value="ai-4">Aether Chaos — Aggressive</option>
+              <option value="human">Pass & Play (2 Players)</option>
+            </select>
+          </label>
+          <label class="field">Side
+            <select id="local-color" class="input-field">
+              <option value="w" selected>White</option>
+              <option value="b">Black</option>
+              <option value="random">Random</option>
+            </select>
+          </label>
+          <label class="field">Clock
+            <select id="local-clock" class="input-field">
+              <option value="0+0">Unlimited</option>
+              <option value="3+2">3 + 2 Blitz</option>
+              <option value="5+3">5 + 3 Blitz</option>
+              <option value="10+0" selected>10 + 0 Rapid</option>
+              <option value="15+10">15 + 10 Rapid</option>
+            </select>
+          </label>
+          <button id="btn-start-local" class="key-btn accent-key full lg">Start Local Match</button>
+        </div>
+
+        <div class="col-stack">
+          <div class="col-heading">Lichess Online</div>
+          <p class="muted-note" id="lobby-auth-hint">Sign in to Lichess to challenge Stockfish, bots (maia5), or online players.</p>
+
+          <div class="sub-card">
+            <div class="label-sm">Lichess Stockfish AI</div>
+            <div class="row-2">
+              <select id="li-ai-level" class="input-field">
+                <option value="1">Level 1 (800)</option>
+                <option value="2">Level 2 (1100)</option>
+                <option value="3" selected>Level 3 (1400)</option>
+                <option value="4">Level 4 (1700)</option>
+                <option value="5">Level 5 (2000)</option>
+                <option value="6">Level 6 (2300)</option>
+                <option value="7">Level 7 (2700)</option>
+                <option value="8">Level 8 (3000)</option>
+              </select>
+              <select id="li-ai-color" class="input-field">
+                <option value="random">Random</option>
+                <option value="white">White</option>
+                <option value="black">Black</option>
+              </select>
+            </div>
+            <button id="btn-li-ai" class="key-btn accent-key full">Challenge Stockfish</button>
+          </div>
+
+          <div class="sub-card">
+            <div class="label-sm">Challenge Player or Bot</div>
+            <div class="row-2">
+              <input id="li-user-target" class="input-field" placeholder="Username (e.g. maia5)" />
+              <select id="li-user-clock" class="input-field sm-w">
+                <option value="180+2">3+2</option>
+                <option value="300+3">5+3</option>
+                <option value="600+0" selected>10+0</option>
+                <option value="900+10">15+10</option>
+              </select>
+            </div>
+            <button id="btn-li-challenge" class="key-btn full">Send Challenge</button>
+          </div>
+
+          <div class="sub-card">
+            <div class="label-sm">Board API Public Seek</div>
+            <div class="seek-row">
+              <button class="seg-btn seek-btn" data-time="10" data-inc="0">10+0</button>
+              <button class="seg-btn seek-btn" data-time="10" data-inc="5">10+5</button>
+              <button class="seg-btn seek-btn" data-time="15" data-inc="10">15+10</button>
+              <button class="seg-btn seek-btn" data-time="30" data-inc="0">30+0</button>
+            </div>
+            <div id="seek-status" class="muted-note hidden"></div>
+          </div>
+
+          <div id="ongoing-games-wrap" class="sub-card hidden">
+            <div class="label-sm">Active Lichess Games</div>
+            <div id="ongoing-games-list" class="ongoing-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Lichess Auth -->
+  <div id="modal-auth" class="modal-backdrop hidden">
+    <div class="sheet-modal">
+      <div class="modal-head">
+        <h2>Connect Lichess</h2>
+        <button class="close-x" data-close="modal-auth">✕</button>
+      </div>
+      <div id="auth-disconnected-view" class="col-stack">
+        <p class="muted-note">Connect via Lichess OAuth2 PKCE or paste a Personal Access Token to play live games, challenge bots, chat, and solve rated puzzles.</p>
+        <button id="btn-oauth-pkce" class="key-btn accent-key full lg">Sign in with Lichess (OAuth2)</button>
+        <div class="sep-label"><span>or Personal Access Token</span></div>
+        <p class="muted-note">
+          <a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:read&scopes[]=challenge:write&scopes[]=puzzle:read&description=Aether+Chess+3D" target="_blank" rel="noopener">Create a pre-scoped Lichess token ↗</a>
+        </p>
+        <div class="row-2">
+          <input id="pat-input" type="password" class="input-field" placeholder="Paste your Lichess personal access token" />
+          <button id="btn-pat-save" class="key-btn accent-key sm-w">Connect</button>
+        </div>
+      </div>
+      <div id="auth-connected-view" class="col-stack hidden">
+        <div class="profile-box">
+          <div id="acct-username" class="profile-name">Username</div>
+          <div id="acct-ratings" class="muted-note"></div>
+        </div>
+        <div class="row-2">
+          <button id="btn-refresh-ongoing" class="key-btn">Sync Active Games</button>
+          <button id="btn-logout" class="key-btn danger">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Settings & QOL -->
+  <div id="modal-settings" class="modal-backdrop hidden">
+    <div class="sheet-modal wide">
+      <div class="modal-head">
+        <h2>Tabletop Settings & QOL</h2>
+        <button class="close-x" data-close="modal-settings">✕</button>
+      </div>
+      <div class="two-col">
+        <div class="col-stack">
+          <div class="col-heading">Realm & Rendering (4K Ready)</div>
+          <div id="theme-picker-grid" class="theme-grid"></div>
+
+          <label class="field">Move-Wheel & Combat Tempo
+            <select id="set-anim-speed" class="input-field">
+              <option value="cinematic" selected>Cinematic (Move Wheels, Hit-Stop & Slashes)</option>
+              <option value="fast">Snappy Blitz (Fast + Full VFX)</option>
+              <option value="instant">Bullet Instant (Zero Delay)</option>
+            </select>
+          </label>
+          <label class="field">Resolution & Antialiasing
+            <select id="set-quality" class="input-field">
+              <option value="ultra" selected>4K Ultra (Native HiDPI + 4× MSAA + CAS Sharpen)</option>
+              <option value="high">High (Balanced)</option>
+              <option value="performance">Performance (Max FPS)</option>
+            </select>
+          </label>
+          <label class="field">Bloom Intensity: <span id="lbl-bloom-val">100%</span>
+            <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />
+          </label>
+
+          <div class="col-heading" style="margin-top:6px">Songs of Conquest HD-2D Shader</div>
+          <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable HD-2D Pixel Mode [X]</span></label>
+          <label class="field">Pixel Block Size
+            <select id="set-pixel-scale" class="input-field">
+              <option value="2">Fine HD-2D (2px)</option>
+              <option value="3" selected>Songs of Conquest (3px)</option>
+              <option value="4">Retro Tactical (4px)</option>
+            </select>
+          </label>
+          <label class="field">Ink Silhouette Outlines
+            <select id="set-pixel-outline" class="input-field">
+              <option value="0.0">Off</option>
+              <option value="0.45">Subtle</option>
+              <option value="0.68" selected>Hand-Inked (Conquest)</option>
+              <option value="0.92">Bold Ink</option>
+            </select>
+          </label>
+          <label class="toggle-row"><input id="qol-pixel-dither" type="checkbox" checked /> <span>4×4 Bayer Ordered Dithering</span></label>
+          <label class="toggle-row"><input id="qol-fps" type="checkbox" /> <span>Show Live FPS Counter</span></label>
+        </div>
+
+        <div class="col-stack">
+          <div class="col-heading">Sound & Foley</div>
+          <label class="field">Sound Pack
+            <select id="set-sound-pack" class="input-field">
+              <option value="crystalline" selected>Crystalline Obsidian</option>
+              <option value="conquest">Songs of Conquest (Harp & Steel)</option>
+              <option value="wood">Tournament Wood</option>
+              <option value="synth">Cyber Holo Synth</option>
+            </select>
+          </label>
+          <label class="field">Volume: <span id="lbl-vol-val">72%</span>
+            <input id="set-volume" type="range" min="0" max="1" step="0.02" value="0.72" />
+          </label>
+
+          <div class="col-heading" style="margin-top:6px">Quality of Life</div>
+          <label class="toggle-row"><input id="qol-autoqueen" type="checkbox" checked /> <span>Auto-Queen (hold Alt to pick)</span></label>
+          <label class="toggle-row"><input id="qol-premove" type="checkbox" checked /> <span>Queued 3D Multi-Premoves</span></label>
+          <label class="toggle-row"><input id="qol-confirm" type="checkbox" /> <span>Move Confirmation Bar</span></label>
+          <label class="toggle-row"><input id="qol-threat" type="checkbox" /> <span>3D Hanging-Piece Threat Radar</span></label>
+          <label class="toggle-row"><input id="qol-heatmap" type="checkbox" /> <span>3D Territory Control Heatmap [V]</span></label>
+          <label class="toggle-row"><input id="qol-blindfold" type="checkbox" /> <span>Blindfold Training Mode [B]</span></label>
+          <label class="toggle-row"><input id="qol-coords" type="checkbox" checked /> <span>Board Coordinates</span></label>
+          <label class="toggle-row"><input id="qol-shake" type="checkbox" checked /> <span>Impact Camera Shake & FOV Punch</span></label>
+          <label class="toggle-row"><input id="qol-autoflip" type="checkbox" /> <span>Auto-Flip Camera in Pass & Play</span></label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Promotion Picker -->
+  <div id="modal-promo" class="modal-backdrop hidden">
+    <div class="sheet-modal promo-card">
+      <div class="modal-head">
+        <h2>Promote Pawn</h2>
+      </div>
+      <div class="promo-choices">
+        <button class="promo-btn" data-piece="q"><span>♛</span>Queen</button>
+        <button class="promo-btn" data-piece="r"><span>♜</span>Rook</button>
+        <button class="promo-btn" data-piece="b"><span>♝</span>Bishop</button>
+        <button class="promo-btn" data-piece="n"><span>♞</span>Knight</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Controls Reference -->
+  <div id="modal-shortcuts" class="modal-backdrop hidden">
+    <div class="sheet-modal">
+      <div class="modal-head">
+        <h2>Controls & Shortcuts</h2>
+        <button class="close-x" data-close="modal-shortcuts">✕</button>
+      </div>
+      <div class="shortcut-list">
+        <div><kbd>Drag Piece</kbd><span>Lift & Drop Piece into Square</span></div>
+        <div><kbd>Left Drag (empty)</kbd><span>Orbit 3D Camera</span></div>
+        <div><kbd>Right Drag</kbd><span>Draw 3D Arrows & Rings (+Shift/Ctrl/Alt)</span></div>
+        <div><kbd>Tab</kbd><span>Open / Close Notation & Opening Ledger</span></div>
+        <div><kbd>Ctrl + K</kbd><span>Command Palette</span></div>
+        <div><kbd>/</kbd><span>Type SAN Move</span></div>
+        <div><kbd>X</kbd><span>Songs of Conquest HD-2D Pixel Mode</span></div>
+        <div><kbd>F / C / T</kbd><span>Flip Board / Cycle Camera / Cycle Theme</span></div>
+        <div><kbd>V / B</kbd><span>Territory Heatmap / Blindfold Mode</span></div>
+        <div><kbd>H / M / Z</kbd><span>Hint Arrow / Mute / Zen Mode</span></div>
+        <div><kbd>← → ↑ ↓</kbd><span>Browse Move History</span></div>
+        <div><kbd>Space</kbd><span>Play / Pause Cinema Replay</span></div>
+        <div><kbd>Esc</kbd><span>Clear Selection, Premoves & Modals</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
