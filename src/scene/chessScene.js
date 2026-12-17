@@ -115,7 +115,9 @@ export class ChessScene {
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    this.isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const maxDpr = this.isMobile ? 2 : 3;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 160);
     this.camera.position.set(0, 8.6, 8.8);
@@ -123,6 +125,7 @@ export class ChessScene {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
+      alpha: false,
     });
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
@@ -141,16 +144,28 @@ export class ChessScene {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // True 4K Native-DPR Hardware 4x MSAA RenderTarget for EffectComposer (ZERO composer blur!)
+    // Safe Hardware MSAA & HalfFloat capability detection (prevents Android 13 Mali/Adreno FBO black-screens!)
+    const gl = this.renderer.getContext();
+    const isWebGL2 = this.renderer.capabilities.isWebGL2;
+    const hasHalfFloatFBO = isWebGL2 && !!(
+      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+    );
+    const maxSamples = this.renderer.capabilities.maxSamples || 0;
+    const targetType = (!this.isMobile && hasHalfFloatFBO) ? THREE.HalfFloatType : THREE.UnsignedByteType;
+    const targetSamples = this.isMobile
+      ? 0
+      : (isWebGL2 && maxSamples >= 4 ? 4 : isWebGL2 && maxSamples >= 2 ? 2 : 0);
+
     const msaaTarget = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(w * dpr)),
       Math.max(1, Math.floor(h * dpr)),
       {
-        type: THREE.HalfFloatType,
-        samples: this.renderer.capabilities.isWebGL2 ? 4 : 0,
+        type: targetType,
+        samples: targetSamples,
       }
     );
 
+    this.useComposer = true;
     this.composer = new EffectComposer(this.renderer, msaaTarget);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
@@ -160,7 +175,7 @@ export class ChessScene {
 
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      this.theme.bloomStrength * 0.72,
+      this.theme.bloomStrength * (this.isMobile ? 0.55 : 0.72),
       this.theme.bloomRadius * 0.68,
       Math.max(0.76, this.theme.bloomThreshold)
     );
@@ -204,8 +219,9 @@ export class ChessScene {
     this.keyLight = new THREE.DirectionalLight(this.theme.keyLightColor, this.theme.keyLightIntensity * 1.05);
     this.keyLight.position.set(6.5, 16, 7.5);
     this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.width = 2048;
-    this.keyLight.shadow.mapSize.height = 2048;
+    const shadowRes = this.isMobile ? 1024 : 2048;
+    this.keyLight.shadow.mapSize.width = shadowRes;
+    this.keyLight.shadow.mapSize.height = shadowRes;
     this.keyLight.shadow.camera.near = 2;
     this.keyLight.shadow.camera.far = 36;
     const d = 7.4;
@@ -763,17 +779,17 @@ export class ChessScene {
     this.coordsGroup.visible = this.settings.showCoords;
     this.vfx.setQuality(this.settings.quality);
 
-    let targetDpr = Math.min(window.devicePixelRatio || 1, 3);
+    let targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2 : 3);
     if (this.settings.quality === 'performance') {
       targetDpr = 1;
       this.keyLight.castShadow = false;
       this.scene.environmentIntensity = 0.45;
     } else if (this.settings.quality === 'high') {
-      targetDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 1.75);
       this.keyLight.castShadow = true;
       this.scene.environmentIntensity = 0.62;
     } else {
-      targetDpr = Math.min(window.devicePixelRatio || 1, 3);
+      targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2 : 3);
       this.keyLight.castShadow = true;
       this.scene.environmentIntensity = 0.72;
     }
@@ -1952,6 +1968,15 @@ export class ChessScene {
     }
 
     this.vfx.update(dt);
-    this.composer.render();
+    if (this.useComposer) {
+      try {
+        this.composer.render();
+      } catch {
+        this.useComposer = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }
