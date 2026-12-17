@@ -7,7 +7,7 @@
     "prepare:www": "node scripts/prepare-www.mjs",
     "android:init": "npm run prepare:www && npx cap add android",
     "android:sync": "npm run prepare:www && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
     "@capacitor/core": "^6.2.0",
@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.0",
-    "@capacitor/cli": "^6.2.0"
+    "@capacitor/cli": "^6.2.0",
+    "esbuild": "^0.24.0"
   }
 }
