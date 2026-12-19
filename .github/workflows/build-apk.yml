@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compile Aether Chess Android 13+ Release APK
+    name: Compile Crownbreaker Android 13+ Release APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -89,37 +89,37 @@ jobs:
 
           # Generate release signing key (RSA 2048)
           keytool -genkeypair -v \
-            -keystore aether-release.jks \
-            -alias aetherchess \
+            -keystore crownbreaker-release.jks \
+            -alias crownbreaker \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
-            -storepass aetherchess2026 \
-            -keypass aetherchess2026 \
-            -dname "CN=Aether Chess, OU=Tabletop, O=Aether, L=Earth, S=Web, C=US"
+            -storepass crownbreaker2026 \
+            -keypass crownbreaker2026 \
+            -dname "CN=Crownbreaker, OU=Tabletop, O=Crownbreaker, L=Earth, S=Web, C=US"
 
           # 4-byte page-aligned zipalign (required for Android 11-15 Package Installer)
-          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" AetherChess-aligned.apk
+          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" Crownbreaker-aligned.apk
 
           # Sign with v1 + v2 + v3 schemes
           "$BUILD_TOOLS/apksigner" sign \
-            --ks aether-release.jks \
-            --ks-key-alias aetherchess \
-            --ks-pass pass:aetherchess2026 \
-            --key-pass pass:aetherchess2026 \
+            --ks crownbreaker-release.jks \
+            --ks-key-alias crownbreaker \
+            --ks-pass pass:crownbreaker2026 \
+            --key-pass pass:crownbreaker2026 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --out AetherChess-release.apk \
-            AetherChess-aligned.apk
+            --out Crownbreaker-release.apk \
+            Crownbreaker-aligned.apk
 
           # Cryptographically verify APK signature & alignment!
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs AetherChess-release.apk
-          ls -lh AetherChess-release.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Crownbreaker-release.apk
+          ls -lh Crownbreaker-release.apk
 
       - name: Upload Signed Android 13+ Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: AetherChess-Release-APK
-          path: AetherChess-release.apk
+          name: Crownbreaker-Release-APK
+          path: Crownbreaker-release.apk
           retention-days: 30

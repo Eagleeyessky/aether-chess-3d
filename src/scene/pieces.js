@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createArmorBumpTexture } from './textures.js';
+import { createArmorMaps, createContactShadowTexture } from './textures.js';
 
 // Museum-Grade Sculpted Dark-Fantasy Warrior Chess Miniatures
 // Every piece uses high-resolution turned Staunton profiles + custom bezier-extruded armor,
@@ -112,18 +112,24 @@ function getPawnBlueprint() {
   halberdHeadGeo.rotateY(Math.PI / 2);
 
   const pauldron = getPauldronGeo();
+  const beltRingGeo = new THREE.TorusGeometry(0.165, 0.016, 8, 24);
+  const rivetGeo = new THREE.SphereGeometry(0.022, 8, 8);
 
   const res = {
     height: 1.36,
     parts: [
       { geo: body, mat: 'body' },
+      { geo: beltRingGeo, pos: [0, 0.43, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
       { geo: shieldGeo, pos: [0, 0.45, 0.225], rot: [-0.14, 0, 0], mat: 'armor' },
       { geo: shieldEmblemGeo, pos: [0, 0.47, 0.255], rot: [-0.14, 0, 0], mat: 'core' },
+      { geo: rivetGeo, pos: [-0.11, 0.56, 0.235], mat: 'accent' },
+      { geo: rivetGeo, pos: [0.11, 0.56, 0.235], mat: 'accent' },
       { geo: pauldron, pos: [-0.175, 0.60, 0], rot: [0, 0, 0.52], scale: [1.0, 0.9, 1.05], mat: 'accent' },
       { geo: pauldron, pos: [0.175, 0.60, 0], rot: [0, 0, -0.52], scale: [1.0, 0.9, 1.05], mat: 'accent' },
       { geo: visorGeo, pos: [0, 0.87, 0.01], rot: [Math.PI / 2, 0, Math.PI * 0.19], mat: 'core' },
       { geo: plumeGeo, pos: [0, 0.98, -0.01], mat: 'accent' },
       { geo: shaftGeo, pos: [0.235, 0.62, -0.02], rot: [0.05, 0, -0.05], mat: 'accent' },
+      { geo: rivetGeo, pos: [0.258, 1.06, 0.0], scale: [1.3, 0.9, 1.3], mat: 'accent' },
       { geo: halberdHeadGeo, pos: [0.265, 1.18, 0.01], rot: [0.05, 0, -0.05], mat: 'armor' },
     ],
   };
@@ -197,12 +203,26 @@ function getRookBlueprint() {
     });
   }
 
-  // Ornate Corbel Ring + Glowing Floating Siege-Lantern Crystal inside 4 arched ribs
+  // Ornate Corbel Ring + Upper Parapet Fillet + Glowing Siege-Lantern inside 4 arched gothic ribs
   const ringGeo = new THREE.TorusGeometry(0.285, 0.024, 10, 32);
+  const topRingGeo = new THREE.TorusGeometry(0.312, 0.018, 8, 32);
   parts.push({ geo: ringGeo, pos: [0, 0.84, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
+  parts.push({ geo: topRingGeo, pos: [0, 0.99, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
 
   const brazierCore = new THREE.OctahedronGeometry(0.105, 0);
   parts.push({ geo: brazierCore, pos: [0, 1.07, 0], scale: [0.95, 1.45, 0.95], mat: 'core' });
+
+  // 4 delicate curved cage arches crowning the citadel lantern
+  const cageCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.21, 0.96, 0),
+    new THREE.Vector3(0.19, 1.15, 0),
+    new THREE.Vector3(0.06, 1.24, 0),
+    new THREE.Vector3(0, 1.26, 0),
+  ]);
+  const cageGeo = new THREE.TubeGeometry(cageCurve, 10, 0.014, 6, false);
+  for (let i = 0; i < 4; i++) {
+    parts.push({ geo: cageGeo, rot: [0, (i / 4) * Math.PI * 2 + Math.PI / 4, 0], mat: 'accent' });
+  }
 
   // Glowing recessed gothic arrow-slits on 4 cardinal faces
   const slitGeo = new THREE.BoxGeometry(0.026, 0.19, 0.026);
@@ -280,8 +300,10 @@ function getKnightBlueprint() {
   const peytralGeo = new THREE.SphereGeometry(0.175, 16, 12, 0, Math.PI, 0, Math.PI * 0.65);
   peytralGeo.rotateX(0.35);
 
-  // Glowing Visor Eyes + Curved Forehead Horn-Spike
+  // Glowing Visor Eyes + Curved Forehead Horn-Spike + Sculpted Bridle Cheek-Bosses
   const eyeGeo = new THREE.SphereGeometry(0.032, 10, 10);
+  const bossGeo = new THREE.CylinderGeometry(0.036, 0.044, 0.022, 12);
+  bossGeo.rotateZ(Math.PI / 2);
   const hornGeo = new THREE.ConeGeometry(0.034, 0.21, 8);
   const collarGeo = new THREE.TorusGeometry(0.235, 0.026, 10, 28);
 
@@ -297,6 +319,8 @@ function getKnightBlueprint() {
       { geo: hornGeo, pos: [0, 1.19, 0.19], rot: [0.85, 0, 0], mat: 'accent' },
       { geo: eyeGeo, pos: [-0.118, 1.01, 0.15], scale: [0.7, 0.85, 1.3], mat: 'core' },
       { geo: eyeGeo, pos: [0.118, 1.01, 0.15], scale: [0.7, 0.85, 1.3], mat: 'core' },
+      { geo: bossGeo, pos: [-0.125, 0.84, 0.24], mat: 'accent' },
+      { geo: bossGeo, pos: [0.125, 0.84, 0.24], mat: 'accent' },
     ],
   };
   blueprintCache.set('n', res);
@@ -513,6 +537,26 @@ function getKingBlueprint() {
   const collarRing = new THREE.TorusGeometry(0.275, 0.026, 10, 32);
   const crownCirclet = new THREE.TorusGeometry(0.28, 0.028, 10, 32);
 
+  // Flowing Royal Mantle Cloak draped down the Imperator's back + 8 Jeweled Crown Studs
+  const cloakShape = new THREE.Shape();
+  cloakShape.moveTo(-0.18, 0.96);
+  cloakShape.lineTo(0.18, 0.96);
+  cloakShape.bezierCurveTo(0.26, 0.62, 0.30, 0.32, 0.32, 0.14);
+  cloakShape.quadraticCurveTo(0, 0.06, -0.32, 0.14);
+  cloakShape.bezierCurveTo(-0.30, 0.32, -0.26, 0.62, -0.18, 0.96);
+  const cloakGeo = extrudeCentered(cloakShape, 0.032, 0.010, 0.008, 2, 16);
+  parts.push({ geo: cloakGeo, pos: [0, 0, -0.23], rot: [0.18, 0, 0], mat: 'armor' });
+
+  const crownStudGeo = new THREE.OctahedronGeometry(0.026, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    parts.push({
+      geo: crownStudGeo,
+      pos: [Math.cos(a) * 0.295, 1.44, Math.sin(a) * 0.295],
+      mat: i % 2 === 0 ? 'core' : 'accent',
+    });
+  }
+
   parts.push({ geo: collarRing, pos: [0, 1.00, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
   parts.push({ geo: crownCirclet, pos: [0, 1.44, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
   parts.push({ geo: orbGeo, pos: [0, 1.72, 0], mat: 'accent' });
@@ -537,79 +581,95 @@ export function getPieceBlueprint(type) {
 }
 
 export function createPieceMaterials(theme) {
-  const armorBump = createArmorBumpTexture();
+  const { normalMap, roughnessMap } = createArmorMaps();
 
-  // Smooth sculpted Phong/PBR reflections (flatShading: false!) so curved armor & bevels gleam cleanly in 4K!
-  const whiteBody = new THREE.MeshStandardMaterial({
+  // MeshPhysicalMaterial with Clearcoat + Sobel Tangent-Space Normal Map + Roughness Map for 4K sharpness!
+  const whiteBody = new THREE.MeshPhysicalMaterial({
     color: theme.whitePieceColor,
     emissive: theme.whitePieceEmissive,
-    emissiveIntensity: 0.30,
-    metalness: Math.min(0.75, theme.whitePieceMetalness + 0.14),
-    roughness: Math.max(0.14, theme.whitePieceRoughness),
-    bumpMap: armorBump,
-    bumpScale: 0.012,
+    emissiveIntensity: 0.26,
+    metalness: Math.min(0.72, theme.whitePieceMetalness + 0.12),
+    roughness: Math.max(0.18, theme.whitePieceRoughness + 0.04),
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.14,
+    normalMap,
+    normalScale: new THREE.Vector2(0.42, 0.42),
+    roughnessMap,
   });
 
-  const whiteArmor = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme.whitePieceColor).lerp(new THREE.Color(theme.whitePieceAccent), 0.32),
+  const whiteArmor = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(theme.whitePieceColor).lerp(new THREE.Color(theme.whitePieceAccent), 0.34),
     emissive: theme.whitePieceEmissive,
-    emissiveIntensity: 0.35,
-    metalness: 0.78,
-    roughness: 0.20,
-    bumpMap: armorBump,
-    bumpScale: 0.016,
+    emissiveIntensity: 0.30,
+    metalness: 0.82,
+    roughness: 0.22,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.16,
+    normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap,
   });
 
-  const whiteAccent = new THREE.MeshStandardMaterial({
+  const whiteAccent = new THREE.MeshPhysicalMaterial({
     color: theme.whitePieceAccent,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 0.48,
-    metalness: 0.90,
+    emissiveIntensity: 0.45,
+    metalness: 0.94,
     roughness: 0.16,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.12,
   });
 
   const whiteCore = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 1.75,
+    emissiveIntensity: 1.85,
     metalness: 0.2,
-    roughness: 0.1,
+    roughness: 0.08,
   });
 
-  const blackBody = new THREE.MeshStandardMaterial({
+  const blackBody = new THREE.MeshPhysicalMaterial({
     color: theme.blackPieceColor,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.40,
-    metalness: Math.min(0.85, theme.blackPieceMetalness + 0.12),
-    roughness: Math.max(0.14, theme.blackPieceRoughness),
-    bumpMap: armorBump,
-    bumpScale: 0.014,
+    emissiveIntensity: 0.34,
+    metalness: Math.min(0.86, theme.blackPieceMetalness + 0.12),
+    roughness: Math.max(0.16, theme.blackPieceRoughness + 0.04),
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.12,
+    normalMap,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    roughnessMap,
   });
 
-  const blackArmor = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(theme.blackPieceColor).lerp(new THREE.Color(theme.blackPieceAccent), 0.26),
+  const blackArmor = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(theme.blackPieceColor).lerp(new THREE.Color(theme.blackPieceAccent), 0.28),
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.48,
-    metalness: 0.86,
-    roughness: 0.18,
-    bumpMap: armorBump,
-    bumpScale: 0.018,
+    emissiveIntensity: 0.42,
+    metalness: 0.88,
+    roughness: 0.20,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.15,
+    normalMap,
+    normalScale: new THREE.Vector2(0.58, 0.58),
+    roughnessMap,
   });
 
-  const blackAccent = new THREE.MeshStandardMaterial({
+  const blackAccent = new THREE.MeshPhysicalMaterial({
     color: theme.blackPieceAccent,
     emissive: theme.blackPieceAccent,
-    emissiveIntensity: 0.68,
-    metalness: 0.92,
-    roughness: 0.16,
+    emissiveIntensity: 0.65,
+    metalness: 0.94,
+    roughness: 0.15,
+    clearcoat: 0.35,
+    clearcoatRoughness: 0.12,
   });
 
   const blackCore = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: theme.blackPieceAccent,
-    emissiveIntensity: 1.9,
+    emissiveIntensity: 1.95,
     metalness: 0.2,
-    roughness: 0.1,
+    roughness: 0.08,
   });
 
   return {
@@ -645,8 +705,10 @@ export function updatePieceMaterialsForTheme(mats, theme) {
 }
 
 let sharedBaseRingGeo = null;
+let sharedShadowGeo = null;
+let sharedShadowMat = null;
 
-export function buildPieceMesh(type, color, materials) {
+export function buildPieceMesh(type, color, materials, { includeShadow = true } = {}) {
   const group = new THREE.Group();
   const blueprint = getPieceBlueprint(type);
 
@@ -685,6 +747,24 @@ export function buildPieceMesh(type, color, materials) {
   baseRing.scale.set(ringScale, 1, ringScale);
   baseRing.position.y = 0.022;
   group.add(baseRing);
+
+  // Grounded Ambient-Occlusion Contact Shadow Disk so warriors sit with physical weight!
+  if (includeShadow) {
+    if (!sharedShadowGeo) {
+      sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+      sharedShadowGeo.rotateX(-Math.PI / 2);
+      sharedShadowMat = new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      });
+    }
+    const contactShadow = new THREE.Mesh(sharedShadowGeo, sharedShadowMat);
+    contactShadow.position.y = 0.006;
+    contactShadow.scale.setScalar(ringScale);
+    group.add(contactShadow);
+  }
 
   // Face across the battlefield toward the opposing army
   group.rotation.y = color === 'w' ? Math.PI : 0;

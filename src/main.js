@@ -42,8 +42,8 @@ class AetherChessApp {
       aiLevel: 2,
       myColor: 'w',
       lichessGameId: null,
-      white: { name: 'You', rating: 'Commander' },
-      black: { name: 'Aether Tactician', rating: 'Club' },
+      white: { name: 'You', rating: 'Player' },
+      black: { name: 'Iron Vanguard', rating: 'Club' },
       clocks: { w: 600000, b: 600000, initialMs: 600000, incW: 0, incB: 0, active: false, lastTick: 0 },
       gameOver: false,
       aiThinking: false,
@@ -389,6 +389,7 @@ class AetherChessApp {
     const turn = viewChess.turn();
 
     this.scene.setActiveTurn(turn);
+    this.scene.syncCapturedRack(material.capturedByWhite, material.capturedByBlack);
 
     this.ui.updatePlayers({
       white: this.match.white,
@@ -524,12 +525,33 @@ class AetherChessApp {
     }
     if (!move) return null;
 
+    const prevEval = this.evalHistory[this.evalHistory.length - 1] ?? 0;
+    const newEval = evaluatePosition(this.chess);
     this.moveHistory.push(move);
-    this.evalHistory.push(evaluatePosition(this.chess));
+    this.evalHistory.push(newEval);
     this.viewPly = this.moveHistory.length;
     this.selectedSquare = null;
     this.scene.setSelectedSquare(null);
     this.scene.setHintArrow(null, null);
+
+    // Floating 3D Internet-Chess Move Classification Badges (!! Brilliant, ! Great, EP!, ??, ?)
+    const moverSign = move.color === 'w' ? 1 : -1;
+    const evalDelta = (newEval - prevEval) * moverSign;
+    const isEnPassant = !!(move.flags && move.flags.includes('e'));
+    const isUnderpromo = !!(move.promotion && move.promotion !== 'q');
+
+    if (isEnPassant) {
+      setTimeout(() => this.scene.spawnMoveBadge(move.to, 'enpassant'), 240);
+      if (!silentBanner) this.ui.showBanner('EN PASSANT!', 'Holy Hell — Spectral Capture', 1800);
+    } else if (this.chess.isCheckmate() || (evalDelta >= 260 && (move.piece === 'q' || move.piece === 'r' || move.san.includes('+')))) {
+      setTimeout(() => this.scene.spawnMoveBadge(move.to, 'brilliant'), 280);
+    } else if (evalDelta >= 165 || isUnderpromo) {
+      setTimeout(() => this.scene.spawnMoveBadge(move.to, 'great'), 260);
+    } else if (evalDelta <= -310 && this.moveHistory.length > 4) {
+      setTimeout(() => this.scene.spawnMoveBadge(move.to, 'blunder'), 280);
+    } else if (evalDelta <= -175 && this.moveHistory.length > 6) {
+      setTimeout(() => this.scene.spawnMoveBadge(move.to, 'mistake'), 280);
+    }
 
     if (this.match.clocks.active && this.match.source.startsWith('local')) {
       if (move.color === 'w') this.match.clocks.w += this.match.clocks.incW;
@@ -835,10 +857,10 @@ class AetherChessApp {
     const hasClock = mins > 0;
 
     const aiLabels = {
-      'ai-1': { name: 'Aether Novice', rating: 'Casual', level: 1 },
-      'ai-2': { name: 'Aether Tactician', rating: 'Club', level: 2 },
-      'ai-3': { name: 'Aether Sovereign', rating: 'Master', level: 3 },
-      'ai-4': { name: 'Aether Chaos', rating: 'Chaos', level: 4 },
+      'ai-1': { name: 'Squire', rating: 'Casual', level: 1 },
+      'ai-2': { name: 'Iron Vanguard', rating: 'Club', level: 2 },
+      'ai-3': { name: 'Grand Marshal', rating: 'Master', level: 3 },
+      'ai-4': { name: 'Berserker', rating: 'Gambit', level: 4 },
     };
 
     const isHuman = opponent === 'human';

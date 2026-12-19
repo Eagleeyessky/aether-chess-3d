@@ -1,6 +1,6 @@
 {
-  "appId": "com.aetherchess.app",
-  "appName": "Aether Chess",
+  "appId": "com.crownbreaker.chess",
+  "appName": "Crownbreaker",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

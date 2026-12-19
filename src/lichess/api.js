@@ -4,7 +4,7 @@ const LICHESS_HOST = 'https://lichess.org';
 const EXPLORER_HOST = 'https://explorer.lichess.ovh';
 const STORAGE_TOKEN_KEY = 'aether_lichess_token';
 const STORAGE_PKCE_KEY = 'aether_lichess_pkce_verifier';
-const CLIENT_ID = 'aether-chess-3d-client';
+const CLIENT_ID = 'crownbreaker-3d-client';
 const SCOPES = 'board:play challenge:read challenge:write puzzle:read';
 
 function base64UrlEncode(buffer) {

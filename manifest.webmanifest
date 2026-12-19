@@ -1,7 +1,7 @@
 {
-  "name": "Aether Chess — 3D Lichess Tabletop",
-  "short_name": "Aether Chess",
-  "description": "High-detail 3D & HD-2D Pixel Lichess client with sculpted warriors, Move-Wheel animations, and extensive QOL.",
+  "name": "Crownbreaker — 3D Lichess War-Table",
+  "short_name": "Crownbreaker",
+  "description": "4K 3D & HD-2D Pixel Lichess tabletop featuring sculpted armored warriors, signature combat finishers, Move-Wheel choreography, and extensive QOL.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",

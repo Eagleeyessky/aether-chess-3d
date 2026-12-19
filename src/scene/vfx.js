@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createParticleSprite, createPixelSparkSprite } from './textures.js';
+import { createParticleSprite, createPixelSparkSprite, createMoveBadgeTexture } from './textures.js';
 import { buildGhostSilhouette } from './pieces.js';
 
 const MAX_SHARDS = 180;
@@ -20,6 +20,7 @@ export class VFXManager {
     this.wakes = [];
     this.ghosts = [];
     this.wheels = [];
+    this.badges = [];
     this.beams = [];
     this.bolts = [];
     this.lights = [];
@@ -306,6 +307,101 @@ export class VFXManager {
     if (wheel.parent) wheel.parent.remove(wheel);
     if (wheel.userData?.mat) wheel.userData.mat.dispose();
     if (wheel.userData?.geos) wheel.userData.geos.forEach((g) => g.dispose());
+  }
+
+  // INTERNET-CHESS FLOATING 3D MOVE CLASSIFICATION BADGE (!! Brilliant, ! Great, BOOK, EP!, ?, ??)
+  spawnMoveBadge(pos, kind) {
+    const specs = {
+      brilliant: { sym: '!!', bg: '#1bada6', fg: '#ffffff', spark: 0x3cf2dc },
+      great:     { sym: '!',  bg: '#4b86c4', fg: '#ffffff', spark: 0x5cb3ff },
+      book:      { sym: 'BOOK', bg: '#9e7d4f', fg: '#fff6e0', spark: 0xe6c278 },
+      enpassant: { sym: 'EP!', bg: '#22c59b', fg: '#ffffff', spark: 0x4df2c2 },
+      mistake:   { sym: '?',  bg: '#d98a2b', fg: '#ffffff', spark: 0xffae42 },
+      blunder:   { sym: '??', bg: '#c93636', fg: '#ffffff', spark: 0xff3b4e },
+    };
+    const spec = specs[kind];
+    if (!spec) return;
+
+    const tex = createMoveBadgeTexture(spec.sym, spec.bg, spec.fg);
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 1,
+      depthTest: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(pos.x, 1.55, pos.z);
+    sprite.scale.set(0.01, 0.01, 1);
+    sprite.renderOrder = 25;
+    this.scene.add(sprite);
+
+    this.badges.push({
+      sprite,
+      mat,
+      startY: 1.48,
+      life: 0,
+      duration: kind === 'brilliant' || kind === 'enpassant' ? 2.15 : 1.55,
+    });
+
+    if (kind === 'brilliant' || kind === 'enpassant') {
+      this.spawnParticles(pos, spec.spark, 36, { speed: 3.6, upward: 4.8, life: 1.1, size: 0.38 });
+      this.spawnShockwave(pos, spec.spark, 2.4, 0.68, 0.11);
+    }
+  }
+
+  // BATTLE-CHESS INSPIRED PIECE-SPECIFIC SIGNATURE CAPTURE FINISHERS!
+  spawnPieceFinisher(attackerType, fromPos, capPos, capturedColor, moveDir) {
+    this.spawnCaptureExplosion(capPos, capturedColor, moveDir);
+
+    if (attackerType === 'b') {
+      // Bishop Inquisitor: Piercing Arcane Energy Lance from range!
+      const start = fromPos.clone().add(new THREE.Vector3(0, 1.1, 0));
+      const end = capPos.clone().add(new THREE.Vector3(0, 0.85, 0));
+      const curve = new THREE.LineCurve3(start, end);
+      const geo = new THREE.TubeGeometry(curve, 12, 0.075, 8, false);
+      const mat = new THREE.MeshBasicMaterial({
+        color: this.theme.particleColorB,
+        transparent: true,
+        opacity: 0.96,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(geo, mat);
+      this.scene.add(beam);
+      this.bolts.push({ mesh: beam, life: 0, duration: 0.55 });
+    } else if (attackerType === 'r') {
+      // Rook Citadel: Heavy Siege Tremor Slam + vertical shock pillar!
+      this.spawnShockwave(capPos, this.theme.particleColorA, 4.2, 0.78, 0.09);
+      const pillarGeo = new THREE.CylinderGeometry(0.12, 0.55, 4.6, 12, 1, true);
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color: this.theme.captureColor,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
+      pillar.position.set(capPos.x, 2.3, capPos.z);
+      this.scene.add(pillar);
+      this.beams.push({ mesh: pillar, life: 0, duration: 0.62 });
+    } else if (attackerType === 'q') {
+      // Queen Valkyrie: Secondary Cross-Blade Slash + radiant spiral vortex!
+      const perp = new THREE.Vector3(-moveDir.z, 0, moveDir.x);
+      this.spawnBladeSlash(capPos, perp, this.theme.promoColor);
+      this.spawnParticles(capPos, this.theme.promoColor, 40, {
+        speed: 2.2,
+        upward: 5.4,
+        gravity: -1.8,
+        life: 1.15,
+        size: 0.36,
+        vortexCenter: capPos,
+      });
+    } else if (attackerType === 'n') {
+      // Knight Destrier: Impact Crater Starburst!
+      this.spawnShockwave(capPos, 0xffffff, 2.8, 0.52, 0.12);
+      this.spawnParticles(capPos, this.theme.promoColor, 34, { speed: 5.5, upward: 2.8, life: 0.85, size: 0.35 });
+    }
   }
 
   // NEW EFFECT: Curved Warrior Crescent Blade Slash tearing through impact point!
@@ -837,6 +933,25 @@ export class VFXManager {
       const fade = Math.sin(t * Math.PI) * (1 - t * 0.25);
       w.mats[0].opacity = Math.max(0, fade * 0.95);
       w.mats[1].opacity = Math.max(0, fade * 0.85);
+    }
+
+    // 5c. Update Floating 3D Move Classification Badges (!!, !, BOOK, EP!, ?, ??)
+    for (let i = this.badges.length - 1; i >= 0; i--) {
+      const b = this.badges[i];
+      b.life += dt;
+      if (b.life >= b.duration) {
+        this.scene.remove(b.sprite);
+        b.mat.dispose();
+        this.badges.splice(i, 1);
+        continue;
+      }
+      const t = b.life / b.duration;
+      // Crisp elastic pop-in, gentle upward drift, clean fade-out
+      const pop = t < 0.16 ? (t / 0.16) * 1.15 : t < 0.28 ? 1.15 - ((t - 0.16) / 0.12) * 0.15 : 1.0;
+      const sc = 0.72 * pop;
+      b.sprite.scale.set(sc, sc, 1);
+      b.sprite.position.y = b.startY + t * 0.85;
+      b.mat.opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1.0;
     }
 
     // 6. Update Shockwaves

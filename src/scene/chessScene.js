@@ -61,6 +61,8 @@ export class ChessScene {
     this.tileWaves = [];
     this.cornerCrystals = [];
     this.astrolabeRings = [];
+    this.dioramaPillars = [];
+    this.bannerCloths = [];
 
     // Selection & overlays
     this.selectedSquare = null;
@@ -223,13 +225,14 @@ export class ChessScene {
     this.keyLight.shadow.mapSize.width = shadowRes;
     this.keyLight.shadow.mapSize.height = shadowRes;
     this.keyLight.shadow.camera.near = 2;
-    this.keyLight.shadow.camera.far = 36;
-    const d = 7.4;
+    this.keyLight.shadow.camera.far = 34;
+    const d = 6.2;
     this.keyLight.shadow.camera.left = -d;
     this.keyLight.shadow.camera.right = d;
     this.keyLight.shadow.camera.top = d;
     this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0004;
+    this.keyLight.shadow.bias = -0.0003;
+    this.keyLight.shadow.normalBias = 0.018;
     this.scene.add(this.keyLight);
 
     this.rimLight1 = new THREE.PointLight(this.theme.rimLight1Color, this.theme.rimLight1Intensity, 30, 1.4);
@@ -339,6 +342,54 @@ export class ChessScene {
     this.gridFloor.material.opacity = 0.36;
     this.gridFloor.visible = false;
     this.scene.add(this.gridFloor);
+
+    // Floating Tactical Diorama Monoliths & Carved Ruined Columns (Songs of Conquest / Tactics Ogre atmosphere!)
+    this.dioramaGroup = new THREE.Group();
+    this.monolithMat = new THREE.MeshStandardMaterial({
+      color: 0x1c2130,
+      metalness: 0.45,
+      roughness: 0.48,
+    });
+    this.monolithRuneMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: this.theme.particleColorA,
+      emissiveIntensity: 1.45,
+      metalness: 0.3,
+      roughness: 0.2,
+    });
+
+    const pillarBaseGeo = new THREE.CylinderGeometry(0.68, 0.22, 1.35, 6);
+    const pillarShaftGeo = new THREE.CylinderGeometry(0.36, 0.44, 2.2, 8);
+    const pillarCapGeo = new THREE.CylinderGeometry(0.54, 0.40, 0.24, 8);
+    const runeFloatGeo = new THREE.OctahedronGeometry(0.24, 0);
+
+    const monolithSpecs = [
+      { angle: 0.45, r: 12.6, y: -1.8, scale: 1.15, phase: 0.0 },
+      { angle: 1.52, r: 14.2, y: -2.4, scale: 0.95, phase: 1.2 },
+      { angle: 2.65, r: 12.8, y: -1.5, scale: 1.22, phase: 2.4 },
+      { angle: 3.60, r: 13.8, y: -2.1, scale: 1.02, phase: 3.6 },
+      { angle: 4.72, r: 14.6, y: -2.6, scale: 0.90, phase: 4.8 },
+      { angle: 5.78, r: 12.4, y: -1.6, scale: 1.18, phase: 5.5 },
+    ];
+    for (const sp of monolithSpecs) {
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(pillarBaseGeo, this.monolithMat);
+      base.position.y = -0.65;
+      const shaft = new THREE.Mesh(pillarShaftGeo, this.monolithMat);
+      shaft.position.y = 1.05;
+      const cap = new THREE.Mesh(pillarCapGeo, this.monolithMat);
+      cap.position.y = 2.22;
+      const rune = new THREE.Mesh(runeFloatGeo, this.monolithRuneMat);
+      rune.position.y = 2.95;
+      rune.scale.set(0.85, 1.45, 0.85);
+      g.add(base, shaft, cap, rune);
+      g.scale.setScalar(sp.scale);
+      g.position.set(Math.cos(sp.angle) * sp.r, sp.y, Math.sin(sp.angle) * sp.r);
+      g.userData = { baseY: sp.y, phase: sp.phase, rune };
+      this.dioramaGroup.add(g);
+      this.dioramaPillars.push(g);
+    }
+    this.scene.add(this.dioramaGroup);
   }
 
   initBoard() {
@@ -471,19 +522,128 @@ export class ChessScene {
       this.boardGroup.add(lanternGroup);
     }
 
-    // 64 individually animated sharp beveled tiles
-    const tileGeo = new THREE.BoxGeometry(0.955, 0.14, 0.955);
-    this.lightTileMat = new THREE.MeshStandardMaterial({
+    // 4 Fluttering Heraldic War-Banners mounted on corner spear-standards!
+    this.bannerWhiteMat = new THREE.MeshStandardMaterial({
+      color: this.theme.whitePieceAccent,
+      emissive: this.theme.whitePieceEmissive,
+      emissiveIntensity: 0.45,
+      roughness: 0.52,
+      metalness: 0.25,
+      side: THREE.DoubleSide,
+    });
+    this.bannerBlackMat = new THREE.MeshStandardMaterial({
+      color: this.theme.blackPieceAccent,
+      emissive: this.theme.blackPieceEmissive,
+      emissiveIntensity: 0.55,
+      roughness: 0.48,
+      metalness: 0.32,
+      side: THREE.DoubleSide,
+    });
+
+    const poleGeo = new THREE.CylinderGeometry(0.024, 0.032, 2.35, 10);
+    const crossBarGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.56, 8);
+    crossBarGeo.rotateZ(Math.PI / 2);
+    const poleTipGeo = new THREE.ConeGeometry(0.055, 0.18, 6);
+
+    const bannerSpots = [
+      { x: -5.18, z:  4.25, isWhite: true,  rotY:  0.42 },
+      { x:  5.18, z:  4.25, isWhite: true,  rotY: -0.42 },
+      { x: -5.18, z: -4.25, isWhite: false, rotY:  Math.PI - 0.42 },
+      { x:  5.18, z: -4.25, isWhite: false, rotY:  Math.PI + 0.42 },
+    ];
+    for (let bi = 0; bi < bannerSpots.length; bi++) {
+      const b = bannerSpots[bi];
+      const bg = new THREE.Group();
+      bg.position.set(b.x, -0.35, b.z);
+      bg.rotation.y = b.rotY;
+
+      const pole = new THREE.Mesh(poleGeo, this.trimMat);
+      pole.position.y = 1.15;
+      const bar = new THREE.Mesh(crossBarGeo, this.trimMat);
+      bar.position.y = 2.18;
+      const tip = new THREE.Mesh(poleTipGeo, this.trimMat);
+      tip.position.y = 2.40;
+
+      // Subdivided cloth pennant mesh for smooth live wind wave animation
+      const clothGeo = new THREE.PlaneGeometry(0.46, 1.18, 4, 10);
+      const posAttr = clothGeo.attributes.position;
+      // Taper bottom into classic swallowtail / heraldic V-tip
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        const vx = posAttr.getX(vi);
+        const vy = posAttr.getY(vi);
+        if (vy < -0.42) {
+          const factor = (-0.42 - vy) / 0.17;
+          posAttr.setX(vi, vx * (1 - factor * 0.85));
+        }
+      }
+      clothGeo.computeVertexNormals();
+      const baseZ = new Float32Array(posAttr.count);
+      const cloth = new THREE.Mesh(clothGeo, b.isWhite ? this.bannerWhiteMat : this.bannerBlackMat);
+      cloth.position.set(0, 1.58, 0.04);
+      cloth.castShadow = true;
+      bg.add(pole, bar, tip, cloth);
+      this.boardGroup.add(bg);
+      this.bannerCloths.push({ mesh: cloth, baseZ, phase: bi * 1.4 });
+    }
+
+    // Physical 3D Fallen Warriors Spoils Ledges flanking the West & East sides of the War-Table!
+    const ledgeGeo = new THREE.BoxGeometry(0.95, 0.24, 7.6);
+    const ledgeWest = new THREE.Mesh(ledgeGeo, this.frameMat);
+    ledgeWest.position.set(-5.18, -0.34, 0);
+    ledgeWest.receiveShadow = true;
+    const ledgeEast = new THREE.Mesh(ledgeGeo, this.frameMat);
+    ledgeEast.position.set(5.18, -0.34, 0);
+    ledgeEast.receiveShadow = true;
+
+    const ledgeTrimGeo = new THREE.BoxGeometry(0.06, 0.06, 7.62);
+    const ltw = new THREE.Mesh(ledgeTrimGeo, this.trimMat); ltw.position.set(-5.64, -0.21, 0);
+    const lte = new THREE.Mesh(ledgeTrimGeo, this.trimMat); lte.position.set(5.64, -0.21, 0);
+    this.boardGroup.add(ledgeWest, ledgeEast, ltw, lte);
+
+    this.capturedRackGroup = new THREE.Group();
+    this.boardGroup.add(this.capturedRackGroup);
+    this._lastRackKey = '';
+
+    // 64 individually animated CHAMFERED BEVELED FLAGSTONES (45° beveled stone/marble rims!)
+    const ts = 0.462;
+    const tileShape = new THREE.Shape();
+    tileShape.moveTo(-ts, -ts);
+    tileShape.lineTo(ts, -ts);
+    tileShape.lineTo(ts, ts);
+    tileShape.lineTo(-ts, ts);
+    tileShape.closePath();
+
+    const tileGeo = new THREE.ExtrudeGeometry(tileShape, {
+      depth: 0.105,
+      bevelEnabled: true,
+      bevelThickness: 0.022,
+      bevelSize: 0.018,
+      bevelSegments: 2,
+    });
+    tileGeo.rotateX(Math.PI / 2);
+    // Normalize top-face UVs cleanly to [0..1] so 1024px & 32px textures map 1:1 per tile!
+    const uvAttr = tileGeo.attributes.uv;
+    const posA = tileGeo.attributes.position;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, (posA.getX(i) + 0.48) / 0.96, (posA.getZ(i) + 0.48) / 0.96);
+    }
+    uvAttr.needsUpdate = true;
+
+    this.lightTileMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: this.theme.lightTileRoughness,
       metalness: this.theme.lightTileMetalness,
-      bumpScale: 0.025,
+      clearcoat: 0.32,
+      clearcoatRoughness: 0.22,
+      normalScale: new THREE.Vector2(0.85, 0.85),
     });
-    this.darkTileMat = new THREE.MeshStandardMaterial({
+    this.darkTileMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       roughness: this.theme.darkTileRoughness,
       metalness: this.theme.darkTileMetalness,
-      bumpScale: 0.028,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.16,
+      normalScale: new THREE.Vector2(0.95, 0.95),
     });
 
     for (let f = 0; f < 8; f++) {
@@ -493,12 +653,12 @@ export class ChessScene {
         const mesh = new THREE.Mesh(tileGeo, isLight ? this.lightTileMat : this.darkTileMat);
         const wx = f - 3.5;
         const wz = 3.5 - r;
-        mesh.position.set(wx, -0.07, wz);
+        mesh.position.set(wx, -0.02, wz);
         mesh.receiveShadow = true;
-        mesh.userData = { square: sq, isLight, baseY: -0.07 };
+        mesh.userData = { square: sq, isLight, baseY: -0.02 };
         this.boardGroup.add(mesh);
         this.tiles.set(sq, mesh);
-        this.tileMeta.push({ sq, mesh, x: wx, z: wz, baseY: -0.07, offsetY: 0, velY: 0 });
+        this.tileMeta.push({ sq, mesh, x: wx, z: wz, baseY: -0.02, offsetY: 0, velY: 0 });
       }
     }
 
@@ -719,21 +879,35 @@ export class ChessScene {
 
     const lightMaps = createTileMaterialMaps(theme.textureStyle, true);
     this.lightTileMat.map = lightMaps.map;
-    this.lightTileMat.bumpMap = lightMaps.bumpMap;
-    this.lightTileMat.roughness = theme.lightTileRoughness;
+    this.lightTileMat.normalMap = lightMaps.normalMap;
+    this.lightTileMat.roughnessMap = lightMaps.roughnessMap;
+    this.lightTileMat.roughness = theme.textureStyle === 'conquest' ? 0.9 : Math.max(0.28, theme.lightTileRoughness + 0.12);
     this.lightTileMat.metalness = theme.lightTileMetalness;
+    this.lightTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.45 : theme.textureStyle === 'holo' ? 0.65 : 0.12;
     this.lightTileMat.needsUpdate = true;
 
     const darkMaps = createTileMaterialMaps(theme.textureStyle, false);
     this.darkTileMat.map = darkMaps.map;
-    this.darkTileMat.bumpMap = darkMaps.bumpMap;
-    this.darkTileMat.roughness = theme.darkTileRoughness;
+    this.darkTileMat.normalMap = darkMaps.normalMap;
+    this.darkTileMat.roughnessMap = darkMaps.roughnessMap;
+    this.darkTileMat.roughness = theme.textureStyle === 'conquest' ? 0.88 : Math.max(0.22, theme.darkTileRoughness + 0.1);
     this.darkTileMat.metalness = theme.darkTileMetalness;
+    this.darkTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.55 : theme.textureStyle === 'holo' ? 0.72 : 0.15;
     this.darkTileMat.needsUpdate = true;
 
     this.frameMat.color.setHex(theme.boardFrameColor);
     this.trimMat.color.setHex(theme.boardTrimColor);
     this.trimMat.emissive.setHex(theme.boardTrimEmissive);
+    if (this.monolithMat) this.monolithMat.color.setHex(theme.boardFrameColor).offsetHSL(0, 0, 0.04);
+    if (this.monolithRuneMat) this.monolithRuneMat.emissive.setHex(theme.particleColorA);
+    if (this.bannerWhiteMat) {
+      this.bannerWhiteMat.color.setHex(theme.whitePieceAccent);
+      this.bannerWhiteMat.emissive.setHex(theme.whitePieceEmissive);
+    }
+    if (this.bannerBlackMat) {
+      this.bannerBlackMat.color.setHex(theme.blackPieceAccent);
+      this.bannerBlackMat.emissive.setHex(theme.blackPieceEmissive);
+    }
 
     this.ringMat.color.setHex(theme.ringColor);
     this.ringMat.emissive.setHex(theme.ringEmissive);
@@ -934,6 +1108,41 @@ export class ChessScene {
     }
   }
 
+  // Physically arrange miniature captured enemy warriors along the East & West War-Table Spoils Ledges!
+  syncCapturedRack(capturedByWhite = [], capturedByBlack = []) {
+    const key = `${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
+    if (key === this._lastRackKey) return;
+    this._lastRackKey = key;
+
+    while (this.capturedRackGroup.children.length > 0) {
+      this.capturedRackGroup.remove(this.capturedRackGroup.children.pop());
+    }
+
+    const placeRow = (list, pieceColor, sideX) => {
+      for (let i = 0; i < list.length && i < 16; i++) {
+        const type = list[i];
+        const mini = buildPieceMesh(type, pieceColor, this.pieceMaterials, { includeShadow: false });
+        mini.scale.setScalar(0.54);
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = sideX + (col === 0 ? -0.22 : 0.22);
+        const z = -3.15 + row * 0.90;
+        mini.position.set(x, -0.21, z);
+        mini.rotation.y = sideX < 0 ? Math.PI / 2 : -Math.PI / 2;
+        this.capturedRackGroup.add(mini);
+      }
+    };
+
+    // Captured Black pieces rest on White's East spoils rack; Captured White pieces rest on West rack
+    placeRow(capturedByWhite, 'b', 5.18);
+    placeRow(capturedByBlack, 'w', -5.18);
+  }
+
+  spawnMoveBadge(sq, kind) {
+    if (!sq || !kind) return;
+    this.vfx.spawnMoveBadge(squareToWorld(sq), kind);
+  }
+
   // Full Warrior Combat Move Choreography
   animateMove(move, options = {}) {
     const {
@@ -1043,8 +1252,8 @@ export class ChessScene {
           impactDone = true;
           this.piecesGroup.remove(capturedMesh);
           const capPos = squareToWorld(capturedSq);
-          this.vfx.spawnCaptureExplosion(capPos, capturedMesh.userData.color, moveDir);
-          this.triggerTileWave(capPos, 0.20, 13.0);
+          this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
+          this.triggerTileWave(capPos, 0.22, 13.0);
           this.recoilTile(capturedSq, -0.18);
           this.triggerShake(0.34);
           this.triggerFovPunch(-2.4);
@@ -1074,8 +1283,8 @@ export class ChessScene {
           impactDone = true;
           this.piecesGroup.remove(capturedMesh);
           const capPos = squareToWorld(capturedSq);
-          this.vfx.spawnCaptureExplosion(capPos, capturedMesh.userData.color, moveDir);
-          this.triggerTileWave(capPos, 0.20, 13.0);
+          this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
+          this.triggerTileWave(capPos, 0.22, 13.0);
           this.triggerShake(0.34);
           this.triggerFovPunch(-2.4);
           if (onImpact) onImpact('capture');
@@ -1713,6 +1922,27 @@ export class ChessScene {
       const c = this.cornerCrystals[i];
       c.rotation.y += dt * (this.checkSquare ? 3.8 : 1.15);
       c.position.y = 0.44 + Math.sin(this.elapsed * 2.2 + i * 1.57) * 0.045;
+    }
+
+    // Float outer diorama sanctuary monoliths & spin their rune capstones
+    for (let i = 0; i < this.dioramaPillars.length; i++) {
+      const p = this.dioramaPillars[i];
+      p.position.y = p.userData.baseY + Math.sin(this.elapsed * 0.65 + p.userData.phase) * 0.24;
+      if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
+    }
+
+    // Smooth cloth wind wave on all 4 fluttering corner heraldic war-banners!
+    for (let bi = 0; bi < this.bannerCloths.length; bi++) {
+      const b = this.bannerCloths[bi];
+      const posAttr = b.mesh.geometry.attributes.position;
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        const vx = posAttr.getX(vi);
+        const vy = posAttr.getY(vi);
+        const hang = Math.max(0, (0.59 - vy) / 1.18); // 0 at top crossbar, 1 at bottom tip
+        const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
+        posAttr.setZ(vi, wave);
+      }
+      posAttr.needsUpdate = true;
     }
 
     // Warm living torchlight & essence brazier flicker in Songs of Conquest realm

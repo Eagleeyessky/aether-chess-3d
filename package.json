@@ -1,7 +1,7 @@
 {
-  "name": "aether-chess-3d",
-  "version": "1.0.0",
-  "description": "Aether Chess — 4K 3D & HD-2D Pixel Lichess Client",
+  "name": "crownbreaker-chess",
+  "version": "1.1.0",
+  "description": "Crownbreaker — 4K 3D & HD-2D Pixel Lichess War-Table",
   "private": true,
   "scripts": {
     "prepare:www": "node scripts/prepare-www.mjs",
