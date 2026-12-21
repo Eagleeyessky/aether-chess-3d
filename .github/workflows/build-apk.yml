@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -100,3 +100,17 @@ jobs:
           name: Crownbreaker-Release-APK
           path: Crownbreaker-release.apk
           retention-days: 30
+
+      - name: Publish GitHub Release with Signed APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          TAG="v${VER}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Crownbreaker-release.apk --clobber
+          else
+            gh release create "$TAG" Crownbreaker-release.apk \
+              --title "CROWNBREAKER ${TAG} — Snapdragon 870 / 120Hz Edition" \
+              --notes "Signed Android 13+ Release APK (${TAG}) optimized for Snapdragon 870 / Adreno 650 / 12GB RAM / 120Hz AMOLED: merged warrior draw-call batching, live-probed HDR + 4x MSAA, 2048px soft shadows, native 120Hz edge-to-edge immersive MainActivity, portrait auto-framing, touch-offset drag pickup, tactile haptics, and adaptive thermal FPS governor."
+          fi
