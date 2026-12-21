@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArmorMaps, createContactShadowTexture } from './textures.js';
 
 // Museum-Grade Sculpted Dark-Fantasy Warrior Chess Miniatures
@@ -707,10 +708,84 @@ export function updatePieceMaterialsForTheme(mats, theme) {
 let sharedBaseRingGeo = null;
 let sharedShadowGeo = null;
 let sharedShadowMat = null;
+const mergedBlueprintCache = new Map();
+
+// Normalize attributes and merge all sub-part geometries that share the same material slot.
+// Cuts per-warrior draw calls from 10-18 down to at most 4 (huge 120Hz win on Snapdragon 870 / Adreno 650!).
+function getMergedBlueprint(type) {
+  if (mergedBlueprintCache.has(type)) return mergedBlueprintCache.get(type);
+  const raw = getPieceBlueprint(type);
+  const buckets = { body: [], armor: [], accent: [], core: [] };
+  const mat4 = new THREE.Matrix4();
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const pos = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+
+  for (const part of raw.parts) {
+    let g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    // Ensure consistent UV attribute so mergeGeometries succeeds across every Lathe/Extrude/Tube/Sphere part
+    if (!g.attributes.uv) {
+      const count = g.attributes.position.count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    // Strip any extraneous attributes beyond position, normal, uv
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+        g.deleteAttribute(attrName);
+      }
+    }
+
+    pos.set(part.pos ? part.pos[0] : 0, part.pos ? part.pos[1] : 0, part.pos ? part.pos[2] : 0);
+    euler.set(part.rot ? part.rot[0] : 0, part.rot ? part.rot[1] : 0, part.rot ? part.rot[2] : 0);
+    quat.setFromEuler(euler);
+    scale.set(part.scale ? part.scale[0] : 1, part.scale ? part.scale[1] : 1, part.scale ? part.scale[2] : 1);
+    mat4.compose(pos, quat, scale);
+    g.applyMatrix4(mat4);
+
+    const slot = buckets[part.mat] ? part.mat : 'body';
+    buckets[slot].push(g);
+  }
+
+  // Merge base filigree ring straight into the 'accent' slot too!
+  if (!sharedBaseRingGeo) {
+    sharedBaseRingGeo = new THREE.TorusGeometry(0.355, 0.018, 10, 32);
+    sharedBaseRingGeo.rotateX(Math.PI / 2);
+  }
+  const ringScale = type === 'p' ? 0.93 : type === 'k' ? 1.15 : type === 'q' ? 1.09 : 1.02;
+  const ringClone = sharedBaseRingGeo.index ? sharedBaseRingGeo.toNonIndexed() : sharedBaseRingGeo.clone();
+  pos.set(0, 0.022, 0);
+  quat.identity();
+  scale.set(ringScale, 1, ringScale);
+  mat4.compose(pos, quat, scale);
+  ringClone.applyMatrix4(mat4);
+  buckets.accent.push(ringClone);
+
+  const mergedParts = [];
+  for (const [slot, list] of Object.entries(buckets)) {
+    if (list.length === 0) continue;
+    const merged = mergeGeometries(list, false);
+    list.forEach((g) => g.dispose());
+    if (merged) {
+      merged.computeBoundingSphere();
+      mergedParts.push({ geo: merged, mat: slot });
+    }
+  }
+
+  // Also pre-merge a single 1-draw-call unified geometry for translucent Knight ghost afterimages!
+  const allForGhost = mergedParts.map((p) => p.geo.clone());
+  const ghostGeo = mergeGeometries(allForGhost, false);
+  allForGhost.forEach((g) => g.dispose());
+
+  const packed = { height: raw.height, ringScale, parts: mergedParts, ghostGeo };
+  mergedBlueprintCache.set(type, packed);
+  return packed;
+}
 
 export function buildPieceMesh(type, color, materials, { includeShadow = true } = {}) {
   const group = new THREE.Group();
-  const blueprint = getPieceBlueprint(type);
+  const blueprint = getMergedBlueprint(type);
 
   const pickMat = (slot) => {
     if (color === 'w') {
@@ -728,25 +803,11 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true } 
 
   for (const part of blueprint.parts) {
     const mesh = new THREE.Mesh(part.geo, pickMat(part.mat));
-    if (part.pos) mesh.position.set(part.pos[0], part.pos[1], part.pos[2]);
-    if (part.rot) mesh.rotation.set(part.rot[0], part.rot[1], part.rot[2]);
-    if (part.scale) mesh.scale.set(part.scale[0], part.scale[1], part.scale[2]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.isPiecePart = true;
     group.add(mesh);
   }
-
-  // Smooth circular luminous filigree base ring
-  if (!sharedBaseRingGeo) {
-    sharedBaseRingGeo = new THREE.TorusGeometry(0.355, 0.018, 10, 32);
-    sharedBaseRingGeo.rotateX(Math.PI / 2);
-  }
-  const ringScale = type === 'p' ? 0.93 : type === 'k' ? 1.15 : type === 'q' ? 1.09 : 1.02;
-  const baseRing = new THREE.Mesh(sharedBaseRingGeo, pickMat('accent'));
-  baseRing.scale.set(ringScale, 1, ringScale);
-  baseRing.position.y = 0.022;
-  group.add(baseRing);
 
   // Grounded Ambient-Occlusion Contact Shadow Disk so warriors sit with physical weight!
   if (includeShadow) {
@@ -762,7 +823,7 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true } 
     }
     const contactShadow = new THREE.Mesh(sharedShadowGeo, sharedShadowMat);
     contactShadow.position.y = 0.006;
-    contactShadow.scale.setScalar(ringScale);
+    contactShadow.scale.setScalar(blueprint.ringScale);
     group.add(contactShadow);
   }
 
@@ -781,7 +842,7 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true } 
 
 export function buildGhostSilhouette(type, color, tintHex) {
   const group = new THREE.Group();
-  const blueprint = getPieceBlueprint(type);
+  const blueprint = getMergedBlueprint(type);
   const ghostMat = new THREE.MeshBasicMaterial({
     color: tintHex,
     transparent: true,
@@ -790,11 +851,8 @@ export function buildGhostSilhouette(type, color, tintHex) {
     depthWrite: false,
   });
 
-  for (const part of blueprint.parts) {
-    const mesh = new THREE.Mesh(part.geo, ghostMat);
-    if (part.pos) mesh.position.set(part.pos[0], part.pos[1], part.pos[2]);
-    if (part.rot) mesh.rotation.set(part.rot[0], part.rot[1], part.rot[2]);
-    if (part.scale) mesh.scale.set(part.scale[0], part.scale[1], part.scale[2]);
+  if (blueprint.ghostGeo) {
+    const mesh = new THREE.Mesh(blueprint.ghostGeo, ghostMat);
     group.add(mesh);
   }
   group.rotation.y = color === 'w' ? Math.PI : 0;

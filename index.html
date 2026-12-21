@@ -462,11 +462,12 @@
           </label>
           <label class="field">Resolution & Antialiasing
             <select id="set-quality" class="input-field">
-              <option value="ultra" selected>4K Ultra (Native HiDPI + 4× MSAA + CAS Sharpen)</option>
-              <option value="high">High (Balanced)</option>
-              <option value="performance">Performance (Max FPS)</option>
+              <option value="ultra" selected>Flagship Ultra (Native HiDPI + 4× MSAA + 2048 Shadows)</option>
+              <option value="high">Balanced 120Hz (2× DPR + 4× MSAA)</option>
+              <option value="performance">Max FPS / Cool Battery (1.5× DPR, Shadows Off)</option>
             </select>
           </label>
+          <div id="gpu-profile-note" class="muted-note">Detecting GPU hardware...</div>
           <label class="field">Bloom Intensity: <span id="lbl-bloom-val">100%</span>
             <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />
           </label>
@@ -515,6 +516,7 @@
           <label class="toggle-row"><input id="qol-blindfold" type="checkbox" /> <span>Blindfold Training Mode [B]</span></label>
           <label class="toggle-row"><input id="qol-coords" type="checkbox" checked /> <span>Board Coordinates</span></label>
           <label class="toggle-row"><input id="qol-shake" type="checkbox" checked /> <span>Impact Camera Shake & FOV Punch</span></label>
+          <label class="toggle-row"><input id="qol-haptics" type="checkbox" checked /> <span>Tactile Haptic Feedback (Android Motor)</span></label>
           <label class="toggle-row"><input id="qol-autoflip" type="checkbox" /> <span>Auto-Flip Camera in Pass & Play</span></label>
         </div>
       </div>

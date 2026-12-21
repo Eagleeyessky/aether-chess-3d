@@ -44,31 +44,8 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Configure Android 13 Target SDK, Hardware Acceleration & App Metadata
-        run: |
-          node -e "
-            const fs = require('fs');
-            // 1. Ensure minSdk 24, targetSdk 33 (Android 13 native) & compileSdk 34
-            const varsPath = 'android/variables.gradle';
-            if (fs.existsSync(varsPath)) {
-              let v = fs.readFileSync(varsPath, 'utf8');
-              v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 24');
-              v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 33');
-              v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 34');
-              fs.writeFileSync(varsPath, v);
-              console.log('Updated android/variables.gradle:\n' + v);
-            }
-            // 2. Safely add hardwareAccelerated + largeHeap to <application>
-            const manifestPath = 'android/app/src/main/AndroidManifest.xml';
-            if (fs.existsSync(manifestPath)) {
-              let m = fs.readFileSync(manifestPath, 'utf8');
-              if (!m.includes('android:hardwareAccelerated')) {
-                m = m.replace(/<application\b/, '<application\n        android:hardwareAccelerated=\"true\"\n        android:largeHeap=\"true\"');
-              }
-              fs.writeFileSync(manifestPath, m);
-              console.log('Updated AndroidManifest.xml cleanly.');
-            }
-          "
+      - name: Configure Android 13 Target SDK, 120Hz Immersive MainActivity & Permissions
+        run: node scripts/configure-android.mjs
 
       - name: Compile Release APK (Gradle)
         run: |

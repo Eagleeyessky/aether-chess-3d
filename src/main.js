@@ -112,6 +112,7 @@ class AetherChessApp {
       showFps: false,
       showCoords: true,
       cameraShake: true,
+      haptics: true,
       autoFlip: false,
     };
     try {
@@ -240,9 +241,29 @@ class AetherChessApp {
     document.getElementById('qol-fps').checked = this.settings.showFps;
     document.getElementById('qol-coords').checked = this.settings.showCoords;
     document.getElementById('qol-shake').checked = this.settings.cameraShake;
+    document.getElementById('qol-haptics').checked = this.settings.haptics;
     document.getElementById('qol-autoflip').checked = this.settings.autoFlip;
 
+    const gpuNote = document.getElementById('gpu-profile-note');
+    if (gpuNote && this.scene) {
+      const tier = !this.scene.isMobile
+        ? 'Desktop 4K'
+        : this.scene.isFlagshipMobile
+          ? 'Flagship Android (SD870/Adreno 650 class)'
+          : 'Mobile Standard';
+      const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 32)}` : '';
+      const msaa = this.scene.msaaSamples ? `${this.scene.msaaSamples}× MSAA` : 'AA';
+      gpuNote.textContent = `${tier}${gpu} • ${msaa} • DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
+    }
+
     this.ui.buildThemeCards(this.settings.theme, (id) => this.selectTheme(id));
+  }
+
+  haptic(pattern) {
+    if (!this.settings.haptics) return;
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try { navigator.vibrate(pattern); } catch { /* ignore */ }
+    }
   }
 
   selectTheme(id) {
@@ -571,9 +592,16 @@ class AetherChessApp {
       kingSquare,
       attackerSquares: checkers,
       onImpact: (kind) => {
-        if (kind === 'capture') this.sound.playCapture(move.to);
-        else if (move.flags.includes('k') || move.flags.includes('q')) this.sound.playCastle(move.to);
-        else this.sound.playMove(move.to, isOpponent);
+        if (kind === 'capture') {
+          this.sound.playCapture(move.to);
+          this.haptic([22, 24, 36]);
+        } else if (move.flags.includes('k') || move.flags.includes('q')) {
+          this.sound.playCastle(move.to);
+          this.haptic([14, 28, 14]);
+        } else {
+          this.sound.playMove(move.to, isOpponent);
+          this.haptic(10);
+        }
       },
     });
 
@@ -587,9 +615,10 @@ class AetherChessApp {
       this.match.clocks.active = false;
       const winner = move.color === 'w' ? 'WHITE VANGUARD' : 'BLACK LEGION';
       this.sound.playGameOver(true);
+      this.haptic([28, 30, 28, 30, 65]);
       if (!silentBanner) this.ui.showBanner('CHECKMATE', `${winner} VICTORIOUS`, 3600);
     } else if (isCheck) {
-      setTimeout(() => this.sound.playCheck(kingSquare || move.to), 210);
+      setTimeout(() => { this.sound.playCheck(kingSquare || move.to); this.haptic([16, 20, 38]); }, 210);
       if (!silentBanner) this.ui.showBanner('CHECK', `${this.chess.turn() === 'w' ? 'White' : 'Black'} Sovereign Under Siege`, 1250);
     } else if (isDraw) {
       this.match.gameOver = true;
@@ -687,6 +716,7 @@ class AetherChessApp {
       const legal = this.chess.moves({ square: sq, verbose: true });
       this.scene.setSelectedSquare(sq, legal);
       this.sound.playSelect();
+      this.haptic(8);
       return;
     }
 
@@ -1845,6 +1875,7 @@ class AetherChessApp {
     bindSetting('qol-fps', 'showFps');
     bindSetting('qol-coords', 'showCoords');
     bindSetting('qol-shake', 'cameraShake');
+    bindSetting('qol-haptics', 'haptics');
     bindSetting('qol-autoflip', 'autoFlip');
 
     document.getElementById('set-bloom').addEventListener('input', (e) => {

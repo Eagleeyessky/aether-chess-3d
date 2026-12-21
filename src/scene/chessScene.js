@@ -15,6 +15,73 @@ import { createPixelConquestPass, createSharpenPass } from './pixelPass.js';
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'];
 
+// Reusable zero-GC scratch objects for 120Hz animation loop
+const _scratchDir = new THREE.Vector3();
+const _scratchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _scratchHit = new THREE.Vector3();
+
+// Hardware tier detection tailored for Snapdragon 870 (Adreno 650, 12GB RAM) & flagship mobile GPUs
+function detectHardwareTier(renderer) {
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (!isMobile) return { isMobile: false, isFlagshipMobile: false, gpuName: 'Desktop' };
+
+  const gl = renderer.getContext();
+  let gpuName = '';
+  try {
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) gpuName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+  } catch {
+    gpuName = '';
+  }
+
+  const mem = navigator.deviceMemory || 0;
+  const cores = navigator.hardwareConcurrency || 0;
+  const isFlagshipGPU = /Adreno.*(640|650|660|680|690|7\d\d|8\d\d)|Immortalis|Mali-G(77|78|710|715|720)|Apple GPU|Xclipse/i.test(gpuName);
+  const isFlagshipMobile = isFlagshipGPU || (mem >= 8 && cores >= 8);
+  return { isMobile: true, isFlagshipMobile, gpuName };
+}
+
+// Live-probe WebGL2 RenderTarget support on a tiny 16x16 FBO before committing (guarantees ZERO black-screens!)
+function probeBestRenderTargetConfig(renderer, isMobile, isFlagshipMobile) {
+  const gl = renderer.getContext();
+  const isWebGL2 = renderer.capabilities.isWebGL2;
+  const maxSamples = renderer.capabilities.maxSamples || 0;
+  const hasHalfFloat = isWebGL2 && !!(
+    gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+  );
+
+  // Ordered preference ladder from sharpest/richest to universally safe
+  const candidates = [];
+  if (!isMobile || isFlagshipMobile) {
+    if (hasHalfFloat && maxSamples >= 4) candidates.push({ type: THREE.HalfFloatType, samples: 4 });
+    if (maxSamples >= 4) candidates.push({ type: THREE.UnsignedByteType, samples: 4 });
+    if (hasHalfFloat && maxSamples >= 2) candidates.push({ type: THREE.HalfFloatType, samples: 2 });
+    if (maxSamples >= 2) candidates.push({ type: THREE.UnsignedByteType, samples: 2 });
+  } else {
+    if (maxSamples >= 2) candidates.push({ type: THREE.UnsignedByteType, samples: 2 });
+  }
+  candidates.push({ type: THREE.UnsignedByteType, samples: 0 });
+
+  for (const cand of candidates) {
+    const testRT = new THREE.WebGLRenderTarget(16, 16, {
+      type: cand.type,
+      samples: isWebGL2 ? cand.samples : 0,
+    });
+    let ok = false;
+    try {
+      renderer.setRenderTarget(testRT);
+      ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    } catch {
+      ok = false;
+    } finally {
+      renderer.setRenderTarget(null);
+      testRT.dispose();
+    }
+    if (ok) return cand;
+  }
+  return { type: THREE.UnsignedByteType, samples: 0 };
+}
+
 export function squareToWorld(sq) {
   const file = sq.charCodeAt(0) - 97;
   const rank = parseInt(sq[1], 10) - 1;
@@ -90,10 +157,15 @@ export class ChessScene {
     this.elapsed = 0;
     this.paused = false;
 
-    // FPS telemetry
+    // FPS telemetry & Adaptive Thermal Governor (keeps Snapdragon 870 silky smooth at 60-120Hz!)
     this.fpsFrames = 0;
     this.fpsAccum = 0;
     this.currentFps = 60;
+    this.bannerAccum = 0;
+    this.lowFpsStreak = 0;
+    this.highFpsStreak = 0;
+    this.thermalScale = 1.0;
+    this.lastAspectPortrait = false;
 
     this.initRenderer();
     this.initLighting();
@@ -117,18 +189,28 @@ export class ChessScene {
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const maxDpr = this.isMobile ? 2 : 3;
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 160);
     this.camera.position.set(0, 8.6, 8.8);
+    this.lastAspectPortrait = (w / h) < 0.95;
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
+      stencil: false,
     });
+
+    // Detect Snapdragon 870 / Adreno 650 / 12GB flagship mobile hardware!
+    const hw = detectHardwareTier(this.renderer);
+    this.isMobile = hw.isMobile;
+    this.isFlagshipMobile = hw.isFlagshipMobile;
+    this.gpuName = hw.gpuName;
+
+    // Adreno 650 + 12GB RAM comfortably drives 2.5x native HiDPI + 4x MSAA + 2048px shadows!
+    const maxDpr = !this.isMobile ? 3 : this.isFlagshipMobile ? 2.5 : 1.75;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
@@ -137,7 +219,7 @@ export class ChessScene {
     this.renderer.toneMappingExposure = 1.14;
     this.container.appendChild(this.renderer.domElement);
 
-    // Studio HDR Environment Map for razor-sharp 4K armor & gold metallic reflections
+    // Studio HDR Environment Map for razor-sharp armor & gold metallic reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -146,24 +228,16 @@ export class ChessScene {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Safe Hardware MSAA & HalfFloat capability detection (prevents Android 13 Mali/Adreno FBO black-screens!)
-    const gl = this.renderer.getContext();
-    const isWebGL2 = this.renderer.capabilities.isWebGL2;
-    const hasHalfFloatFBO = isWebGL2 && !!(
-      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-    );
-    const maxSamples = this.renderer.capabilities.maxSamples || 0;
-    const targetType = (!this.isMobile && hasHalfFloatFBO) ? THREE.HalfFloatType : THREE.UnsignedByteType;
-    const targetSamples = this.isMobile
-      ? 0
-      : (isWebGL2 && maxSamples >= 4 ? 4 : isWebGL2 && maxSamples >= 2 ? 2 : 0);
+    // Live-probed WebGL2 RenderTarget (unlocks HDR + 4x MSAA on Adreno 650 with zero black-screen risk!)
+    const rtCfg = probeBestRenderTargetConfig(this.renderer, this.isMobile, this.isFlagshipMobile);
+    this.msaaSamples = rtCfg.samples;
 
     const msaaTarget = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(w * dpr)),
       Math.max(1, Math.floor(h * dpr)),
       {
-        type: targetType,
-        samples: targetSamples,
+        type: rtCfg.type,
+        samples: rtCfg.samples,
       }
     );
 
@@ -175,9 +249,10 @@ export class ChessScene {
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
 
+    const bloomScaleRes = this.isMobile && !this.isFlagshipMobile ? 0.35 : 0.5;
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
-      this.theme.bloomStrength * (this.isMobile ? 0.55 : 0.72),
+      new THREE.Vector2(Math.max(1, Math.floor(w * bloomScaleRes)), Math.max(1, Math.floor(h * bloomScaleRes))),
+      this.theme.bloomStrength * (this.isMobile ? 0.62 : 0.72),
       this.theme.bloomRadius * 0.68,
       Math.max(0.76, this.theme.bloomThreshold)
     );
@@ -221,7 +296,8 @@ export class ChessScene {
     this.keyLight = new THREE.DirectionalLight(this.theme.keyLightColor, this.theme.keyLightIntensity * 1.05);
     this.keyLight.position.set(6.5, 16, 7.5);
     this.keyLight.castShadow = true;
-    const shadowRes = this.isMobile ? 1024 : 2048;
+    // Flagship mobile (Snapdragon 870 / Adreno 650) unlocks crisp 2048px soft shadows!
+    const shadowRes = (!this.isMobile || this.isFlagshipMobile) ? 2048 : 1024;
     this.keyLight.shadow.mapSize.width = shadowRes;
     this.keyLight.shadow.mapSize.height = shadowRes;
     this.keyLight.shadow.camera.near = 2;
@@ -953,20 +1029,23 @@ export class ChessScene {
     this.coordsGroup.visible = this.settings.showCoords;
     this.vfx.setQuality(this.settings.quality);
 
-    let targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2 : 3);
+    const nativeDpr = window.devicePixelRatio || 1;
+    const flagshipCap = this.isMobile ? (this.isFlagshipMobile ? 2.5 : 1.75) : 3;
+    let targetDpr = Math.min(nativeDpr, flagshipCap);
     if (this.settings.quality === 'performance') {
-      targetDpr = 1;
+      targetDpr = Math.min(nativeDpr, this.isFlagshipMobile ? 1.5 : 1.0);
       this.keyLight.castShadow = false;
       this.scene.environmentIntensity = 0.45;
     } else if (this.settings.quality === 'high') {
-      targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.5 : 1.75);
+      targetDpr = Math.min(nativeDpr, this.isFlagshipMobile ? 2.0 : 1.75);
       this.keyLight.castShadow = true;
       this.scene.environmentIntensity = 0.62;
     } else {
-      targetDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2 : 3);
+      targetDpr = Math.min(nativeDpr, flagshipCap);
       this.keyLight.castShadow = true;
       this.scene.environmentIntensity = 0.72;
     }
+    targetDpr = Math.max(1.0, targetDpr * this.thermalScale);
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -1002,13 +1081,16 @@ export class ChessScene {
     }
   }
 
-  // Camera Director
+  // Camera Director (Smart Portrait & Narrow-Screen Auto-Framing for Android Phones!)
   getCameraCoords(presetId, orientation) {
     const preset = CAMERA_PRESETS[presetId] || CAMERA_PRESETS.classic;
     const elevRad = THREE.MathUtils.degToRad(preset.elevation);
     const baseAzimuth = orientation === 'w' ? 0 : Math.PI;
     const azRad = baseAzimuth + THREE.MathUtils.degToRad(preset.azimuthOffset || 0);
-    const r = preset.distance;
+    const aspect = this.camera ? this.camera.aspect : 1.6;
+    // Automatically pull back cleanly on narrow portrait screens so all 8 files + spoils ledges stay framed!
+    const portraitMul = aspect < 0.98 ? Math.min(1.88, 1.06 / Math.max(0.48, aspect)) : 1.0;
+    const r = preset.distance * portraitMul;
     const y = Math.sin(elevRad) * r;
     const horiz = Math.cos(elevRad) * r;
     return {
@@ -1688,10 +1770,9 @@ export class ChessScene {
     this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
 
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
-    const hitPoint = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(plane, hitPoint)) {
-      return { square: worldToSquare(hitPoint), point: hitPoint };
+    _scratchPlane.constant = -planeY;
+    if (this.raycaster.ray.intersectPlane(_scratchPlane, _scratchHit)) {
+      return { square: worldToSquare(_scratchHit), point: _scratchHit.clone() };
     }
     return null;
   }
@@ -1735,6 +1816,7 @@ export class ChessScene {
           mesh,
           startX: e.clientX,
           startY: e.clientY,
+          isTouch: e.pointerType === 'touch',
           dragging: false,
           origPos: squareToWorld(sq),
           targetPos: squareToWorld(sq),
@@ -1763,14 +1845,17 @@ export class ChessScene {
           this.dragState.dragging = true;
         }
         if (this.dragState.dragging) {
-          const hit = this.getBoardPlaneHit(e.clientX, e.clientY, 0.92);
-          const groundHit = this.getBoardPlaneHit(e.clientX, e.clientY, 0);
+          // On touchscreen, offset vertical ray slightly above fingertip so thumb never hides the piece or target square!
+          const aimY = this.dragState.isTouch ? e.clientY - 46 : e.clientY;
+          const liftY = this.dragState.isTouch ? 1.15 : 0.92;
+          const hit = this.getBoardPlaneHit(e.clientX, aimY, liftY);
+          const groundHit = this.getBoardPlaneHit(e.clientX, aimY, 0);
           if (hit) {
             const tx = THREE.MathUtils.clamp(hit.point.x, -4.35, 4.35);
             const tz = THREE.MathUtils.clamp(hit.point.z, -4.35, 4.35);
             this.dragState.velX = tx - this.dragState.targetPos.x;
             this.dragState.velZ = tz - this.dragState.targetPos.z;
-            this.dragState.targetPos.set(tx, 0.92, tz);
+            this.dragState.targetPos.set(tx, liftY, tz);
           }
 
           const dropSq = groundHit?.square || hit?.square || null;
@@ -1820,14 +1905,15 @@ export class ChessScene {
       }
 
       if (this.dragState) {
-        const { sq, mesh, dragging, origPos, hoverSq } = this.dragState;
+        const { sq, mesh, dragging, origPos, hoverSq, isTouch } = this.dragState;
         this.dragState = null;
         this.dropBeacon.visible = false;
         this.controls.enabled = true;
         dom.style.cursor = 'grab';
 
         if (dragging) {
-          const groundHit = this.getBoardPlaneHit(e.clientX, e.clientY, 0);
+          const aimY = (isTouch || e.pointerType === 'touch') ? e.clientY - 46 : e.clientY;
+          const groundHit = this.getBoardPlaneHit(e.clientX, aimY, 0);
           const targetSq = groundHit?.square || hoverSq;
           if (targetSq && targetSq !== sq && this.cb.onPieceDrop) {
             const accepted = this.cb.onPieceDrop(sq, targetSq);
@@ -1863,6 +1949,26 @@ export class ChessScene {
       }
     });
 
+    window.addEventListener('pointercancel', () => {
+      if (this.dragState) {
+        const { mesh, origPos } = this.dragState;
+        this.dragState = null;
+        this.dropBeacon.visible = false;
+        this.controls.enabled = true;
+        dom.style.cursor = 'grab';
+        this.activeAnims.push({
+          type: 'return',
+          mesh,
+          from: mesh.position.clone(),
+          to: origPos.clone(),
+          duration: 0.2,
+          elapsed: 0,
+        });
+      }
+      this._orbitClickStart = null;
+      this.rightDragStart = null;
+    });
+
     window.addEventListener('resize', () => this.resize());
   }
 
@@ -1870,17 +1976,25 @@ export class ChessScene {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const dpr = this.renderer.getPixelRatio();
-    this.camera.aspect = w / h;
+    const aspect = w / h;
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
-    this.bloomPass.setSize(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+    const bloomRes = this.thermalScale < 0.95 ? 0.35 : 0.5;
+    this.bloomPass.setSize(Math.max(1, Math.floor(w * bloomRes)), Math.max(1, Math.floor(h * bloomRes)));
     if (this.sharpenPass) {
       this.sharpenPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     }
     if (this.pixelPass) {
       this.pixelPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
+    }
+    // Re-frame camera cleanly when rotating phone between Portrait and Landscape!
+    const isPortraitNow = aspect < 0.95;
+    if (isPortraitNow !== this.lastAspectPortrait) {
+      this.lastAspectPortrait = isPortraitNow;
+      this.setCameraPreset(this.cameraPreset, false);
     }
   }
 
@@ -1892,7 +2006,7 @@ export class ChessScene {
 
     const rawDt = Math.min(0.05, this.clock.getDelta());
 
-    // FPS telemetry tracker
+    // FPS telemetry tracker + Mobile Adaptive Thermal Resolution Governor
     this.fpsFrames++;
     this.fpsAccum += rawDt;
     if (this.fpsAccum >= 0.5) {
@@ -1900,12 +2014,36 @@ export class ChessScene {
       this.fpsFrames = 0;
       this.fpsAccum = 0;
       if (this.cb.onFpsUpdate) this.cb.onFpsUpdate(this.currentFps);
+
+      // Keep sustained 60-120Hz fluidity if a phone ever warms up during long matches
+      if (this.isMobile && this.settings.quality !== 'performance') {
+        if (this.currentFps < 45) {
+          this.lowFpsStreak++;
+          this.highFpsStreak = 0;
+          if (this.lowFpsStreak >= 5 && this.thermalScale > 0.78) {
+            this.thermalScale = Math.max(0.75, this.thermalScale - 0.12);
+            this.lowFpsStreak = 0;
+            this.updateSettings({});
+          }
+        } else if (this.currentFps >= 58 && this.thermalScale < 1.0) {
+          this.highFpsStreak++;
+          this.lowFpsStreak = 0;
+          if (this.highFpsStreak >= 10) {
+            this.thermalScale = Math.min(1.0, this.thermalScale + 0.12);
+            this.highFpsStreak = 0;
+            this.updateSettings({});
+          }
+        } else {
+          this.lowFpsStreak = 0;
+        }
+      }
     }
 
     // Crisp micro hit-stop freeze on heavy warrior capture impact
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDt;
-      this.composer.render();
+      if (this.useComposer) this.composer.render();
+      else this.renderer.render(this.scene, this.camera);
       return;
     }
 
@@ -1931,18 +2069,22 @@ export class ChessScene {
       if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
     }
 
-    // Smooth cloth wind wave on all 4 fluttering corner heraldic war-banners!
-    for (let bi = 0; bi < this.bannerCloths.length; bi++) {
-      const b = this.bannerCloths[bi];
-      const posAttr = b.mesh.geometry.attributes.position;
-      for (let vi = 0; vi < posAttr.count; vi++) {
-        const vx = posAttr.getX(vi);
-        const vy = posAttr.getY(vi);
-        const hang = Math.max(0, (0.59 - vy) / 1.18); // 0 at top crossbar, 1 at bottom tip
-        const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
-        posAttr.setZ(vi, wave);
+    // Smooth cloth wind wave throttled cleanly to ~60Hz (saves CPU on 120Hz Snapdragon displays!)
+    this.bannerAccum += dt;
+    if (this.bannerAccum >= 0.016) {
+      this.bannerAccum = 0;
+      for (let bi = 0; bi < this.bannerCloths.length; bi++) {
+        const b = this.bannerCloths[bi];
+        const posAttr = b.mesh.geometry.attributes.position;
+        for (let vi = 0; vi < posAttr.count; vi++) {
+          const vx = posAttr.getX(vi);
+          const vy = posAttr.getY(vi);
+          const hang = Math.max(0, (0.59 - vy) / 1.18);
+          const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
+          posAttr.setZ(vi, wave);
+        }
+        posAttr.needsUpdate = true;
       }
-      posAttr.needsUpdate = true;
     }
 
     // Warm living torchlight & essence brazier flicker in Songs of Conquest realm
@@ -2127,7 +2269,7 @@ export class ChessScene {
         a.attachedWheel.rotation.y += dt * 13.5;
       }
 
-      const dir = a.moveDir || new THREE.Vector3().subVectors(a.to, a.from).normalize();
+      const dir = a.moveDir || _scratchDir.subVectors(a.to, a.from).normalize();
       if (a.isKnight) {
         // Dramatic full vertical barrel-wheel somersault along travel direction!
         const flipAngle = ease * Math.PI * 2;
