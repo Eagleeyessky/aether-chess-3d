@@ -211,6 +211,8 @@ export class VFXManager {
       });
     }
     this.shardCursor = 0;
+    this.activeShardCount = 0;
+    this.shardInstanced.visible = false;
     this.scene.add(this.shardInstanced);
   }
 
@@ -275,6 +277,8 @@ export class VFXManager {
       positions[i * 3 + 1] = -100;
     }
     this.particleCursor = 0;
+    this.activeParticleCount = 0;
+    this.particlePoints.visible = false;
   }
 
   setTheme(theme) {
@@ -295,6 +299,8 @@ export class VFXManager {
   allocParticle(pos, colorHex, vel, opts = {}) {
     const slot = this.particlePool[this.particleCursor];
     this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+    if (!slot.active) this.activeParticleCount++;
+    this.particlePoints.visible = true;
 
     slot.active = true;
     slot.pos.copy(pos);
@@ -705,6 +711,8 @@ export class VFXManager {
       this.shardCursor = (this.shardCursor + 1) % MAX_SHARDS;
       const s = this.shardPool[idx];
 
+      if (!s.active) this.activeShardCount++;
+      this.shardInstanced.visible = true;
       s.active = true;
       s.pos.set(
         pos.x + (Math.random() - 0.5) * 0.36,
@@ -940,87 +948,95 @@ export class VFXManager {
       pb.mat.opacity = t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.22) : 1.0;
     }
 
-    // 1. Update Instanced Shard Pool (1 draw call!)
-    let shardDirty = false;
-    for (let i = 0; i < MAX_SHARDS; i++) {
-      const s = this.shardPool[i];
-      if (!s.active) continue;
-      shardDirty = true;
-      s.life += dt;
-      if (s.life >= s.duration) {
-        s.active = false;
-        _dummy.scale.setScalar(0);
+    // 1. Update Instanced Shard Pool (0ms CPU & 0 draw calls when idle!)
+    if (this.activeShardCount > 0) {
+      let shardDirty = false;
+      for (let i = 0; i < MAX_SHARDS; i++) {
+        const s = this.shardPool[i];
+        if (!s.active) continue;
+        shardDirty = true;
+        s.life += dt;
+        if (s.life >= s.duration) {
+          s.active = false;
+          this.activeShardCount = Math.max(0, this.activeShardCount - 1);
+          _dummy.scale.setScalar(0);
+          _dummy.updateMatrix();
+          this.shardInstanced.setMatrixAt(i, _dummy.matrix);
+          continue;
+        }
+
+        s.vel.y -= 14.5 * dt;
+        s.pos.addScaledVector(s.vel, dt);
+        s.rot.x += s.rotVel.x * dt;
+        s.rot.y += s.rotVel.y * dt;
+        s.rot.z += s.rotVel.z * dt;
+
+        if (s.pos.y < 0.08 && Math.abs(s.pos.x) < 4.6 && Math.abs(s.pos.z) < 4.6) {
+          s.pos.y = 0.08;
+          s.vel.y = Math.abs(s.vel.y) * 0.44;
+          s.vel.x *= 0.72;
+          s.vel.z *= 0.72;
+        }
+
+        const t = s.life / s.duration;
+        const sc = t > 0.55 ? s.baseScale * Math.max(0, 1 - (t - 0.55) / 0.45) : s.baseScale;
+        _dummy.position.copy(s.pos);
+        _dummy.rotation.copy(s.rot);
+        _dummy.scale.setScalar(sc);
         _dummy.updateMatrix();
         this.shardInstanced.setMatrixAt(i, _dummy.matrix);
-        continue;
       }
-
-      s.vel.y -= 14.5 * dt;
-      s.pos.addScaledVector(s.vel, dt);
-      s.rot.x += s.rotVel.x * dt;
-      s.rot.y += s.rotVel.y * dt;
-      s.rot.z += s.rotVel.z * dt;
-
-      if (s.pos.y < 0.08 && Math.abs(s.pos.x) < 4.6 && Math.abs(s.pos.z) < 4.6) {
-        s.pos.y = 0.08;
-        s.vel.y = Math.abs(s.vel.y) * 0.44;
-        s.vel.x *= 0.72;
-        s.vel.z *= 0.72;
-      }
-
-      const t = s.life / s.duration;
-      const sc = t > 0.55 ? s.baseScale * Math.max(0, 1 - (t - 0.55) / 0.45) : s.baseScale;
-      _dummy.position.copy(s.pos);
-      _dummy.rotation.copy(s.rot);
-      _dummy.scale.setScalar(sc);
-      _dummy.updateMatrix();
-      this.shardInstanced.setMatrixAt(i, _dummy.matrix);
+      if (shardDirty) this.shardInstanced.instanceMatrix.needsUpdate = true;
+      if (this.activeShardCount === 0) this.shardInstanced.visible = false;
     }
-    if (shardDirty) this.shardInstanced.instanceMatrix.needsUpdate = true;
 
-    // 2. Update GPU Particle Pool (1 draw call!)
-    const posArr = this.particleGeo.attributes.position.array;
-    const colArr = this.particleGeo.attributes.color.array;
-    const sizeArr = this.particleGeo.attributes.size.array;
-    let pDirty = false;
+    // 2. Update GPU Particle Pool (0ms CPU & 0 draw calls when idle!)
+    if (this.activeParticleCount > 0) {
+      const posArr = this.particleGeo.attributes.position.array;
+      const colArr = this.particleGeo.attributes.color.array;
+      const sizeArr = this.particleGeo.attributes.size.array;
+      let pDirty = false;
 
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      const p = this.particlePool[i];
-      if (!p.active) continue;
-      pDirty = true;
-      p.life += dt;
-      if (p.life >= p.duration) {
-        p.active = false;
-        sizeArr[i] = 0;
-        posArr[i * 3 + 1] = -100;
-        continue;
+      for (let i = 0; i < MAX_PARTICLES; i++) {
+        const p = this.particlePool[i];
+        if (!p.active) continue;
+        pDirty = true;
+        p.life += dt;
+        if (p.life >= p.duration) {
+          p.active = false;
+          this.activeParticleCount = Math.max(0, this.activeParticleCount - 1);
+          sizeArr[i] = 0;
+          posArr[i * 3 + 1] = -100;
+          continue;
+        }
+
+        p.vel.y += p.gravity * dt;
+        if (p.vortexCenter) {
+          const dx = p.pos.x - p.vortexCenter.x;
+          const dz = p.pos.z - p.vortexCenter.z;
+          p.pos.x += (-dz * 5.6 - dx * 0.85) * dt;
+          p.pos.z += (dx * 5.6 - dz * 0.85) * dt;
+          p.pos.y += p.vel.y * dt * 0.68;
+        } else {
+          p.pos.addScaledVector(p.vel, dt);
+        }
+
+        const t = p.life / p.duration;
+        const fade = Math.max(0, 1 - t * t);
+        posArr[i * 3] = p.pos.x;
+        posArr[i * 3 + 1] = p.pos.y;
+        posArr[i * 3 + 2] = p.pos.z;
+        colArr[i * 3] = p.baseColor.r * fade;
+        colArr[i * 3 + 1] = p.baseColor.g * fade;
+        colArr[i * 3 + 2] = p.baseColor.b * fade;
+        sizeArr[i] = p.baseSize * (1 - t * 0.6);
       }
-
-      p.vel.y += p.gravity * dt;
-      if (p.vortexCenter) {
-        const dx = p.pos.x - p.vortexCenter.x;
-        const dz = p.pos.z - p.vortexCenter.z;
-        p.pos.x += (-dz * 5.6 - dx * 0.85) * dt;
-        p.pos.z += (dx * 5.6 - dz * 0.85) * dt;
-        p.pos.y += p.vel.y * dt * 0.68;
-      } else {
-        p.pos.addScaledVector(p.vel, dt);
+      if (pDirty) {
+        this.particleGeo.attributes.position.needsUpdate = true;
+        this.particleGeo.attributes.color.needsUpdate = true;
+        this.particleGeo.attributes.size.needsUpdate = true;
       }
-
-      const t = p.life / p.duration;
-      const fade = Math.max(0, 1 - t * t);
-      posArr[i * 3] = p.pos.x;
-      posArr[i * 3 + 1] = p.pos.y;
-      posArr[i * 3 + 2] = p.pos.z;
-      colArr[i * 3] = p.baseColor.r * fade;
-      colArr[i * 3 + 1] = p.baseColor.g * fade;
-      colArr[i * 3 + 2] = p.baseColor.b * fade;
-      sizeArr[i] = p.baseSize * (1 - t * 0.6);
-    }
-    if (pDirty) {
-      this.particleGeo.attributes.position.needsUpdate = true;
-      this.particleGeo.attributes.color.needsUpdate = true;
-      this.particleGeo.attributes.size.needsUpdate = true;
+      if (this.activeParticleCount === 0) this.particlePoints.visible = false;
     }
 
     // 3. Update Blade Slashes

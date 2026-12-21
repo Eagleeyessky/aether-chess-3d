@@ -787,7 +787,7 @@ export function preloadAllBlueprints() {
   }
 }
 
-export function buildPieceMesh(type, color, materials, { includeShadow = true } = {}) {
+export function buildPieceMesh(type, color, materials, { includeShadow = true, castShadow = true, receiveShadow = true } = {}) {
   const group = new THREE.Group();
   const blueprint = getMergedBlueprint(type);
 
@@ -807,8 +807,8 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true } 
 
   for (const part of blueprint.parts) {
     const mesh = new THREE.Mesh(part.geo, pickMat(part.mat));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
     mesh.userData.isPiecePart = true;
     group.add(mesh);
   }

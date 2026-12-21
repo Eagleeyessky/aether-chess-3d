@@ -224,7 +224,18 @@ class AetherChessApp {
     this.ui.el.lblCam.textContent = CAMERA_PRESETS[this.settings.cameraPreset].name.split(' ')[0];
     this.ui.el.fpsPill.classList.toggle('hidden', !this.settings.showFps);
     document.getElementById('btn-heatmap').classList.toggle('active', this.settings.showHeatmap);
-    document.getElementById('btn-pixel-mode').classList.toggle('active', this.settings.pixelMode);
+    const threatQuick = document.getElementById('btn-threat-quick');
+    if (threatQuick) threatQuick.classList.toggle('active', this.settings.showThreatRadar);
+
+    // Sync 3-Way Engine Switcher: '3d' | 'hd2d' | '2d'
+    const activeEng = !this.settings.pixelMode
+      ? '3d'
+      : this.settings.cameraPreset === 'board2d'
+        ? '2d'
+        : 'hd2d';
+    document.querySelectorAll('#engine-switch .eng-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.engine === activeEng);
+    });
 
     document.getElementById('set-anim-speed').value = this.settings.animSpeed;
     document.getElementById('set-quality').value = this.settings.quality;
@@ -283,6 +294,40 @@ class AetherChessApp {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try { navigator.vibrate(pattern); } catch { /* ignore */ }
     }
+  }
+
+  setVisualEngineMode(mode) {
+    if (mode === '3d') {
+      this.settings.pixelMode = false;
+      if (this.settings.cameraPreset === 'board2d') this.settings.cameraPreset = 'classic';
+      this.scene.setCameraPreset(this.settings.cameraPreset, false);
+      this.ui.toast('3D Sculpted Direct Native AA Mode');
+    } else if (mode === 'hd2d') {
+      this.settings.pixelMode = true;
+      if (this.settings.cameraPreset === 'board2d') this.settings.cameraPreset = 'classic';
+      this.scene.setCameraPreset(this.settings.cameraPreset, false);
+      this.ui.toast('Songs of Conquest HD-2D Mode');
+    } else if (mode === '2d') {
+      this.settings.pixelMode = true;
+      this.settings.cameraPreset = 'board2d';
+      this.scene.setCameraPreset('board2d', false);
+      this.ui.toast('Flat Overhead 2D Pixel Board');
+    }
+    this.haptic(8);
+    this.saveSettings();
+    this.applyAllSettings({ skipTheme: true });
+  }
+
+  setHudCoachBadge(kind) {
+    const el = document.getElementById('hud-coach-badge');
+    if (!el) return;
+    if (!kind) {
+      el.classList.add('hidden');
+      return;
+    }
+    const labels = { brilliant: '!!', great: '!', book: 'BOOK', enpassant: 'EP!', mistake: '?', blunder: '??' };
+    el.textContent = labels[kind] || kind.toUpperCase();
+    el.className = `coach-chip ${kind}`;
   }
 
   selectTheme(id) {
@@ -461,6 +506,15 @@ class AetherChessApp {
     }
     this.ui.el.statusBar.textContent = status;
 
+    // Show Floating Game-Over Quick Action Bar when a match finishes
+    const goBar = document.getElementById('gameover-bar');
+    const goTitle = document.getElementById('gameover-title');
+    if (goBar && goTitle) {
+      const ended = (this.match.gameOver || viewChess.isGameOver()) && this.mode === 'play' && this.viewPly === this.moveHistory.length;
+      goBar.classList.toggle('hidden', !ended);
+      if (ended) goTitle.textContent = status;
+    }
+
     // 3D Threat Radar & Territory Control Heatmap
     this.scene.setThreatSquares(this.settings.showThreatRadar ? findThreatenedSquares(viewChess) : []);
     this.scene.setControlHeatmap(this.settings.showHeatmap ? computeControlHeatmap(viewChess) : null);
@@ -504,6 +558,10 @@ class AetherChessApp {
       try {
         const data = await this.lichess.fetchOpeningExplorer(fen, this.explorerDb);
         if (this.getViewChess().fen() !== fen) return;
+        const openEl = document.getElementById('hud-opening-text');
+        if (openEl) {
+          openEl.textContent = data?.opening?.name || (this.moveHistory.length === 0 ? 'Starting Position' : openEl.textContent);
+        }
         this.ui.renderExplorer(
           data,
           (uci) => {
@@ -582,15 +640,24 @@ class AetherChessApp {
 
     if (isEnPassant) {
       setTimeout(() => this.scene.spawnMoveBadge(move.to, 'enpassant'), 240);
+      this.setHudCoachBadge('enpassant');
       if (!silentBanner) this.ui.showBanner('EN PASSANT!', 'Holy Hell — Spectral Capture', 1800);
     } else if (this.chess.isCheckmate() || (evalDelta >= 260 && (move.piece === 'q' || move.piece === 'r' || move.san.includes('+')))) {
       setTimeout(() => this.scene.spawnMoveBadge(move.to, 'brilliant'), 280);
+      this.setHudCoachBadge('brilliant');
     } else if (evalDelta >= 165 || isUnderpromo) {
       setTimeout(() => this.scene.spawnMoveBadge(move.to, 'great'), 260);
+      this.setHudCoachBadge('great');
     } else if (evalDelta <= -310 && this.moveHistory.length > 4) {
       setTimeout(() => this.scene.spawnMoveBadge(move.to, 'blunder'), 280);
+      this.setHudCoachBadge('blunder');
     } else if (evalDelta <= -175 && this.moveHistory.length > 6) {
       setTimeout(() => this.scene.spawnMoveBadge(move.to, 'mistake'), 280);
+      this.setHudCoachBadge('mistake');
+    } else if (this.moveHistory.length <= 8) {
+      this.setHudCoachBadge('book');
+    } else {
+      this.setHudCoachBadge(null);
     }
 
     if (this.match.clocks.active && this.match.source.startsWith('local')) {
@@ -1578,7 +1645,79 @@ class AetherChessApp {
     document.getElementById('btn-toggle-ledger').addEventListener('click', () => this.toggleLedger());
     document.getElementById('btn-close-ledger').addEventListener('click', () => this.toggleLedger(false));
 
-    document.getElementById('btn-pixel-mode').addEventListener('click', () => this.togglePixelConquestMode());
+    // 3-Way Visual Engine Switcher: 3D | HD-2D | Flat 2D
+    document.querySelectorAll('#engine-switch .eng-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this.setVisualEngineMode(btn.dataset.engine));
+    });
+
+    // Collapsible Match Card + Live Opening Book Pill + Clickable FPS Toggle
+    document.getElementById('btn-collapse-hud').addEventListener('click', () => {
+      document.getElementById('left-panel').classList.toggle('collapsed');
+      this.haptic(6);
+    });
+    document.getElementById('hud-opening-pill').addEventListener('click', () => {
+      this.toggleLedger(true);
+      const bookTab = document.querySelector('.right-tab[data-tab="book"]');
+      if (bookTab) bookTab.click();
+    });
+    document.getElementById('fps-pill').addEventListener('click', () => {
+      this.settings.showFps = !this.settings.showFps;
+      this.saveSettings();
+      this.applyAllSettings({ skipTheme: true });
+    });
+
+    // Bottom Dock 2.0 QOL Controls: Quick Undo, Recenter Camera, More Tools Shelf, Quick Threat Radar
+    document.getElementById('btn-undo-dock').addEventListener('click', () => {
+      document.getElementById('btn-takeback').click();
+    });
+    document.getElementById('btn-recenter').addEventListener('click', () => {
+      this.scene.recenterCamera();
+      this.haptic(8);
+      this.ui.toast('Camera centered');
+    });
+    document.getElementById('btn-more-tools').addEventListener('click', () => {
+      const dock = document.getElementById('bottom-dock');
+      const open = dock.classList.toggle('tools-open');
+      document.getElementById('btn-more-tools').classList.toggle('active', open);
+    });
+    document.getElementById('btn-threat-quick').addEventListener('click', () => {
+      this.settings.showThreatRadar = !this.settings.showThreatRadar;
+      this.saveSettings();
+      this.applyAllSettings({ skipTheme: true });
+      this.refreshHUD();
+      this.ui.toast(`Threat Radar ${this.settings.showThreatRadar ? 'ON' : 'OFF'}`);
+    });
+
+    // Floating Game-Over Action Bar (Instant Rematch / Review / New Match)
+    document.getElementById('btn-rematch').addEventListener('click', () => {
+      const opp = this.match.source === 'local-human' ? 'human' : `ai-${this.match.aiLevel || 2}`;
+      const nextColor = this.match.myColor === 'w' ? 'b' : 'w';
+      const mins = Math.round((this.match.clocks.initialMs || 600000) / 60000);
+      const inc = Math.round((this.match.clocks.incW || 0) / 1000);
+      this.startLocalGame({ opponent: opp, color: nextColor, clockStr: `${mins}+${inc}`, cascade: true });
+      this.ui.toast('Rematch — Sides Swapped!');
+    });
+    document.getElementById('btn-review-game').addEventListener('click', () => {
+      this.toggleLedger(true);
+      const movesTab = document.querySelector('.right-tab[data-tab="moves"]');
+      if (movesTab) movesTab.click();
+      this.jumpToPly(0);
+    });
+    document.getElementById('btn-gameover-new').addEventListener('click', () => this.ui.showModal('modal-lobby'));
+
+    // 3-Tab Settings Modal Switcher + Live Sound Preview
+    document.querySelectorAll('.settings-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.stab;
+        document.querySelectorAll('.settings-tab').forEach((b) => b.classList.toggle('active', b === tab));
+        document.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('active', p.id === `stab-${target}`));
+      });
+    });
+    document.getElementById('btn-test-sound').addEventListener('click', () => {
+      this.sound.playCapture('e4');
+      this.haptic([18, 22, 28]);
+    });
+
     document.getElementById('btn-theme-cycle').addEventListener('click', () => this.cycleTheme());
     document.getElementById('btn-cam-cycle').addEventListener('click', () => this.cycleCamera());
     document.getElementById('btn-flip').addEventListener('click', () => this.flipBoard());
@@ -1932,8 +2071,13 @@ class AetherChessApp {
         this.ui.hideAllModals();
         return true;
       }
-      const ledger = document.getElementById('right-panel');
-      if (ledger && ledger.classList.contains('open')) {
+      const dock = document.getElementById('bottom-dock');
+      if (dock && dock.classList.contains('tools-open')) {
+        dock.classList.remove('tools-open');
+        document.getElementById('btn-more-tools').classList.remove('active');
+        return true;
+      }
+      if (!document.body.classList.contains('ledger-closed')) {
         this.toggleLedger(false);
         return true;
       }
@@ -1975,6 +2119,8 @@ class AetherChessApp {
         document.getElementById('san-input').focus();
       } else if (e.key === 'f' || e.key === 'F') {
         this.flipBoard();
+      } else if (e.key === 'r' || e.key === 'R') {
+        this.scene.recenterCamera();
       } else if (e.key === 'c' || e.key === 'C') {
         this.cycleCamera();
       } else if (e.key === 't' || e.key === 'T') {

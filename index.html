@@ -45,63 +45,98 @@
     <div id="eval-source" class="edge-eval-src">LOC</div>
   </aside>
 
-  <!-- TOP-LEFT: Compact Physical Chess Clock & Match Unit -->
-  <section id="left-panel" class="clock-unit">
-    <div class="unit-header">
-      <div class="unit-brand">
+  <!-- TOP FLOATING COMMAND HEADER (Unified Slim Rail — 3D / HD-2D / 2D Switcher Front & Center!) -->
+  <header id="top-hud-bar" class="top-command-bar">
+    <div class="top-bar-left">
+      <div class="brand-lockup">
         <span class="unit-title">Crownbreaker</span>
-        <span id="fps-pill" class="fps-tag hidden">60 FPS</span>
+        <button id="fps-pill" class="fps-tag hidden" title="Live FPS & Display Hz (click to toggle)">60 FPS</button>
       </div>
-      <div class="unit-head-actions">
-        <button id="btn-new-game" class="key-btn accent-key" title="New Match or Lichess Lobby">New Match</button>
-        <button id="btn-lichess-auth" class="key-btn auth-key" title="Connect Lichess Account">
-          <span class="pip offline" id="auth-dot"></span>
-          <span id="auth-label">Lichess</span>
-        </button>
-      </div>
+      <nav class="top-modes" id="mode-tabs">
+        <button class="mode-link active" data-mode="play">Play</button>
+        <button class="mode-link" data-mode="tv">TV</button>
+        <button class="mode-link" data-mode="puzzle">Puzzle</button>
+        <button class="mode-link" data-mode="cinema">Cinema</button>
+        <button class="mode-link" data-mode="sandbox">Sandbox</button>
+      </nav>
     </div>
 
-    <!-- Opponent Strip -->
-    <div id="player-top" class="seat-row">
-      <div class="seat-main">
-        <span class="stone black" id="dot-top"></span>
-        <div class="seat-meta">
-          <span class="seat-name" id="name-top">Iron Vanguard</span>
-          <span class="seat-elo" id="rating-top">Club</span>
+    <!-- 3-Way Visual Engine Switcher: 3D Direct | HD-2D Conquest | Flat 2D Board -->
+    <div id="engine-switch" class="engine-pill" role="group" aria-label="Visual Engine Mode">
+      <button class="eng-btn active" data-engine="3d" title="Stutter-Free 3D Sculpted Warriors">3D</button>
+      <button id="btn-pixel-mode" class="eng-btn" data-engine="hd2d" title="Songs of Conquest Angled HD-2D Pixel Mode (X)">HD-2D</button>
+      <button class="eng-btn" data-engine="2d" title="Flat Overhead 2D Pixel Chessboard">2D</button>
+    </div>
+
+    <div id="top-right-bar" class="top-bar-right">
+      <button id="btn-lichess-auth" class="key-btn auth-key" title="Connect Lichess Account">
+        <span class="pip offline" id="auth-dot"></span>
+        <span id="auth-label">Lichess</span>
+      </button>
+      <button id="btn-toggle-ledger" class="key-btn" title="Notation, Opening Book & Chat (Tab)">
+        <span>Ledger</span>
+        <span id="chat-badge" class="dot-badge hidden">0</span>
+      </button>
+      <button id="btn-settings" class="key-btn" title="Settings & Hardware Profile">⚙</button>
+      <button id="btn-cmd-palette" class="key-btn hide-sm" title="Command Palette (Ctrl+K)">⌘K</button>
+      <button id="btn-zen" class="key-btn hide-sm" title="Pure Board View (Z)">Zen</button>
+    </div>
+  </header>
+
+  <!-- TOP-LEFT: Slim Floating Match & Clock Unit (Collapsible on Phones for Maximum Board View!) -->
+  <section id="left-panel" class="clock-unit">
+    <div class="unit-mini-head">
+      <button id="hud-opening-pill" class="opening-chip" title="Open Lichess Opening Explorer">
+        <span class="opening-chip-dot"></span>
+        <span id="hud-opening-text">Starting Position</span>
+      </button>
+      <span id="hud-coach-badge" class="coach-chip hidden">BOOK</span>
+      <button id="btn-collapse-hud" class="collapse-btn" title="Minimize / Expand Match Card">▾</button>
+    </div>
+
+    <div class="unit-body">
+      <!-- Opponent Strip -->
+      <div id="player-top" class="seat-row">
+        <div class="seat-main">
+          <span class="stone black" id="dot-top"></span>
+          <div class="seat-meta">
+            <span class="seat-name" id="name-top">Iron Vanguard</span>
+            <span class="seat-elo" id="rating-top">Club</span>
+          </div>
+          <div class="seat-clock" id="clock-top">--:--</div>
         </div>
-        <div class="seat-clock" id="clock-top">--:--</div>
-      </div>
-      <div class="seat-track"><div class="seat-track-fill" id="clock-bar-top"></div></div>
-      <div class="seat-spoils">
-        <span class="captured-icons" id="cap-top"></span>
-        <span class="material-diff" id="mat-top"></span>
-      </div>
-    </div>
-
-    <!-- Player Strip -->
-    <div id="player-bottom" class="seat-row">
-      <div class="seat-main">
-        <span class="stone white" id="dot-bottom"></span>
-        <div class="seat-meta">
-          <span class="seat-name" id="name-bottom">You</span>
-          <span class="seat-elo" id="rating-bottom">Player</span>
+        <div class="seat-track"><div class="seat-track-fill" id="clock-bar-top"></div></div>
+        <div class="seat-spoils">
+          <span class="captured-icons" id="cap-top"></span>
+          <span class="material-diff" id="mat-top"></span>
         </div>
-        <div class="seat-clock" id="clock-bottom">--:--</div>
       </div>
-      <div class="seat-track"><div class="seat-track-fill" id="clock-bar-bottom"></div></div>
-      <div class="seat-spoils">
-        <span class="captured-icons" id="cap-bottom"></span>
-        <span class="material-diff" id="mat-bottom"></span>
-      </div>
-    </div>
 
-    <!-- Compact Play Actions + Status Line -->
-    <div id="ctrl-play" class="unit-footer">
-      <div class="unit-status-line" id="game-status-bar">White to move</div>
-      <div class="unit-mini-btns" id="live-game-actions">
-        <button id="btn-takeback" class="mini-key" title="Undo / Takeback">Undo</button>
-        <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">Draw</button>
-        <button id="btn-resign" class="mini-key danger" title="Resign / Abort">Resign</button>
+      <!-- Player Strip -->
+      <div id="player-bottom" class="seat-row">
+        <div class="seat-main">
+          <span class="stone white" id="dot-bottom"></span>
+          <div class="seat-meta">
+            <span class="seat-name" id="name-bottom">You</span>
+            <span class="seat-elo" id="rating-bottom">Player</span>
+          </div>
+          <div class="seat-clock" id="clock-bottom">--:--</div>
+        </div>
+        <div class="seat-track"><div class="seat-track-fill" id="clock-bar-bottom"></div></div>
+        <div class="seat-spoils">
+          <span class="captured-icons" id="cap-bottom"></span>
+          <span class="material-diff" id="mat-bottom"></span>
+        </div>
+      </div>
+
+      <!-- Compact Play Actions + Status Line -->
+      <div id="ctrl-play" class="unit-footer">
+        <div class="unit-status-line" id="game-status-bar">White to move</div>
+        <div class="unit-mini-btns" id="live-game-actions">
+          <button id="btn-takeback" class="mini-key" title="Undo / Takeback">Undo</button>
+          <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">Draw</button>
+          <button id="btn-resign" class="mini-key danger" title="Resign / Abort">Resign</button>
+        </div>
       </div>
     </div>
 
@@ -166,57 +201,57 @@
     </div>
   </section>
 
-  <!-- TOP-RIGHT: Compact Ledger & Zen Triggers (zero clutter) -->
-  <div id="top-right-bar" class="top-right-bar">
-    <button id="btn-cmd-palette" class="key-btn" title="Command Palette (Ctrl+K)">⌘K</button>
-    <button id="btn-toggle-ledger" class="key-btn" title="Open Notation, Opening Book & Chat (Tab)">
-      <span>Ledger</span>
-      <span id="chat-badge" class="dot-badge hidden">0</span>
-    </button>
-    <button id="btn-zen" class="key-btn" title="Pure Board View (Z)">Zen</button>
-  </div>
-
   <!-- Floating Zen Restore Button -->
   <button id="btn-exit-zen" class="key-btn zen-restore hidden">Exit Zen (Z)</button>
 
-  <!-- BOTTOM-CENTER: Tactile Physical Hardware Instrument Dock -->
+  <!-- Floating Game-Over Quick Action Bar (Instant Rematch / Review / New Match!) -->
+  <div id="gameover-bar" class="gameover-bar hidden">
+    <span id="gameover-title" class="gameover-title">Match Concluded</span>
+    <div class="gameover-actions">
+      <button id="btn-rematch" class="key-btn accent-key">Rematch</button>
+      <button id="btn-review-game" class="key-btn">Review</button>
+      <button id="btn-gameover-new" class="key-btn">New Match</button>
+    </div>
+  </div>
+
+  <!-- BOTTOM-CENTER: Revamped Ergonomic 2.0 Thumb & Tactical Instrument Dock -->
   <footer id="bottom-dock" class="hardware-dock">
-    <nav class="dock-modes" id="mode-tabs">
-      <button class="mode-link active" data-mode="play">Play</button>
-      <button class="mode-link" data-mode="tv">TV</button>
-      <button class="mode-link" data-mode="puzzle">Puzzle</button>
-      <button class="mode-link" data-mode="cinema">Cinema</button>
-      <button class="mode-link" data-mode="sandbox">Sandbox</button>
-    </nav>
-
-    <span class="dock-sep"></span>
-
-    <form id="san-form" class="dock-san" autocomplete="off">
-      <input id="san-input" type="text" placeholder="Type move (e4, Nf3) [/]" />
-    </form>
-
-    <div class="dock-scrub">
+    <!-- Secondary Expandable Tools Shelf (Inline on Desktop, 1-Tap Expandable on Phones!) -->
+    <div id="dock-extra" class="dock-extra">
+      <form id="san-form" class="dock-san" autocomplete="off">
+        <input id="san-input" type="text" placeholder="Type move (e4, Nf3) [/]" />
+      </form>
       <button id="nav-first" class="dock-key" title="First Move (Up)">|‹</button>
-      <button id="nav-prev" class="dock-key" title="Previous (Left)">‹</button>
-      <button id="nav-next" class="dock-key" title="Next (Right)">›</button>
-      <button id="nav-last" class="dock-key" title="Latest (Down)">›|</button>
+      <button id="nav-last" class="dock-key" title="Latest Move (Down)">›|</button>
+      <button id="btn-cam-cycle" class="dock-key" title="Cycle Camera Angle (C)">Cam: <span id="lbl-cam-short">Classic</span></button>
+      <button id="btn-heatmap" class="dock-key" title="Territory Control Heatmap (V)">Heatmap</button>
+      <button id="btn-threat-quick" class="dock-key" title="Hanging-Piece Threat Radar">Radar</button>
+      <button id="btn-shortcuts" class="dock-key" title="Keyboard & Touch Controls (?)">Controls</button>
     </div>
 
-    <span class="dock-sep"></span>
+    <!-- Primary Single-Row Thumb Action Deck -->
+    <div class="dock-primary">
+      <button id="btn-new-game" class="dock-key accent-key" title="New Match or Lichess Lobby">+ New</button>
+      <button id="btn-undo-dock" class="dock-key" title="Quick Undo / Takeback">↶ Undo</button>
+      <button id="btn-hint" class="dock-key" title="Best-Move Tactical Hint (H)">✦ Hint</button>
 
-    <div class="dock-tools">
-      <button id="btn-pixel-mode" class="dock-key pixel-key" title="Songs of Conquest HD-2D Pixel Mode (X)">HD-2D</button>
+      <span class="dock-sep"></span>
+
+      <div class="dock-scrub">
+        <button id="nav-prev" class="dock-key icon-key" title="Previous Move (Left)">‹</button>
+        <button id="nav-next" class="dock-key icon-key" title="Next Move (Right)">›</button>
+      </div>
+
+      <span class="dock-sep"></span>
+
       <button id="btn-theme-cycle" class="dock-key" title="Cycle Realm Theme (T)"><span id="lbl-theme-short">Celestial</span></button>
-      <button id="btn-cam-cycle" class="dock-key" title="Cycle Camera Angle (C)"><span id="lbl-cam-short">Classic</span></button>
       <button id="btn-flip" class="dock-key" title="Flip Board (F)">Flip</button>
-      <button id="btn-heatmap" class="dock-key" title="Square Control Heatmap (V)">Map</button>
-      <button id="btn-hint" class="dock-key" title="Best-Move 3D Arrow (H)">Hint</button>
+      <button id="btn-recenter" class="dock-key" title="Recenter Camera (R)">Center</button>
       <button id="btn-mute" class="dock-key icon-key" title="Mute Audio (M)">
         <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
         <svg id="icon-sound-off" class="hidden" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13 6.5L16.5 11.5M16.5 6.5L13 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
       </button>
-      <button id="btn-settings" class="dock-key" title="Settings & QOL">Settings</button>
-      <button id="btn-shortcuts" class="dock-key" title="Keyboard & 3D Controls (?)">?</button>
+      <button id="btn-more-tools" class="dock-key" title="More Tactical Tools (SAN, Camera, Heatmap, Radar)">⋯</button>
     </div>
   </footer>
 
@@ -441,90 +476,121 @@
     </div>
   </div>
 
-  <!-- MODAL: Settings & QOL -->
+  <!-- MODAL: Revamped 3-Tab Settings & QOL -->
   <div id="modal-settings" class="modal-backdrop hidden">
-    <div class="sheet-modal wide">
+    <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Tabletop Settings & QOL</h2>
+        <h2>Crownbreaker 2.0 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
-      <div class="two-col">
-        <div class="col-stack">
-          <div class="col-heading">Realm & Rendering (4K Ready)</div>
-          <div id="theme-picker-grid" class="theme-grid"></div>
 
-          <label class="field">Move-Wheel & Combat Tempo
-            <select id="set-anim-speed" class="input-field">
-              <option value="cinematic" selected>Cinematic (Move Wheels, Hit-Stop & Slashes)</option>
-              <option value="fast">Snappy Blitz (Fast + Full VFX)</option>
-              <option value="instant">Bullet Instant (Zero Delay)</option>
-            </select>
-          </label>
-          <label class="field">3D Resolution & Quality
-            <select id="set-quality" class="input-field">
-              <option value="ultra" selected>Flagship Ultra (Direct Native AA + Shadows)</option>
-              <option value="high">Balanced 120Hz (1.35× Direct AA + Shadows)</option>
-              <option value="performance">Max FPS / Cool Battery (1.0×, Shadows Off)</option>
-            </select>
-          </label>
-          <label class="field">Display Refresh Rate
-            <select id="set-fps-target" class="input-field">
-              <option value="auto" selected>Native 120Hz (Uncapped Smooth)</option>
-              <option value="60">60Hz Cool Battery Cap</option>
-            </select>
-          </label>
-          <div id="gpu-profile-note" class="muted-note">Detecting GPU hardware...</div>
-          <label class="field">Bloom Intensity: <span id="lbl-bloom-val">100%</span>
-            <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />
-          </label>
+      <div class="settings-tabs" id="settings-tabs">
+        <button class="settings-tab active" data-stab="engine">Engine & Visuals</button>
+        <button class="settings-tab" data-stab="qol">Gameplay & QOL</button>
+        <button class="settings-tab" data-stab="audio">Audio & Feel</button>
+      </div>
 
-          <div class="col-heading" style="margin-top:6px">Songs of Conquest 2D Pixel Engine</div>
-          <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable 2D Pixel Board & Sprites [X]</span></label>
-          <label class="toggle-row"><input id="qol-2d-flat" type="checkbox" /> <span>Flat Overhead 2D Board View</span></label>
-          <label class="field">Pixel Block Size
-            <select id="set-pixel-scale" class="input-field">
-              <option value="2">Fine HD-2D (2px)</option>
-              <option value="3" selected>Songs of Conquest (3px)</option>
-              <option value="4">Retro Tactical (4px)</option>
-            </select>
-          </label>
-          <label class="field">Ink Silhouette Outlines
-            <select id="set-pixel-outline" class="input-field">
-              <option value="0.0">Off</option>
-              <option value="0.45">Subtle</option>
-              <option value="0.68" selected>Hand-Inked (Conquest)</option>
-              <option value="0.92">Bold Ink</option>
-            </select>
-          </label>
-          <label class="toggle-row"><input id="qol-pixel-dither" type="checkbox" checked /> <span>4×4 Bayer Ordered Dithering</span></label>
-          <label class="toggle-row"><input id="qol-fps" type="checkbox" /> <span>Show Live FPS Counter</span></label>
+      <!-- TAB 1: Engine & Visuals -->
+      <div id="stab-engine" class="settings-pane active">
+        <div id="gpu-profile-note" class="hw-telemetry-card">Detecting GPU hardware...</div>
+        <div class="two-col">
+          <div class="col-stack">
+            <div class="col-heading">Realm Theme (Updates BOTH 3D & 2D Boards!)</div>
+            <div id="theme-picker-grid" class="theme-grid"></div>
+            <label class="field">3D Resolution & Quality
+              <select id="set-quality" class="input-field">
+                <option value="ultra" selected>Flagship Ultra (Direct Native AA + Shadows)</option>
+                <option value="high">Balanced 120Hz (1.35× Direct AA + Shadows)</option>
+                <option value="performance">Max FPS / Cool Battery (1.0×, Shadows Off)</option>
+              </select>
+            </label>
+            <label class="field">Display Refresh Rate
+              <select id="set-fps-target" class="input-field">
+                <option value="auto" selected>Native 120Hz (Uncapped Smooth)</option>
+                <option value="60">60Hz Cool Battery Cap</option>
+              </select>
+            </label>
+            <label class="field">Desktop Bloom Intensity: <span id="lbl-bloom-val">100%</span>
+              <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />
+            </label>
+          </div>
+          <div class="col-stack">
+            <div class="col-heading">Songs of Conquest 2D Pixel Engine</div>
+            <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable 2D Pixel Board & Sprites [X]</span></label>
+            <label class="toggle-row"><input id="qol-2d-flat" type="checkbox" /> <span>Flat Overhead 2D Board View</span></label>
+            <label class="field">Pixel Grid Density
+              <select id="set-pixel-scale" class="input-field">
+                <option value="2">Fine HD-2D (2px)</option>
+                <option value="3" selected>Songs of Conquest (3px)</option>
+                <option value="4">Retro Tactical (4px)</option>
+              </select>
+            </label>
+            <label class="field">Ink Silhouette Outlines
+              <select id="set-pixel-outline" class="input-field">
+                <option value="0.0">Off</option>
+                <option value="0.45">Subtle</option>
+                <option value="0.68" selected>Hand-Inked (Conquest)</option>
+                <option value="0.92">Bold Ink</option>
+              </select>
+            </label>
+            <label class="toggle-row"><input id="qol-pixel-dither" type="checkbox" checked /> <span>4×4 Bayer Ordered Dithering</span></label>
+          </div>
         </div>
+      </div>
 
-        <div class="col-stack">
-          <div class="col-heading">Sound & Foley</div>
-          <label class="field">Sound Pack
-            <select id="set-sound-pack" class="input-field">
-              <option value="crystalline" selected>Crystalline Obsidian</option>
-              <option value="conquest">Songs of Conquest (Harp & Steel)</option>
-              <option value="wood">Tournament Wood</option>
-              <option value="synth">Cyber Holo Synth</option>
-            </select>
-          </label>
-          <label class="field">Volume: <span id="lbl-vol-val">72%</span>
-            <input id="set-volume" type="range" min="0" max="1" step="0.02" value="0.72" />
-          </label>
+      <!-- TAB 2: Gameplay & QOL -->
+      <div id="stab-qol" class="settings-pane">
+        <div class="two-col">
+          <div class="col-stack">
+            <div class="col-heading">Combat & Move Rules</div>
+            <label class="field">Move-Wheel & Combat Tempo
+              <select id="set-anim-speed" class="input-field">
+                <option value="cinematic" selected>Cinematic (Move Wheels, Hit-Stop & Slashes)</option>
+                <option value="fast">Snappy Blitz (Fast + Full VFX)</option>
+                <option value="instant">Bullet Instant (Zero Delay)</option>
+              </select>
+            </label>
+            <label class="toggle-row"><input id="qol-autoqueen" type="checkbox" checked /> <span>Auto-Queen (hold Alt to pick)</span></label>
+            <label class="toggle-row"><input id="qol-premove" type="checkbox" checked /> <span>Queued Multi-Premoves</span></label>
+            <label class="toggle-row"><input id="qol-confirm" type="checkbox" /> <span>Move Confirmation Bar</span></label>
+            <label class="toggle-row"><input id="qol-autoflip" type="checkbox" /> <span>Auto-Flip Camera in Pass & Play</span></label>
+          </div>
+          <div class="col-stack">
+            <div class="col-heading">Tactical Vision & Overlays</div>
+            <label class="toggle-row"><input id="qol-threat" type="checkbox" /> <span>Hanging-Piece Threat Radar</span></label>
+            <label class="toggle-row"><input id="qol-heatmap" type="checkbox" /> <span>Territory Control Heatmap [V]</span></label>
+            <label class="toggle-row"><input id="qol-blindfold" type="checkbox" /> <span>Blindfold Training Mode [B]</span></label>
+            <label class="toggle-row"><input id="qol-coords" type="checkbox" checked /> <span>Board Coordinates</span></label>
+          </div>
+        </div>
+      </div>
 
-          <div class="col-heading" style="margin-top:6px">Quality of Life</div>
-          <label class="toggle-row"><input id="qol-autoqueen" type="checkbox" checked /> <span>Auto-Queen (hold Alt to pick)</span></label>
-          <label class="toggle-row"><input id="qol-premove" type="checkbox" checked /> <span>Queued 3D Multi-Premoves</span></label>
-          <label class="toggle-row"><input id="qol-confirm" type="checkbox" /> <span>Move Confirmation Bar</span></label>
-          <label class="toggle-row"><input id="qol-threat" type="checkbox" /> <span>3D Hanging-Piece Threat Radar</span></label>
-          <label class="toggle-row"><input id="qol-heatmap" type="checkbox" /> <span>3D Territory Control Heatmap [V]</span></label>
-          <label class="toggle-row"><input id="qol-blindfold" type="checkbox" /> <span>Blindfold Training Mode [B]</span></label>
-          <label class="toggle-row"><input id="qol-coords" type="checkbox" checked /> <span>Board Coordinates</span></label>
-          <label class="toggle-row"><input id="qol-shake" type="checkbox" checked /> <span>Impact Camera Shake & FOV Punch</span></label>
-          <label class="toggle-row"><input id="qol-haptics" type="checkbox" checked /> <span>Tactile Haptic Feedback (Android Motor)</span></label>
-          <label class="toggle-row"><input id="qol-autoflip" type="checkbox" /> <span>Auto-Flip Camera in Pass & Play</span></label>
+      <!-- TAB 3: Audio & Feel -->
+      <div id="stab-audio" class="settings-pane">
+        <div class="two-col">
+          <div class="col-stack">
+            <div class="col-heading">Sound & Low-Latency Foley</div>
+            <label class="field">Sound Pack
+              <div class="row-2">
+                <select id="set-sound-pack" class="input-field">
+                  <option value="crystalline" selected>Crystalline Obsidian</option>
+                  <option value="conquest">Songs of Conquest (Harp & Steel)</option>
+                  <option value="wood">Tournament Wood</option>
+                  <option value="synth">Cyber Holo Synth</option>
+                </select>
+                <button id="btn-test-sound" class="key-btn sm-w">Test</button>
+              </div>
+            </label>
+            <label class="field">Master Volume: <span id="lbl-vol-val">72%</span>
+              <input id="set-volume" type="range" min="0" max="1" step="0.02" value="0.72" />
+            </label>
+          </div>
+          <div class="col-stack">
+            <div class="col-heading">Tactile Feedback & Telemetry</div>
+            <label class="toggle-row"><input id="qol-haptics" type="checkbox" checked /> <span>Tactile Haptic Motor (Android)</span></label>
+            <label class="toggle-row"><input id="qol-shake" type="checkbox" checked /> <span>Impact Camera Shake & FOV Punch</span></label>
+            <label class="toggle-row"><input id="qol-fps" type="checkbox" /> <span>Show Live FPS / Hz Counter</span></label>
+          </div>
         </div>
       </div>
     </div>
