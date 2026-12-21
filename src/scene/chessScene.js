@@ -16,7 +16,14 @@ import {
   setMaxTextureAnisotropy,
 } from './textures.js';
 import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme, preloadAllBlueprints } from './pieces.js';
-import { buildPixelPieceMesh, getPixelFlameTextures, preloadAllPixelSprites } from './pixelSprites.js';
+import {
+  buildPixelPieceMesh,
+  getPixelFlameTextures,
+  getPixelBannerTextures,
+  getPixelDioramaPropTextures,
+  updatePixelWarriorIdleFrame,
+  preloadAllPixelSprites,
+} from './pixelSprites.js';
 import { VFXManager } from './vfx.js';
 import { createPixelConquestPass, createSharpenPass, createFastPixelBlitMaterial } from './pixelPass.js';
 
@@ -157,6 +164,7 @@ export class ChessScene {
     this.bannerCloths = [];
     this.bannerGroups = [];
     this.pixelFlameMeshes = [];
+    this.pixelBillboardMeshes = [];
     this._activePixelVisuals = false;
     this._lastCapturedWhite = [];
     this._lastCapturedBlack = [];
@@ -737,23 +745,85 @@ export class ChessScene {
     crossBarGeo.dispose();
     poleTipGeo.dispose();
 
-    // Lightweight HD-2D Pixel-Art Animated Corner Brazier Flames (visible ONLY in HD-2D mode!)
+    // Lightweight HD-2D Songs of Conquest Pixel Diorama Perimeter (ONLY visible in HD-2D mode! 32 triangles total!)
     this.pixelPropsGroup = new THREE.Group();
+
+    // 1. Four Ornate Forged-Iron Corner Braziers with 4-frame animated pixel fire
     const flameFrames = getPixelFlameTextures();
     this.pixelFlameMat = new THREE.MeshBasicMaterial({
       map: flameFrames[0],
       transparent: true,
-      alphaTest: 0.2,
+      alphaTest: 0.35,
       side: THREE.DoubleSide,
     });
-    const flameGeo = new THREE.PlaneGeometry(0.62, 0.94);
-    flameGeo.translate(0, 0.47, 0);
+    const flameGeo = new THREE.PlaneGeometry(0.92, 1.38);
+    flameGeo.translate(0, 0.69, 0);
     for (const [cx, cz] of corners) {
       const fMesh = new THREE.Mesh(flameGeo, this.pixelFlameMat);
-      fMesh.position.set(cx, 0.22, cz);
+      fMesh.position.set(cx, 0.08, cz);
       this.pixelPropsGroup.add(fMesh);
       this.pixelFlameMeshes.push(fMesh);
+      this.pixelBillboardMeshes.push(fMesh);
     }
+
+    // 2. Four Tall 2-Frame Wind-Fluttering Heraldic Pixel War-Banners (White Arleon & Black Loth!)
+    const bannerTex = getPixelBannerTextures();
+    this.pixelBannerWhiteMat = new THREE.MeshBasicMaterial({
+      map: bannerTex.w[0],
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    this.pixelBannerBlackMat = new THREE.MeshBasicMaterial({
+      map: bannerTex.b[0],
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const pxBannerGeo = new THREE.PlaneGeometry(1.12, 2.24);
+    pxBannerGeo.translate(0, 1.12, 0);
+    for (const b of bannerSpots) {
+      const bm = new THREE.Mesh(pxBannerGeo, b.isWhite ? this.pixelBannerWhiteMat : this.pixelBannerBlackMat);
+      bm.position.set(b.x, -0.34, b.z);
+      this.pixelPropsGroup.add(bm);
+      this.pixelBillboardMeshes.push(bm);
+    }
+
+    // 3. Outer Songs of Conquest Sanctuary Perimeter (Mossy Glowing Runestones + Fantasy Pine Silhouettes!)
+    const propTex = getPixelDioramaPropTextures();
+    const runeMat = new THREE.MeshBasicMaterial({
+      map: propTex.runestone,
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const pineMat = new THREE.MeshBasicMaterial({
+      map: propTex.pine,
+      transparent: true,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const propGeo = new THREE.PlaneGeometry(2.4, 3.6);
+    propGeo.translate(0, 1.8, 0);
+
+    const outerProps = [
+      { kind: 'runestone', angle: 0.55, r: 9.8,  y: -1.1, scale: 0.92 },
+      { kind: 'pine',      angle: 1.05, r: 10.8, y: -1.2, scale: 1.15 },
+      { kind: 'runestone', angle: 2.08, r: 9.8,  y: -1.1, scale: 0.96 },
+      { kind: 'pine',      angle: 2.62, r: 10.6, y: -1.2, scale: 1.08 },
+      { kind: 'runestone', angle: 3.68, r: 9.8,  y: -1.1, scale: 0.92 },
+      { kind: 'pine',      angle: 4.22, r: 10.8, y: -1.2, scale: 1.18 },
+      { kind: 'runestone', angle: 5.22, r: 9.8,  y: -1.1, scale: 0.95 },
+      { kind: 'pine',      angle: 5.75, r: 10.5, y: -1.2, scale: 1.10 },
+    ];
+    for (const op of outerProps) {
+      const pm = new THREE.Mesh(propGeo, op.kind === 'runestone' ? runeMat : pineMat);
+      pm.position.set(Math.cos(op.angle) * op.r, op.y, Math.sin(op.angle) * op.r);
+      pm.scale.setScalar(op.scale);
+      this.pixelPropsGroup.add(pm);
+      this.pixelBillboardMeshes.push(pm);
+    }
+
     this.pixelPropsGroup.visible = false;
     this.boardGroup.add(this.pixelPropsGroup);
 
@@ -1210,9 +1280,11 @@ export class ChessScene {
 
   resizePixelRenderTarget(w, h) {
     const px = Math.max(2, Number(this.settings.pixelScale) || 3);
+    // Crisp density tuned to resolve every jewel, rivet & feather of our 64x88 pixel warriors cleanly!
+    const effDiv = px === 2 ? 1.8 : px === 3 ? 2.4 : 3.4;
     const nativeDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2.5 : 1.5);
-    const rw = Math.max(180, Math.floor((w * nativeDpr) / px));
-    const rh = Math.max(160, Math.floor((h * nativeDpr) / px));
+    const rw = Math.max(220, Math.floor((w * nativeDpr) / effDiv));
+    const rh = Math.max(200, Math.floor((h * nativeDpr) / effDiv));
     this.pixelRenderRes = { w: rw, h: rh };
 
     if (!this.pixelLowResTarget || this.pixelLowResTarget.width !== rw || this.pixelLowResTarget.height !== rh) {
@@ -2340,14 +2412,23 @@ export class ChessScene {
     const camYaw = Math.atan2(this.camera.position.x, this.camera.position.z);
 
     if (isPixelMode) {
-      // Lightweight HD-2D animated pixel brazier flames (9fps hand-animated pixel fire!)
+      // Live 2-frame pixel warrior idle animation (twinkling gems, blade glint, plume/cape flutter!)
+      updatePixelWarriorIdleFrame(Math.floor(this.elapsed * 2.4) & 1);
+
+      // 4-frame crackling corner pixel brazier fire (10fps) & 2-frame fluttering pixel war-banners (3.4fps)!
       const flameFrames = getPixelFlameTextures();
-      const frameIdx = Math.floor(this.elapsed * 9) % flameFrames.length;
-      if (this.pixelFlameMat.map !== flameFrames[frameIdx]) {
-        this.pixelFlameMat.map = flameFrames[frameIdx];
+      const flameIdx = Math.floor(this.elapsed * 10) % flameFrames.length;
+      if (this.pixelFlameMat.map !== flameFrames[flameIdx]) {
+        this.pixelFlameMat.map = flameFrames[flameIdx];
       }
-      for (let i = 0; i < this.pixelFlameMeshes.length; i++) {
-        this.pixelFlameMeshes[i].rotation.y = camYaw;
+      const bTex = getPixelBannerTextures();
+      const bIdx = Math.floor(this.elapsed * 3.4) & 1;
+      if (this.pixelBannerWhiteMat.map !== bTex.w[bIdx]) {
+        this.pixelBannerWhiteMat.map = bTex.w[bIdx];
+        this.pixelBannerBlackMat.map = bTex.b[bIdx];
+      }
+      for (let i = 0; i < this.pixelBillboardMeshes.length; i++) {
+        this.pixelBillboardMeshes[i].rotation.y = camYaw;
       }
       // Keep captured ledge sprites billboarded cleanly toward camera
       for (let i = 0; i < this.capturedRackGroup.children.length; i++) {

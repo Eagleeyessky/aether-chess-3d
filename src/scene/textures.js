@@ -83,9 +83,10 @@ export function createTileMaterialMaps(style, isLight) {
   const key = `pbr2_${style}_${isLight ? 'L' : 'D'}`;
   if (textureCache.has(key)) return textureCache.get(key);
 
-  // Hand-crafted 32x32 NearestFilter Pixel-Art Flagstones with TRUE pixel Normal & Roughness maps (Songs of Conquest!)
+  // Hand-crafted 64x64 NearestFilter Songs of Conquest Pixel-Art Flagstones with rich masonry,
+  // chiseled bevels, multi-tone stone dithering, corner moss tufts, brass rivets & glowing essence runes!
   if (style === 'conquest') {
-    const px = 32;
+    const px = 64;
     const colCanvas = document.createElement('canvas');
     colCanvas.width = px;
     colCanvas.height = px;
@@ -104,47 +105,90 @@ export function createTileMaterialMaps(style, isLight) {
     const rand = seededRand(isLight ? 5511 : 7799);
 
     const pal = isLight
-      ? ['#dfd0ab', '#ceb88c', '#eadcc0', '#b79e72', '#867150']
-      : ['#2d4740', '#223833', '#39594f', '#192a26', '#4a7060'];
-    const mossPal = isLight ? ['#5c8f46', '#426e35', '#7cb35b'] : ['#3d805e', '#2b5e46', '#56ad7b'];
-    const goldAccent = isLight ? '#e4ae4f' : '#40f2d0';
+      ? ['#e4d6b5', '#d5c199', '#f0e4c8', '#bea67b', '#877252', '#6b573d']
+      : ['#2f4c44', '#233c36', '#3d6156', '#1a2e29', '#12201d', '#0c1614'];
+    const mossPal = isLight
+      ? ['#5c9446', '#447336', '#82bd5c', '#2f5228']
+      : ['#3c8561', '#285e46', '#5bbd86', '#1c4232'];
+    const goldAccent = isLight ? '#ebb654' : '#42f5d4';
+    const goldDark = isLight ? '#9c6e26' : '#1b8c7c';
 
     for (let y = 0; y < px; y++) {
       for (let x = 0; x < px; x++) {
-        const edge = x === 0 || y === 0 || x === px - 1 || y === px - 1;
-        const innerBevel = x === 1 || y === 1 || x === px - 2 || y === px - 2;
-        let col = pal[Math.floor(rand() * 3)];
-        let h = 148 + Math.floor(rand() * 24);
-        let rough = 152 + Math.floor(rand() * 28);
+        const edge = x <= 1 || y <= 1 || x >= px - 2 || y >= px - 2;
+        const innerBevel = x === 2 || y === 2 || x === 3 || y === 3 || x === px - 3 || y === px - 3 || x === px - 4 || y === px - 4;
+        const dither = ((x + y) & 1) === 0;
+        const rVal = rand();
 
-        // Chiseled flagstone joint cracks
-        if ((y === 15 && x > 3 && x < px - 4) || (x === 16 && y > 15 && y < px - 3)) {
-          col = pal[4];
-          h = 52;
+        // Warm top-left directional stone lighting with subtle ordered dithering
+        let col = (x + y < px * 0.72) ? (rVal > 0.35 ? pal[0] : pal[2])
+                : (x + y > px * 1.28) ? (dither ? pal[1] : pal[3])
+                : (rVal > 0.5 ? pal[0] : pal[1]);
+        let h = 148 + Math.floor(rVal * 26);
+        let rough = 150 + Math.floor(rVal * 32);
+
+        // Micro stone speckles & pitted limestone grain
+        if (rVal < 0.06) {
+          col = pal[3];
+          h = 112;
+        } else if (rVal > 0.95) {
+          col = pal[2];
+          h = 185;
+        }
+
+        // Hand-chiseled stepped flagstone mortar joints (asymmetric 3-slab layout!)
+        const hCrack = (y === 31 || y === 32) && x > 5 && x < px - 6;
+        const vCrack1 = (x === 34 || x === 35) && y > 32 && y < px - 5;
+        const vCrack2 = (x === 22) && y > 5 && y < 31;
+        if (hCrack || vCrack1 || vCrack2) {
+          col = (y === 31 || x === 34 || x === 22) ? pal[4] : pal[2];
+          h = (y === 31 || x === 34 || x === 22) ? 46 : 196;
           rough = 225;
         }
+
+        // Deep chamfered outer slab border & sunlit inner bevel lip
         if (edge) {
-          col = isLight ? '#6b573d' : '#0f1917';
-          h = 28;
-          rough = 235;
-        } else if (innerBevel) {
-          col = (x === 1 || y === 1) ? pal[2] : pal[3];
-          h = (x === 1 || y === 1) ? 215 : 88;
-          rough = 128;
-        }
-
-        const cornerDist = Math.min(x + y, (px - 1 - x) + (px - 1 - y));
-        if (!edge && cornerDist < 6 && rand() < 0.48) {
-          col = mossPal[Math.floor(rand() * mossPal.length)];
-          h = 178;
+          col = pal[5];
+          h = 26;
           rough = 240;
+        } else if (innerBevel) {
+          const isLitLip = (x === 2 || y === 2 || x === 3 || y === 3) && !(x >= px - 3 || y >= px - 3);
+          col = isLitLip ? pal[2] : pal[3];
+          h = isLitLip ? 222 : 84;
+          rough = 122;
         }
 
-        // Recessed gold / arcane essence corner rivets (shiny low roughness!)
-        if ((x === 3 || x === px - 4) && (y === 3 || y === px - 4)) {
-          col = goldAccent;
-          h = 240;
-          rough = 48;
+        // Lush layered emerald moss tufts creeping out from outer corners & mortar crevices
+        const cornerDist = Math.min(
+          x + y,
+          (px - 1 - x) + y,
+          x + (px - 1 - y),
+          (px - 1 - x) + (px - 1 - y)
+        );
+        if (!edge && cornerDist < 13 && rVal < (0.62 - cornerDist * 0.038)) {
+          col = mossPal[Math.floor(rand() * mossPal.length)];
+          h = 186;
+          rough = 235;
+        } else if ((y === 30 || y === 33) && x > 10 && x < 24 && rVal < 0.28) {
+          col = mossPal[Math.floor(rand() * 3)];
+          h = 175;
+        }
+
+        // Inset engraved brass / arcane essence corner studs
+        const atStudX = (x === 6 || x === 7 || x === px - 7 || x === px - 8);
+        const atStudY = (y === 6 || y === 7 || y === px - 7 || y === px - 8);
+        if (atStudX && atStudY) {
+          const isTopLeftStud = (x === 6 || x === px - 8) && (y === 6 || y === px - 8);
+          col = isTopLeftStud ? goldAccent : goldDark;
+          h = 242;
+          rough = 42;
+        }
+
+        // Fine inset border hairline frame
+        if ((x === 9 || x === px - 10) && y >= 9 && y <= px - 10 || (y === 9 || y === px - 10) && x >= 9 && x <= px - 10) {
+          if (((x + y) & 1) === 0) {
+            col = isLight ? pal[3] : pal[2];
+          }
         }
 
         ctx.fillStyle = col;
@@ -156,15 +200,22 @@ export function createTileMaterialMaps(style, isLight) {
       }
     }
 
+    // Intricate Carved Arcane Diamond Sigil on Dark Tiles (Songs of Conquest essence tiles!)
     if (!isLight) {
-      ctx.fillStyle = 'rgba(64, 242, 208, 0.34)';
-      for (let i = -4; i <= 4; i++) {
-        const d = 4 - Math.abs(i);
-        ctx.fillRect(16 + i, 16 - d, 1, 1);
-        ctx.fillRect(16 + i, 16 + d, 1, 1);
-        rctx.fillStyle = 'rgb(60,60,60)';
-        rctx.fillRect(16 + i, 16 - d, 1, 1);
-        rctx.fillRect(16 + i, 16 + d, 1, 1);
+      for (let i = -9; i <= 9; i++) {
+        const d = 9 - Math.abs(i);
+        ctx.fillStyle = 'rgba(66, 245, 212, 0.30)';
+        ctx.fillRect(32 + i, 32 - d, 1, 1);
+        ctx.fillRect(32 + i, 32 + d, 1, 1);
+        if (Math.abs(i) <= 5) {
+          const d2 = 5 - Math.abs(i);
+          ctx.fillStyle = 'rgba(195, 255, 245, 0.24)';
+          ctx.fillRect(32 + i, 32 - d2, 1, 1);
+          ctx.fillRect(32 + i, 32 + d2, 1, 1);
+        }
+        rctx.fillStyle = 'rgb(52,52,52)';
+        rctx.fillRect(32 + i, 32 - d, 1, 1);
+        rctx.fillRect(32 + i, 32 + d, 1, 1);
       }
     }
 

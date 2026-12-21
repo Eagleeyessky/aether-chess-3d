@@ -233,15 +233,15 @@ export function createFastPixelBlitMaterial() {
         vec2 snappedUv = (cell + 0.5) * texel;
         vec3 col = toneMapSRGB(texture2D(tDiffuse, snappedUv).rgb);
 
-        // Subtle crisp ink rim on board/tile edges (sprites already carry crisp baked 1px ink outlines!)
+        // Subtle crisp ink rim on board/tile edges (64x88 sprites already carry sharp baked 1px ink outlines!)
         if (uOutlineStrength > 0.02) {
-          float s = uOutlineStrength * 0.42;
+          float s = uOutlineStrength * 0.26;
           vec3 cL = toneMapSRGB(texture2D(tDiffuse, snappedUv + vec2(-texel.x, 0.0)).rgb);
           vec3 cR = toneMapSRGB(texture2D(tDiffuse, snappedUv + vec2( texel.x, 0.0)).rgb);
           vec3 cU = toneMapSRGB(texture2D(tDiffuse, snappedUv + vec2(0.0,  texel.y)).rgb);
           vec3 cD = toneMapSRGB(texture2D(tDiffuse, snappedUv + vec2(0.0, -texel.y)).rgb);
-          float edge = smoothstep(0.18, 0.48, length(cR - cL) * 0.5 + length(cU - cD) * 0.5);
-          col = mix(col, vec3(0.035, 0.048, 0.068), clamp(edge * s, 0.0, 0.55));
+          float edge = smoothstep(0.22, 0.52, length(cR - cL) * 0.5 + length(cU - cD) * 0.5);
+          col = mix(col, vec3(0.032, 0.044, 0.064), clamp(edge * s, 0.0, 0.42));
         }
 
         // Songs of Conquest warm sunlit gold highlights & emerald-teal shadows
