@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 
 const textureCache = new Map();
+let maxTextureAnisotropy = 8;
+
+export function setMaxTextureAnisotropy(val) {
+  maxTextureAnisotropy = Math.max(1, Math.min(16, Math.floor(val || 8)));
+}
 
 function seededRand(seed) {
   let s = seed % 2147483647;
@@ -68,7 +73,7 @@ function heightCanvasToNormalTexture(heightCanvas, strength = 2.6, nearest = fal
     tex.minFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
   } else {
-    tex.anisotropy = 12;
+    tex.anisotropy = Math.min(maxTextureAnisotropy, 8);
   }
   return tex;
 }
@@ -401,11 +406,11 @@ export function createTileMaterialMaps(style, isLight) {
 
   const map = new THREE.CanvasTexture(colCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
+  map.anisotropy = maxTextureAnisotropy;
 
   const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.5, false);
   const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-  roughnessMap.anisotropy = 8;
+  roughnessMap.anisotropy = Math.min(maxTextureAnisotropy, 8);
 
   const pack = { map, normalMap, roughnessMap };
   textureCache.set(key, pack);
@@ -594,7 +599,39 @@ export function createCoordTexture(label, colorHex = '#e6c278') {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = Math.min(maxTextureAnisotropy, 8);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// Single 4x4 Glyph Atlas containing A-H & 1-8 so all 32 board coordinates render in 1 single draw call!
+export function createCoordAtlasTexture(colorHex = '#e6c278') {
+  const key = `coord_atlas_${colorHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const size = 1024;
+  const cell = size / 4;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  ctx.font = '700 132px "IBM Plex Mono", "Cinzel", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = colorHex;
+  ctx.shadowColor = 'rgba(0,0,0,0.78)';
+  ctx.shadowBlur = 12;
+
+  const glyphs = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', '1', '2', '3', '4', '5', '6', '7', '8'];
+  for (let i = 0; i < 16; i++) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    ctx.fillText(glyphs[i], col * cell + cell * 0.5, row * cell + cell * 0.5);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(maxTextureAnisotropy, 8);
   textureCache.set(key, tex);
   return tex;
 }

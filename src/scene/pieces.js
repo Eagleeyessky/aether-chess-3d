@@ -783,6 +783,12 @@ function getMergedBlueprint(type) {
   return packed;
 }
 
+export function preloadAllBlueprints() {
+  for (const t of ['p', 'r', 'n', 'b', 'q', 'k']) {
+    getMergedBlueprint(t);
+  }
+}
+
 export function buildPieceMesh(type, color, materials, { includeShadow = true } = {}) {
   const group = new THREE.Group();
   const blueprint = getMergedBlueprint(type);

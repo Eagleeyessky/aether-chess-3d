@@ -111,6 +111,6 @@ jobs:
             gh release upload "$TAG" Crownbreaker-release.apk --clobber
           else
             gh release create "$TAG" Crownbreaker-release.apk \
-              --title "CROWNBREAKER ${TAG} — Snapdragon 870 / 120Hz Edition" \
-              --notes "Signed Android 13+ Release APK (${TAG}) optimized for Snapdragon 870 / Adreno 650 / 12GB RAM / 120Hz AMOLED: merged warrior draw-call batching, live-probed HDR + 4x MSAA, 2048px soft shadows, native 120Hz edge-to-edge immersive MainActivity, portrait auto-framing, touch-offset drag pickup, tactile haptics, and adaptive thermal FPS governor."
+              --title "CROWNBREAKER ${TAG} — True 120Hz Android 13 Edition" \
+              --notes "Signed Android 13 (API 33) Release APK (${TAG}) tuned for Snapdragon 870 / Adreno 650 / 12GB RAM / 120Hz AMOLED: 64-tile InstancedMesh batching (64->2 draws), merged war-table/lantern/coordinate atlas (~180->15 draws), on-demand 2048px shadow map caching, permanent pooled flash lights (zero shader-recompile stutter), 5-tap AMD CAS + branchless 4x4 Bayer shaders, refresh-rate-normalized 120Hz OrbitControls + 60Hz Cool-Battery pacer, Android 13 Game Mode + locked 120Hz DisplayMode/preferredRefreshRate, Predictive Back, and AAudio interactive low-latency sound."
           fi

@@ -1,12 +1,130 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createParticleSprite, createPixelSparkSprite, createMoveBadgeTexture } from './textures.js';
 import { buildGhostSilhouette } from './pieces.js';
 
 const MAX_SHARDS = 180;
 const MAX_PARTICLES = 720;
+const MAX_FLASH_LIGHTS = 2;
 
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
+const _tmpP = new THREE.Vector3();
+const _tmpV = new THREE.Vector3();
+
+function prepGeoForMerge(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  }
+  for (const name of Object.keys(g.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+  }
+  return g;
+}
+
+// Pre-baked shared unit VFX geometries (eliminates GPU buffer alloc/dispose hitching at 120Hz!)
+let sharedVfxGeos = null;
+function getSharedVfxGeos() {
+  if (sharedVfxGeos) return sharedVfxGeos;
+
+  const shockwave = new THREE.RingGeometry(0.20, 0.34, 32);
+  shockwave.rotateX(-Math.PI / 2);
+
+  const slashArc = new THREE.RingGeometry(0.55, 0.96, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
+
+  const squareRing = new THREE.RingGeometry(0.37, 0.46, 8);
+  squareRing.rotateX(-Math.PI / 2);
+  squareRing.rotateY(Math.PI / 8);
+
+  const wheelPointer = new THREE.ConeGeometry(0.11, 0.24, 3);
+  wheelPointer.rotateX(Math.PI / 2);
+
+  // Merge outer ring + 8 gear teeth into ONE single draw call (10 -> 2 draw calls per Move-Wheel!)
+  const buildMergedGear = (vertical) => {
+    const parts = [];
+    const ring = new THREE.RingGeometry(0.82, 1.0, 24);
+    if (!vertical) ring.rotateX(-Math.PI / 2);
+    parts.push(prepGeoForMerge(ring));
+    ring.dispose();
+
+    const baseTooth = new THREE.BoxGeometry(0.068, 0.026, 0.36);
+    const mat4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const scale = new THREE.Vector3(1, 1, 1);
+
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const t = prepGeoForMerge(baseTooth);
+      if (vertical) {
+        pos.set(Math.cos(a) * 0.72, Math.sin(a) * 0.72, 0);
+        euler.set(Math.PI / 2, 0, a + Math.PI / 2);
+      } else {
+        pos.set(Math.cos(a) * 0.72, 0.008, Math.sin(a) * 0.72);
+        euler.set(0, -a + Math.PI / 2, 0);
+      }
+      quat.setFromEuler(euler);
+      mat4.compose(pos, quat, scale);
+      t.applyMatrix4(mat4);
+      parts.push(t);
+    }
+    baseTooth.dispose();
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    return merged;
+  };
+
+  // Merge attached cyclone wheel (ring + 6 spokes) into ONE 1-draw-call geometry!
+  const buildMergedAttachedWheel = () => {
+    const parts = [];
+    const ring = new THREE.RingGeometry(0.72, 1.0, 16);
+    ring.rotateX(-Math.PI / 2);
+    parts.push(prepGeoForMerge(ring));
+    ring.dispose();
+
+    const baseSpoke = new THREE.BoxGeometry(0.08, 0.03, 0.42);
+    const mat4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const scale = new THREE.Vector3(1, 1, 1);
+
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const s = prepGeoForMerge(baseSpoke);
+      pos.set(Math.cos(a) * 0.62, 0.008, Math.sin(a) * 0.62);
+      euler.set(0, -a + Math.PI / 2, 0);
+      quat.setFromEuler(euler);
+      mat4.compose(pos, quat, scale);
+      s.applyMatrix4(mat4);
+      parts.push(s);
+    }
+    baseSpoke.dispose();
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    return merged;
+  };
+
+  const wheelInnerH = new THREE.RingGeometry(0.42, 0.54, 12);
+  wheelInnerH.rotateX(-Math.PI / 2);
+  const wheelInnerV = new THREE.RingGeometry(0.42, 0.54, 12);
+
+  sharedVfxGeos = {
+    shockwave,
+    slashArc,
+    squareRing,
+    wheelPointer,
+    wheelOuterH: buildMergedGear(false),
+    wheelOuterV: buildMergedGear(true),
+    wheelInnerH,
+    wheelInnerV,
+    attachedWheel: buildMergedAttachedWheel(),
+  };
+  return sharedVfxGeos;
+}
 
 export class VFXManager {
   constructor(scene, theme) {
@@ -30,8 +148,24 @@ export class VFXManager {
     this.scene.add(this.annotationsGroup);
     this.scene.add(this.hintsGroup);
 
+    this.geos = getSharedVfxGeos();
+    this.initFlashLightPool();
     this.initShardPool();
     this.initParticlePool();
+  }
+
+  // ==================== PERMANENT POOLED FLASH LIGHTS (ZERO SHADER RECOMPILES!) ====================
+  // Adding/removing PointLights at runtime forces WebGL shader recompilation on every PBR material!
+  // Pre-allocating 2 permanent PointLights at intensity=0 eliminates the 80-200ms first-capture freeze!
+  initFlashLightPool() {
+    this.flashPool = [];
+    this.flashCursor = 0;
+    for (let i = 0; i < MAX_FLASH_LIGHTS; i++) {
+      const light = new THREE.PointLight(0xffffff, 0, 12, 1.8);
+      light.position.set(0, -50, 0);
+      this.scene.add(light);
+      this.flashPool.push({ light, active: false, maxIntensity: 0, life: 0, duration: 0.5 });
+    }
   }
 
   // ==================== ZERO-ALLOCATION INSTANCED SHARD POOL (1 DRAW CALL) ====================
@@ -163,20 +297,19 @@ export class VFXManager {
   }
 
   spawnFlashLight(pos, color, intensity = 6.0, duration = 0.45, distance = 9) {
-    // Cap simultaneous dynamic point lights for performance
-    if (this.lights.length >= 4) {
-      const oldest = this.lights.shift();
-      this.scene.remove(oldest.light);
-    }
-    const light = new THREE.PointLight(color, intensity, distance, 1.8);
-    light.position.set(pos.x, pos.y + 0.75, pos.z);
-    this.scene.add(light);
-    this.lights.push({ light, maxIntensity: intensity, life: 0, duration });
+    const slot = this.flashPool[this.flashCursor];
+    this.flashCursor = (this.flashCursor + 1) % MAX_FLASH_LIGHTS;
+    slot.light.color.setHex(color);
+    slot.light.distance = distance;
+    slot.light.position.set(pos.x, pos.y + 0.75, pos.z);
+    slot.light.intensity = intensity;
+    slot.maxIntensity = intensity;
+    slot.life = 0;
+    slot.duration = duration;
+    slot.active = true;
   }
 
   spawnShockwave(pos, color, maxRadius = 2.6, duration = 0.6, yOffset = 0.08) {
-    const geo = new THREE.RingGeometry(0.20, 0.34, 36);
-    geo.rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color,
       transparent: true,
@@ -185,13 +318,13 @@ export class VFXManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(this.geos.shockwave, mat);
     mesh.position.set(pos.x, yOffset, pos.z);
     this.scene.add(mesh);
     this.shockwaves.push({ mesh, maxRadius, life: 0, duration });
   }
 
-  // NEW EFFECT: 3D Mechanical/Arcane Move-Wheel (Launch Bearing Gear, Traveling Cyclone Wheel, or Landing Lock)
+  // NEW EFFECT: 3D Mechanical/Arcane Move-Wheel (Pooled 2-draw-call merged gear — zero per-move GPU alloc!)
   spawnMoveWheel(pos, colorHex, opts = {}) {
     const mode = opts.mode || 'launch'; // 'launch' | 'land' | 'vertical'
     const dir = opts.dir || new THREE.Vector3(0, 0, 1);
@@ -221,39 +354,14 @@ export class VFXManager {
       depthWrite: false,
     });
 
-    const outerRingGeo = new THREE.RingGeometry(radius * 0.82, radius, 24);
-    const innerRingGeo = new THREE.RingGeometry(radius * 0.42, radius * 0.54, 12);
-    if (mode !== 'vertical') {
-      outerRingGeo.rotateX(-Math.PI / 2);
-      innerRingGeo.rotateX(-Math.PI / 2);
-    }
+    const isVert = mode === 'vertical';
+    const outerWheel = new THREE.Mesh(isVert ? this.geos.wheelOuterV : this.geos.wheelOuterH, matMain);
+    outerWheel.scale.setScalar(radius);
+    const inner = new THREE.Mesh(isVert ? this.geos.wheelInnerV : this.geos.wheelInnerH, matBright);
+    inner.scale.setScalar(radius);
 
-    const outer = new THREE.Mesh(outerRingGeo, matMain);
-    const inner = new THREE.Mesh(innerRingGeo, matBright);
-
-    // 8 radial clockwork wheel spokes / gear teeth
-    const spokeGeo = new THREE.BoxGeometry(0.036, 0.014, radius * 0.36);
-    const outerWheel = new THREE.Group();
-    outerWheel.add(outer);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const tooth = new THREE.Mesh(spokeGeo, matMain);
-      if (mode === 'vertical') {
-        tooth.position.set(Math.cos(a) * radius * 0.72, Math.sin(a) * radius * 0.72, 0);
-        tooth.rotation.z = a + Math.PI / 2;
-        tooth.rotation.x = Math.PI / 2;
-      } else {
-        tooth.position.set(Math.cos(a) * radius * 0.72, 0.005, Math.sin(a) * radius * 0.72);
-        tooth.rotation.y = -a + Math.PI / 2;
-      }
-      outerWheel.add(tooth);
-    }
-
-    // Directional bearing chevron locking onto travel vector
-    const pointerGeo = new THREE.ConeGeometry(0.11, 0.24, 3);
-    pointerGeo.rotateX(Math.PI / 2);
-    const pointer = new THREE.Mesh(pointerGeo, matBright);
-    if (mode !== 'vertical') {
+    if (!isVert) {
+      const pointer = new THREE.Mesh(this.geos.wheelPointer, matBright);
       const yaw = Math.atan2(dir.x, dir.z);
       pointer.position.set(Math.sin(yaw) * (radius + 0.14), 0.02, Math.cos(yaw) * (radius + 0.14));
       pointer.rotation.y = yaw;
@@ -267,16 +375,14 @@ export class VFXManager {
       outerWheel,
       inner,
       mats: [matMain, matBright],
-      geos: [outerRingGeo, innerRingGeo, spokeGeo, pointerGeo],
       mode,
       life: 0,
       duration,
     });
   }
 
-  // Build an attachable spinning Cyclone Wheel disk carried underneath moving pieces
+  // Build an attachable 1-draw-call spinning Cyclone Wheel disk carried underneath moving pieces
   createAttachedWheel(colorHex, radius = 0.48) {
-    const group = new THREE.Group();
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -285,28 +391,16 @@ export class VFXManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const ringGeo = new THREE.RingGeometry(radius * 0.72, radius, 16);
-    ringGeo.rotateX(-Math.PI / 2);
-    const ring = new THREE.Mesh(ringGeo, mat);
-    group.add(ring);
-
-    const toothGeo = new THREE.BoxGeometry(0.04, 0.015, radius * 0.42);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const spoke = new THREE.Mesh(toothGeo, mat);
-      spoke.position.set(Math.cos(a) * radius * 0.62, 0.004, Math.sin(a) * radius * 0.62);
-      spoke.rotation.y = -a + Math.PI / 2;
-      group.add(spoke);
-    }
-    group.userData = { mat, geos: [ringGeo, toothGeo] };
-    return group;
+    const wheel = new THREE.Mesh(this.geos.attachedWheel, mat);
+    wheel.scale.setScalar(radius);
+    wheel.userData = { mat };
+    return wheel;
   }
 
   disposeAttachedWheel(wheel) {
     if (!wheel) return;
     if (wheel.parent) wheel.parent.remove(wheel);
     if (wheel.userData?.mat) wheel.userData.mat.dispose();
-    if (wheel.userData?.geos) wheel.userData.geos.forEach((g) => g.dispose());
   }
 
   // INTERNET-CHESS FLOATING 3D MOVE CLASSIFICATION BADGE (!! Brilliant, ! Great, BOOK, EP!, ?, ??)
@@ -412,8 +506,7 @@ export class VFXManager {
     const yaw = Math.atan2(dirVec.x, dirVec.z);
     slashGroup.rotation.y = yaw;
 
-    // Two intersecting razor crescent arcs
-    const arcGeo = new THREE.RingGeometry(0.55, 0.96, 28, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    // Two intersecting razor crescent arcs (shared geometry — zero GPU alloc!)
     const mat1 = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -422,7 +515,7 @@ export class VFXManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const arc1 = new THREE.Mesh(arcGeo, mat1);
+    const arc1 = new THREE.Mesh(this.geos.slashArc, mat1);
     arc1.rotation.set(Math.PI * 0.32, 0, -0.45);
     slashGroup.add(arc1);
 
@@ -434,13 +527,13 @@ export class VFXManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const arc2 = new THREE.Mesh(arcGeo, mat2);
+    const arc2 = new THREE.Mesh(this.geos.slashArc, mat2);
     arc2.scale.setScalar(0.84);
     arc2.rotation.set(-Math.PI * 0.25, 0.2, 0.65);
     slashGroup.add(arc2);
 
     this.scene.add(slashGroup);
-    this.slashes.push({ group: slashGroup, mats: [mat1, mat2], geo: arcGeo, life: 0, duration: 0.34 });
+    this.slashes.push({ group: slashGroup, mats: [mat1, mat2], life: 0, duration: 0.34 });
   }
 
   // NEW EFFECT: Luminous Ground Energy Wake Ribbon left behind sliding pieces
@@ -511,18 +604,16 @@ export class VFXManager {
     const gravity = opts.gravity ?? -6.2;
     const spread = opts.spread ?? 0.32;
 
-    const p = new THREE.Vector3();
-    const v = new THREE.Vector3();
     for (let i = 0; i < n; i++) {
-      p.set(
+      _tmpP.set(
         pos.x + (Math.random() - 0.5) * spread,
         pos.y + 0.25 + Math.random() * 0.65,
         pos.z + (Math.random() - 0.5) * spread
       );
       const angle = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.85);
-      v.set(Math.cos(angle) * spd, upward * (0.4 + Math.random() * 0.9), Math.sin(angle) * spd);
-      this.allocParticle(p, colorHex, v, {
+      _tmpV.set(Math.cos(angle) * spd, upward * (0.4 + Math.random() * 0.9), Math.sin(angle) * spd);
+      this.allocParticle(_tmpP, colorHex, _tmpV, {
         gravity,
         size: size * (0.65 + Math.random() * 0.75),
         duration: duration * (0.7 + Math.random() * 0.55),
@@ -533,17 +624,17 @@ export class VFXManager {
 
   spawnTrailSpark(pos, colorHex) {
     if (Math.random() > this.qualityScale) return;
-    const p = new THREE.Vector3(
+    _tmpP.set(
       pos.x + (Math.random() - 0.5) * 0.16,
       pos.y + 0.18 + Math.random() * 0.25,
       pos.z + (Math.random() - 0.5) * 0.16
     );
-    const v = new THREE.Vector3(
+    _tmpV.set(
       (Math.random() - 0.5) * 0.5,
       0.65 + Math.random() * 0.45,
       (Math.random() - 0.5) * 0.5
     );
-    this.allocParticle(p, colorHex, v, {
+    this.allocParticle(_tmpP, colorHex, _tmpV, {
       gravity: -0.5,
       size: 0.26 + Math.random() * 0.22,
       duration: 0.35 + Math.random() * 0.18,
@@ -727,9 +818,6 @@ export class VFXManager {
   }
 
   createSquareRingMesh(pos, colorHex, opacity = 0.92) {
-    const geo = new THREE.RingGeometry(0.37, 0.46, 8);
-    geo.rotateX(-Math.PI / 2);
-    geo.rotateY(Math.PI / 8);
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -738,7 +826,8 @@ export class VFXManager {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(this.geos.squareRing, mat);
+    mesh.userData.sharedGeo = true;
     mesh.position.set(pos.x, 0.08, pos.z);
     return mesh;
   }
@@ -747,8 +836,8 @@ export class VFXManager {
     while (group.children.length > 0) {
       const obj = group.children.pop();
       obj.traverse((child) => {
-        if (child.geometry) child.geometry.dispose();
-        if (child.material) child.material.dispose();
+        if (child.geometry && !child.userData?.sharedGeo) child.geometry.dispose();
+        if (child.material && !child.userData?.sharedMat) child.material.dispose();
       });
     }
   }
@@ -857,7 +946,6 @@ export class VFXManager {
       sl.life += dt;
       if (sl.life >= sl.duration) {
         this.scene.remove(sl.group);
-        sl.geo.dispose();
         sl.mats.forEach((m) => m.dispose());
         this.slashes.splice(i, 1);
         continue;
@@ -906,7 +994,6 @@ export class VFXManager {
       w.life += dt;
       if (w.life >= w.duration) {
         this.scene.remove(w.group);
-        w.geos.forEach((g) => g.dispose());
         w.mats.forEach((m) => m.dispose());
         this.wheels.splice(i, 1);
         continue;
@@ -954,13 +1041,12 @@ export class VFXManager {
       b.mat.opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1.0;
     }
 
-    // 6. Update Shockwaves
+    // 6. Update Shockwaves (shared geometry — dispose material only!)
     for (let i = this.shockwaves.length - 1; i >= 0; i--) {
       const w = this.shockwaves[i];
       w.life += dt;
       if (w.life >= w.duration) {
         this.scene.remove(w.mesh);
-        w.mesh.geometry.dispose();
         w.mesh.material.dispose();
         this.shockwaves.splice(i, 1);
         continue;
@@ -1006,13 +1092,14 @@ export class VFXManager {
       b.mesh.material.opacity = (1 - t) * (0.65 + 0.35 * Math.sin(b.life * 62));
     }
 
-    // 9. Update Flash Lights
-    for (let i = this.lights.length - 1; i >= 0; i--) {
-      const l = this.lights[i];
+    // 9. Update Permanent Pooled Flash Lights (zero scene graph mutations, zero shader recompiles!)
+    for (let i = 0; i < MAX_FLASH_LIGHTS; i++) {
+      const l = this.flashPool[i];
+      if (!l.active) continue;
       l.life += dt;
       if (l.life >= l.duration) {
-        this.scene.remove(l.light);
-        this.lights.splice(i, 1);
+        l.active = false;
+        l.light.intensity = 0;
         continue;
       }
       const t = l.life / l.duration;

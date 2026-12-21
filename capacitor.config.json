@@ -5,7 +5,7 @@
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#0a0b0d",
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   },
   "server": {
     "androidScheme": "https"

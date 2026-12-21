@@ -5,10 +5,17 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { THEMES, CAMERA_PRESETS } from '../config/themes.js';
-import { createTileMaterialMaps, createCoordTexture, createParticleSprite, createPixelSparkSprite } from './textures.js';
-import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme } from './pieces.js';
+import {
+  createTileMaterialMaps,
+  createCoordAtlasTexture,
+  createParticleSprite,
+  createPixelSparkSprite,
+  setMaxTextureAnisotropy,
+} from './textures.js';
+import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme, preloadAllBlueprints } from './pieces.js';
 import { VFXManager } from './vfx.js';
 import { createPixelConquestPass, createSharpenPass } from './pixelPass.js';
 
@@ -19,6 +26,20 @@ const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'];
 const _scratchDir = new THREE.Vector3();
 const _scratchPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const _scratchHit = new THREE.Vector3();
+const _tileMatrix = new THREE.Matrix4();
+
+function normalizeStaticGeo(geo, matrix = null) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (!g.attributes.normal) g.computeVertexNormals();
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+  }
+  for (const attr of Object.keys(g.attributes)) {
+    if (attr !== 'position' && attr !== 'normal' && attr !== 'uv') g.deleteAttribute(attr);
+  }
+  if (matrix) g.applyMatrix4(matrix);
+  return g;
+}
 
 // Hardware tier detection tailored for Snapdragon 870 (Adreno 650, 12GB RAM) & flagship mobile GPUs
 function detectHardwareTier(renderer) {
@@ -118,13 +139,16 @@ export class ChessScene {
       pixelOutline: 0.62,
       pixelDither: true,
       quality: 'ultra',
+      fpsTarget: 'auto', // 'auto' (full 120Hz native) | '60' (cool battery cap)
     };
 
     // Board & piece registries
-    this.tiles = new Map();
-    this.tileMeta = []; // fast array iteration for kinetic tile waves
+    this.tileMap = new Map();
+    this.tileMeta = []; // fast array iteration for instanced kinetic tile waves
+    this._tilesRecoiling = false;
     this.pieceMeshes = new Map();
     this.activeAnims = [];
+    this._animatingMeshes = new Set();
     this.tileWaves = [];
     this.cornerCrystals = [];
     this.astrolabeRings = [];
@@ -133,6 +157,8 @@ export class ChessScene {
 
     // Selection & overlays
     this.selectedSquare = null;
+    this._selOuterGear = null;
+    this._selInnerGear = null;
     this.legalTargets = new Map();
     this.lastMove = null;
     this.checkSquare = null;
@@ -157,11 +183,19 @@ export class ChessScene {
     this.elapsed = 0;
     this.paused = false;
 
-    // FPS telemetry & Adaptive Thermal Governor (keeps Snapdragon 870 silky smooth at 60-120Hz!)
+    // 120Hz Refresh Telemetry, On-Demand Shadows & Adaptive Thermal Governor
     this.fpsFrames = 0;
     this.fpsAccum = 0;
     this.currentFps = 60;
+    this.detectedHz = 60;
+    this._hzMinInterval = 16.7;
+    this._hzSamples = 0;
+    this._lastRafMs = 0;
+    this._lastRenderedMs = 0;
     this.bannerAccum = 0;
+    this.shadowDirty = true;
+    this.shadowThrottleAccum = 0;
+    this.lastDrawCalls = 0;
     this.lowFpsStreak = 0;
     this.highFpsStreak = 0;
     this.thermalScale = 1.0;
@@ -176,6 +210,14 @@ export class ChessScene {
     this.initEvents();
     this.applyTheme(this.theme.id, true);
     this.setCameraPreset('classic', true);
+
+    // Pre-warm all 6 merged warrior blueprints & compile WebGL shaders up front (12GB RAM = zero first-move stutter!)
+    preloadAllBlueprints();
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Safe fallback if driver defers compilation
+    }
 
     this.clock = new THREE.Clock();
     this.animate = this.animate.bind(this);
@@ -207,7 +249,11 @@ export class ChessScene {
     this.isFlagshipMobile = hw.isFlagshipMobile;
     this.gpuName = hw.gpuName;
 
-    // Adreno 650 + 12GB RAM comfortably drives 2.5x native HiDPI + 4x MSAA + 2048px shadows!
+    // Clamp anisotropy cleanly to Adreno 650 optimal bandwidth (8x mobile / max desktop)
+    const hwAniso = this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 8;
+    setMaxTextureAnisotropy(this.isMobile ? Math.min(8, hwAniso) : hwAniso);
+
+    // Adreno 650 + 12GB RAM comfortably drives 2.5x native HiDPI + 4x MSAA + 2048px on-demand shadows!
     const maxDpr = !this.isMobile ? 3 : this.isFlagshipMobile ? 2.5 : 1.75;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
@@ -215,6 +261,9 @@ export class ChessScene {
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // On-demand shadow map updates: skips redundant 2048x2048 shadow passes when pieces are stationary (huge 120Hz win!)
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.container.appendChild(this.renderer.domElement);
@@ -434,9 +483,23 @@ export class ChessScene {
       roughness: 0.2,
     });
 
+    // Merge base + shaft + cap of each diorama monolith into 1 single draw call (18 -> 6 draw calls!)
     const pillarBaseGeo = new THREE.CylinderGeometry(0.68, 0.22, 1.35, 6);
+    pillarBaseGeo.translate(0, -0.65, 0);
     const pillarShaftGeo = new THREE.CylinderGeometry(0.36, 0.44, 2.2, 8);
+    pillarShaftGeo.translate(0, 1.05, 0);
     const pillarCapGeo = new THREE.CylinderGeometry(0.54, 0.40, 0.24, 8);
+    pillarCapGeo.translate(0, 2.22, 0);
+    const monolithParts = [
+      normalizeStaticGeo(pillarBaseGeo),
+      normalizeStaticGeo(pillarShaftGeo),
+      normalizeStaticGeo(pillarCapGeo),
+    ];
+    const mergedPillarGeo = mergeGeometries(monolithParts, false);
+    monolithParts.forEach((p) => p.dispose());
+    pillarBaseGeo.dispose();
+    pillarShaftGeo.dispose();
+    pillarCapGeo.dispose();
     const runeFloatGeo = new THREE.OctahedronGeometry(0.24, 0);
 
     const monolithSpecs = [
@@ -449,16 +512,11 @@ export class ChessScene {
     ];
     for (const sp of monolithSpecs) {
       const g = new THREE.Group();
-      const base = new THREE.Mesh(pillarBaseGeo, this.monolithMat);
-      base.position.y = -0.65;
-      const shaft = new THREE.Mesh(pillarShaftGeo, this.monolithMat);
-      shaft.position.y = 1.05;
-      const cap = new THREE.Mesh(pillarCapGeo, this.monolithMat);
-      cap.position.y = 2.22;
+      const pillar = new THREE.Mesh(mergedPillarGeo, this.monolithMat);
       const rune = new THREE.Mesh(runeFloatGeo, this.monolithRuneMat);
       rune.position.y = 2.95;
       rune.scale.set(0.85, 1.45, 0.85);
-      g.add(base, shaft, cap, rune);
+      g.add(pillar, rune);
       g.scale.setScalar(sp.scale);
       g.position.set(Math.cos(sp.angle) * sp.r, sp.y, Math.sin(sp.angle) * sp.r);
       g.userData = { baseY: sp.y, phase: sp.phase, rune };
@@ -486,6 +544,22 @@ export class ChessScene {
       roughness: 0.16,
     });
 
+    // Batch all static War-Table frame & trim architecture into 2 merged draw calls (52 -> 2 draw calls!)
+    const staticFrameGeos = [];
+    const staticTrimGeos = [];
+    const _m = new THREE.Matrix4();
+    const _p = new THREE.Vector3();
+    const _q = new THREE.Quaternion();
+    const _e = new THREE.Euler();
+    const _s = new THREE.Vector3(1, 1, 1);
+    const pushStatic = (bucket, geo, px = 0, py = 0, pz = 0, rx = 0, ry = 0, rz = 0) => {
+      _p.set(px, py, pz);
+      _e.set(rx, ry, rz);
+      _q.setFromEuler(_e);
+      _m.compose(_p, _q, _s);
+      bucket.push(normalizeStaticGeo(geo, _m));
+    };
+
     // Multi-tiered sculpted architectural war-table chassis with beveled mouldings
     const outerFrameShape = new THREE.Shape();
     const fs = 4.68;
@@ -508,33 +582,31 @@ export class ChessScene {
       bevelSegments: 3,
     });
     chassisGeo.rotateX(Math.PI / 2);
-    const mainChassis = new THREE.Mesh(chassisGeo, this.frameMat);
-    mainChassis.position.y = -0.14;
-    mainChassis.receiveShadow = true;
-    this.boardGroup.add(mainChassis);
+    pushStatic(staticFrameGeos, chassisGeo, 0, -0.14, 0);
+    chassisGeo.dispose();
 
-    const lowerStep = new THREE.Mesh(new THREE.BoxGeometry(8.55, 0.26, 8.55), this.frameMat);
-    lowerStep.position.y = -0.66;
-    this.boardGroup.add(lowerStep);
+    const lowerStepGeo = new THREE.BoxGeometry(8.55, 0.26, 8.55);
+    pushStatic(staticFrameGeos, lowerStepGeo, 0, -0.66, 0);
+    lowerStepGeo.dispose();
 
-    const underPedestal = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 3.0, 0.85, 16), this.frameMat);
-    underPedestal.rotation.y = Math.PI / 16;
-    underPedestal.position.y = -1.18;
-    this.boardGroup.add(underPedestal);
+    const underPedestalGeo = new THREE.CylinderGeometry(5.5, 3.0, 0.85, 16);
+    pushStatic(staticFrameGeos, underPedestalGeo, 0, -1.18, 0, 0, Math.PI / 16, 0);
+    underPedestalGeo.dispose();
 
     // Glowing metallic sub-plate beneath tiles (creates crisp luminous grout lines between every square!)
-    const groutPlate = new THREE.Mesh(new THREE.BoxGeometry(8.08, 0.08, 8.08), this.trimMat);
-    groutPlate.position.y = -0.105;
-    this.boardGroup.add(groutPlate);
+    const groutPlateGeo = new THREE.BoxGeometry(8.08, 0.08, 8.08);
+    pushStatic(staticTrimGeos, groutPlateGeo, 0, -0.105, 0);
+    groutPlateGeo.dispose();
 
     // Sculpted beveled outer brass/neon armor rails & decorative corner clasps
     const railLong = new THREE.BoxGeometry(8.92, 0.075, 0.085);
     const railSide = new THREE.BoxGeometry(0.085, 0.075, 8.92);
-    const rN = new THREE.Mesh(railLong, this.trimMat); rN.position.set(0, -0.095, -4.64);
-    const rS = new THREE.Mesh(railLong, this.trimMat); rS.position.set(0, -0.095, 4.64);
-    const rW = new THREE.Mesh(railSide, this.trimMat); rW.position.set(-4.64, -0.095, 0);
-    const rE = new THREE.Mesh(railSide, this.trimMat); rE.position.set(4.64, -0.095, 0);
-    this.boardGroup.add(rN, rS, rW, rE);
+    pushStatic(staticTrimGeos, railLong, 0, -0.095, -4.64);
+    pushStatic(staticTrimGeos, railLong, 0, -0.095,  4.64);
+    pushStatic(staticTrimGeos, railSide, -4.64, -0.095, 0);
+    pushStatic(staticTrimGeos, railSide,  4.64, -0.095, 0);
+    railLong.dispose();
+    railSide.dispose();
 
     // 4 Sculpted Gothic Corner Lantern Braziers with 4 curved cage ribs & floating energy crystals!
     this.beaconCrystalMat = new THREE.MeshStandardMaterial({
@@ -567,36 +639,23 @@ export class ChessScene {
       [4.62, 4.62],
     ];
     for (const [cx, cz] of corners) {
-      const lanternGroup = new THREE.Group();
-      lanternGroup.position.set(cx, 0, cz);
-
-      const plinth = new THREE.Mesh(plinthGeo, this.frameMat);
-      plinth.position.y = -0.11;
-      plinth.castShadow = true;
-      lanternGroup.add(plinth);
-
-      const capRing = new THREE.Mesh(capRingGeo, this.trimMat);
-      capRing.position.y = 0.14;
-      lanternGroup.add(capRing);
-
+      pushStatic(staticFrameGeos, plinthGeo, cx, -0.11, cz);
+      pushStatic(staticTrimGeos, capRingGeo, cx, 0.14, cz);
       for (let r = 0; r < 4; r++) {
-        const rib = new THREE.Mesh(lanternRibGeo, this.trimMat);
-        rib.rotation.y = (r / 4) * Math.PI * 2 + Math.PI / 4;
-        lanternGroup.add(rib);
+        pushStatic(staticTrimGeos, lanternRibGeo, cx, 0, cz, 0, (r / 4) * Math.PI * 2 + Math.PI / 4, 0);
       }
-
-      const finial = new THREE.Mesh(finialTipGeo, this.trimMat);
-      finial.position.y = 0.85;
-      lanternGroup.add(finial);
+      pushStatic(staticTrimGeos, finialTipGeo, cx, 0.85, cz);
 
       const crystal = new THREE.Mesh(crystalGeo, this.beaconCrystalMat);
-      crystal.position.y = 0.44;
+      crystal.position.set(cx, 0.44, cz);
       crystal.scale.set(0.85, 1.45, 0.85);
-      lanternGroup.add(crystal);
+      this.boardGroup.add(crystal);
       this.cornerCrystals.push(crystal);
-
-      this.boardGroup.add(lanternGroup);
     }
+    plinthGeo.dispose();
+    capRingGeo.dispose();
+    finialTipGeo.dispose();
+    lanternRibGeo.dispose();
 
     // 4 Fluttering Heraldic War-Banners mounted on corner spear-standards!
     this.bannerWhiteMat = new THREE.MeshStandardMaterial({
@@ -629,21 +688,14 @@ export class ChessScene {
     ];
     for (let bi = 0; bi < bannerSpots.length; bi++) {
       const b = bannerSpots[bi];
-      const bg = new THREE.Group();
-      bg.position.set(b.x, -0.35, b.z);
-      bg.rotation.y = b.rotY;
+      // Bake static banner spear-standard straight into merged trim mesh
+      pushStatic(staticTrimGeos, poleGeo, b.x, -0.35 + 1.15, b.z, 0, b.rotY, 0);
+      pushStatic(staticTrimGeos, crossBarGeo, b.x, -0.35 + 2.18, b.z, 0, b.rotY, 0);
+      pushStatic(staticTrimGeos, poleTipGeo, b.x, -0.35 + 2.40, b.z, 0, b.rotY, 0);
 
-      const pole = new THREE.Mesh(poleGeo, this.trimMat);
-      pole.position.y = 1.15;
-      const bar = new THREE.Mesh(crossBarGeo, this.trimMat);
-      bar.position.y = 2.18;
-      const tip = new THREE.Mesh(poleTipGeo, this.trimMat);
-      tip.position.y = 2.40;
-
-      // Subdivided cloth pennant mesh for smooth live wind wave animation
+      // Subdivided cloth pennant mesh for smooth live wind wave animation (outside shadow frustum -> no wasted shadow pass!)
       const clothGeo = new THREE.PlaneGeometry(0.46, 1.18, 4, 10);
       const posAttr = clothGeo.attributes.position;
-      // Taper bottom into classic swallowtail / heraldic V-tip
       for (let vi = 0; vi < posAttr.count; vi++) {
         const vx = posAttr.getX(vi);
         const vy = posAttr.getY(vi);
@@ -655,32 +707,46 @@ export class ChessScene {
       clothGeo.computeVertexNormals();
       const baseZ = new Float32Array(posAttr.count);
       const cloth = new THREE.Mesh(clothGeo, b.isWhite ? this.bannerWhiteMat : this.bannerBlackMat);
+      const bg = new THREE.Group();
+      bg.position.set(b.x, -0.35, b.z);
+      bg.rotation.y = b.rotY;
       cloth.position.set(0, 1.58, 0.04);
-      cloth.castShadow = true;
-      bg.add(pole, bar, tip, cloth);
+      cloth.castShadow = false;
+      bg.add(cloth);
       this.boardGroup.add(bg);
       this.bannerCloths.push({ mesh: cloth, baseZ, phase: bi * 1.4 });
     }
+    poleGeo.dispose();
+    crossBarGeo.dispose();
+    poleTipGeo.dispose();
 
     // Physical 3D Fallen Warriors Spoils Ledges flanking the West & East sides of the War-Table!
     const ledgeGeo = new THREE.BoxGeometry(0.95, 0.24, 7.6);
-    const ledgeWest = new THREE.Mesh(ledgeGeo, this.frameMat);
-    ledgeWest.position.set(-5.18, -0.34, 0);
-    ledgeWest.receiveShadow = true;
-    const ledgeEast = new THREE.Mesh(ledgeGeo, this.frameMat);
-    ledgeEast.position.set(5.18, -0.34, 0);
-    ledgeEast.receiveShadow = true;
+    pushStatic(staticFrameGeos, ledgeGeo, -5.18, -0.34, 0);
+    pushStatic(staticFrameGeos, ledgeGeo,  5.18, -0.34, 0);
+    ledgeGeo.dispose();
 
     const ledgeTrimGeo = new THREE.BoxGeometry(0.06, 0.06, 7.62);
-    const ltw = new THREE.Mesh(ledgeTrimGeo, this.trimMat); ltw.position.set(-5.64, -0.21, 0);
-    const lte = new THREE.Mesh(ledgeTrimGeo, this.trimMat); lte.position.set(5.64, -0.21, 0);
-    this.boardGroup.add(ledgeWest, ledgeEast, ltw, lte);
+    pushStatic(staticTrimGeos, ledgeTrimGeo, -5.64, -0.21, 0);
+    pushStatic(staticTrimGeos, ledgeTrimGeo,  5.64, -0.21, 0);
+    ledgeTrimGeo.dispose();
+
+    const mergedFrameGeo = mergeGeometries(staticFrameGeos, false);
+    staticFrameGeos.forEach((g) => g.dispose());
+    const mergedFrameMesh = new THREE.Mesh(mergedFrameGeo, this.frameMat);
+    mergedFrameMesh.receiveShadow = true;
+    this.boardGroup.add(mergedFrameMesh);
+
+    const mergedTrimGeo = mergeGeometries(staticTrimGeos, false);
+    staticTrimGeos.forEach((g) => g.dispose());
+    const mergedTrimMesh = new THREE.Mesh(mergedTrimGeo, this.trimMat);
+    this.boardGroup.add(mergedTrimMesh);
 
     this.capturedRackGroup = new THREE.Group();
     this.boardGroup.add(this.capturedRackGroup);
     this._lastRackKey = '';
 
-    // 64 individually animated CHAMFERED BEVELED FLAGSTONES (45° beveled stone/marble rims!)
+    // 64 individually animated CHAMFERED BEVELED FLAGSTONES batched into 2 InstancedMeshes (64 -> 2 draw calls!)
     const ts = 0.462;
     const tileShape = new THREE.Shape();
     tileShape.moveTo(-ts, -ts);
@@ -697,7 +763,6 @@ export class ChessScene {
       bevelSegments: 2,
     });
     tileGeo.rotateX(Math.PI / 2);
-    // Normalize top-face UVs cleanly to [0..1] so 1024px & 32px textures map 1:1 per tile!
     const uvAttr = tileGeo.attributes.uv;
     const posA = tileGeo.attributes.position;
     for (let i = 0; i < uvAttr.count; i++) {
@@ -722,23 +787,40 @@ export class ChessScene {
       normalScale: new THREE.Vector2(0.95, 0.95),
     });
 
+    this.lightTilesInstanced = new THREE.InstancedMesh(tileGeo, this.lightTileMat, 32);
+    this.lightTilesInstanced.receiveShadow = true;
+    this.lightTilesInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.lightTilesInstanced.frustumCulled = false;
+
+    this.darkTilesInstanced = new THREE.InstancedMesh(tileGeo, this.darkTileMat, 32);
+    this.darkTilesInstanced.receiveShadow = true;
+    this.darkTilesInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.darkTilesInstanced.frustumCulled = false;
+
+    this.boardGroup.add(this.lightTilesInstanced, this.darkTilesInstanced);
+
+    let lightIdx = 0;
+    let darkIdx = 0;
     for (let f = 0; f < 8; f++) {
       for (let r = 0; r < 8; r++) {
         const sq = FILES[f] + RANKS[r];
         const isLight = (f + r) % 2 === 1;
-        const mesh = new THREE.Mesh(tileGeo, isLight ? this.lightTileMat : this.darkTileMat);
         const wx = f - 3.5;
         const wz = 3.5 - r;
-        mesh.position.set(wx, -0.02, wz);
-        mesh.receiveShadow = true;
-        mesh.userData = { square: sq, isLight, baseY: -0.02 };
-        this.boardGroup.add(mesh);
-        this.tiles.set(sq, mesh);
-        this.tileMeta.push({ sq, mesh, x: wx, z: wz, baseY: -0.02, offsetY: 0, velY: 0 });
+        const instMesh = isLight ? this.lightTilesInstanced : this.darkTilesInstanced;
+        const instIdx = isLight ? lightIdx++ : darkIdx++;
+        _tileMatrix.makeTranslation(wx, -0.02, wz);
+        instMesh.setMatrixAt(instIdx, _tileMatrix);
+
+        const meta = { sq, isLight, instMesh, instIdx, x: wx, z: wz, baseY: -0.02, currentY: -0.02, offsetY: 0, velY: 0 };
+        this.tileMap.set(sq, meta);
+        this.tileMeta.push(meta);
       }
     }
+    this.lightTilesInstanced.instanceMatrix.needsUpdate = true;
+    this.darkTilesInstanced.instanceMatrix.needsUpdate = true;
 
-    // Illuminated Coordinates
+    // Illuminated Coordinates (single merged atlas mesh!)
     this.coordsGroup = new THREE.Group();
     this.boardGroup.add(this.coordsGroup);
     this.buildCoordinates();
@@ -749,6 +831,7 @@ export class ChessScene {
     this.pieceMaterials = createPieceMaterials(this.theme);
   }
 
+  // Pack all 32 edge coordinate labels into 1 single draw call & 1 shared 4x4 atlas texture (32 -> 1 draw calls!)
   buildCoordinates() {
     while (this.coordsGroup.children.length > 0) {
       const m = this.coordsGroup.children.pop();
@@ -756,37 +839,56 @@ export class ChessScene {
       if (m.material) m.material.dispose();
     }
 
-    const planeGeo = new THREE.PlaneGeometry(0.36, 0.36);
-    const col = this.theme.accentHex;
+    const atlasTex = createCoordAtlasTexture(this.theme.accentHex);
+    const mat = new THREE.MeshBasicMaterial({
+      map: atlasTex,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+
+    const quads = [];
+    const _m = new THREE.Matrix4();
+    const _p = new THREE.Vector3();
+    const _q = new THREE.Quaternion();
+    const _e = new THREE.Euler();
+    const _s = new THREE.Vector3(1, 1, 1);
+
+    const addGlyphQuad = (glyphIdx, px, py, pz, rotZ = 0) => {
+      const col = glyphIdx % 4;
+      const row = Math.floor(glyphIdx / 4);
+      const u0 = col * 0.25;
+      const v1 = 1.0 - row * 0.25;
+      const v0 = v1 - 0.25;
+
+      const plane = new THREE.PlaneGeometry(0.36, 0.36);
+      const uv = plane.attributes.uv;
+      for (let k = 0; k < uv.count; k++) {
+        uv.setXY(k, u0 + uv.getX(k) * 0.25, v0 + uv.getY(k) * 0.25);
+      }
+      const g = normalizeStaticGeo(plane);
+      plane.dispose();
+
+      _p.set(px, py, pz);
+      _e.set(-Math.PI / 2, 0, rotZ);
+      _q.setFromEuler(_e);
+      _m.compose(_p, _q, _s);
+      g.applyMatrix4(_m);
+      quads.push(g);
+    };
 
     for (let i = 0; i < 8; i++) {
-      const fileTex = createCoordTexture(FILES[i].toUpperCase(), col);
-      const matF = new THREE.MeshBasicMaterial({ map: fileTex, transparent: true, opacity: 0.88, depthWrite: false });
-      const sMesh = new THREE.Mesh(planeGeo, matF);
-      sMesh.rotation.x = -Math.PI / 2;
-      sMesh.position.set(i - 3.5, -0.115, 4.35);
-      this.coordsGroup.add(sMesh);
-
-      const nMesh = new THREE.Mesh(planeGeo, matF);
-      nMesh.rotation.x = -Math.PI / 2;
-      nMesh.rotation.z = Math.PI;
-      nMesh.position.set(i - 3.5, -0.115, -4.35);
-      this.coordsGroup.add(nMesh);
-
-      const rankTex = createCoordTexture(RANKS[i], col);
-      const matR = new THREE.MeshBasicMaterial({ map: rankTex, transparent: true, opacity: 0.88, depthWrite: false });
-      const wMesh = new THREE.Mesh(planeGeo, matR);
-      wMesh.rotation.x = -Math.PI / 2;
-      wMesh.position.set(-4.35, -0.115, 3.5 - i);
-      this.coordsGroup.add(wMesh);
-
-      const eMesh = new THREE.Mesh(planeGeo, matR);
-      eMesh.rotation.x = -Math.PI / 2;
-      eMesh.rotation.z = Math.PI;
-      eMesh.position.set(4.35, -0.115, 3.5 - i);
-      this.coordsGroup.add(eMesh);
+      // Files A-H (glyph indices 0..7)
+      addGlyphQuad(i, i - 3.5, -0.115,  4.35, 0);
+      addGlyphQuad(i, i - 3.5, -0.115, -4.35, Math.PI);
+      // Ranks 1-8 (glyph indices 8..15)
+      addGlyphQuad(8 + i, -4.35, -0.115, 3.5 - i, 0);
+      addGlyphQuad(8 + i,  4.35, -0.115, 3.5 - i, Math.PI);
     }
 
+    const mergedCoords = mergeGeometries(quads, false);
+    quads.forEach((g) => g.dispose());
+    this.coordsGroup.add(new THREE.Mesh(mergedCoords, mat));
     this.coordsGroup.visible = this.settings.showCoords;
   }
 
@@ -918,18 +1020,59 @@ export class ChessScene {
     this.dropBeacon.add(dropRing, dropBeam);
     this.dropBeacon.visible = false;
     this.overlayGroup.add(this.dropBeacon);
+
+    // Pre-cached shared selection & legal-move geometries/materials (ZERO GPU alloc per tap at 120Hz!)
+    this._selOuterGeo = new THREE.RingGeometry(0.45, 0.53, 16);
+    this._selInnerGeo = new THREE.RingGeometry(0.31, 0.36, 8);
+    this._selPipGeo = new THREE.ConeGeometry(0.055, 0.14, 3);
+    this._legalCapGeo = new THREE.RingGeometry(0.36, 0.47, 8);
+    this._legalOrbGeo = new THREE.OctahedronGeometry(0.13, 0);
+
+    this._selOuterMat = new THREE.MeshBasicMaterial({
+      color: this.theme.selectedColor,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this._selInnerMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.6,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this._legalCapMat = new THREE.MeshBasicMaterial({
+      color: this.theme.captureColor,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this._legalOrbMat = new THREE.MeshBasicMaterial({
+      color: this.theme.legalColor,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
   }
 
   // ==================== LIVING KINETIC TILE WAVE ENGINE ====================
   triggerTileWave(origin = new THREE.Vector3(0, 0, 0), amplitude = 0.22, speed = 11.5) {
     if (this.settings.animSpeed === 'instant') return;
     this.tileWaves.push({ origin: origin.clone(), radius: 0, maxRadius: 12.5, amplitude, speed });
+    this._tilesRecoiling = true;
   }
 
   recoilTile(sq, depth = -0.14) {
-    const meta = this.tileMeta.find((t) => t.sq === sq);
+    const meta = this.tileMap.get(sq);
     if (meta) {
       meta.velY -= Math.abs(depth) * 14;
+      this._tilesRecoiling = true;
     }
   }
 
@@ -995,6 +1138,9 @@ export class ChessScene {
     this.lastMoveFromMesh.material.color.setHex(theme.lastMoveColor);
     this.checkRingOuter.material.color.setHex(theme.checkColor);
     this.beaconCrystalMat.emissive.setHex(theme.particleColorA);
+    if (this._selOuterMat) this._selOuterMat.color.setHex(theme.selectedColor);
+    if (this._legalCapMat) this._legalCapMat.color.setHex(theme.captureColor);
+    if (this._legalOrbMat) this._legalOrbMat.color.setHex(theme.legalColor);
 
     updatePieceMaterialsForTheme(this.pieceMaterials, theme);
     this.vfx.setTheme(theme);
@@ -1053,6 +1199,7 @@ export class ChessScene {
     this.composer.setPixelRatio(targetDpr);
     this.composer.setSize(w, h);
 
+    this.shadowDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
     this.heatmapGroup.visible = this.settings.showHeatmap;
     this.piecesGroup.visible = !this.settings.blindfoldMode;
@@ -1188,6 +1335,7 @@ export class ChessScene {
         }
       }
     }
+    this.shadowDirty = true;
   }
 
   // Physically arrange miniature captured enemy warriors along the East & West War-Table Spoils Ledges!
@@ -1195,6 +1343,7 @@ export class ChessScene {
     const key = `${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
     if (key === this._lastRackKey) return;
     this._lastRackKey = key;
+    this.shadowDirty = true;
 
     while (this.capturedRackGroup.children.length > 0) {
       this.capturedRackGroup.remove(this.capturedRackGroup.children.pop());
@@ -1481,9 +1630,12 @@ export class ChessScene {
 
   setSelectedSquare(sq, legalMoves = []) {
     this.selectedSquare = sq;
+    this._selOuterGear = null;
+    this._selInnerGear = null;
     this.legalTargets.clear();
     this.vfx.clearGroup(this.legalGroup);
     this.vfx.clearGroup(this.selectionWheelGroup);
+    this.shadowDirty = true;
 
     if (!sq) {
       this.selectedMesh.visible = false;
@@ -1494,40 +1646,21 @@ export class ChessScene {
     this.selectedMesh.position.set(pos.x, 0.016, pos.z);
     this.selectedMesh.visible = true;
 
-    // 3D Tactical Selection Move-Wheel around the chosen warrior with directional legal bearing needles!
+    // 3D Tactical Selection Move-Wheel using shared cached geometries/materials (ZERO per-tap GPU alloc!)
     const wheelCenter = new THREE.Group();
     wheelCenter.position.set(pos.x, 0.042, pos.z);
 
-    const outerGear = new THREE.Mesh(
-      new THREE.RingGeometry(0.45, 0.53, 16),
-      new THREE.MeshBasicMaterial({
-        color: this.theme.selectedColor,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
+    const outerGear = new THREE.Mesh(this._selOuterGeo, this._selOuterMat);
     outerGear.rotation.x = -Math.PI / 2;
-    outerGear.userData.wheelSpin = 1.4;
+    outerGear.userData = { sharedGeo: true, sharedMat: true };
+    this._selOuterGear = outerGear;
 
-    const innerGear = new THREE.Mesh(
-      new THREE.RingGeometry(0.31, 0.36, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.6,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    );
+    const innerGear = new THREE.Mesh(this._selInnerGeo, this._selInnerMat);
     innerGear.rotation.x = -Math.PI / 2;
-    innerGear.userData.wheelSpin = -2.2;
+    innerGear.userData = { sharedGeo: true, sharedMat: true };
+    this._selInnerGear = innerGear;
     wheelCenter.add(outerGear, innerGear);
 
-    // Add directional pointer pips around the wheel aimed toward each unique legal bearing!
     const seenBearings = new Set();
     for (const mv of legalMoves) {
       const tp = squareToWorld(mv.to);
@@ -1536,16 +1669,8 @@ export class ChessScene {
       if (!seenBearings.has(bucket)) {
         seenBearings.add(bucket);
         const isCap = !!mv.captured || (mv.flags && mv.flags.includes('e'));
-        const pip = new THREE.Mesh(
-          new THREE.ConeGeometry(0.055, 0.14, 3),
-          new THREE.MeshBasicMaterial({
-            color: isCap ? this.theme.captureColor : this.theme.legalColor,
-            transparent: true,
-            opacity: 0.92,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          })
-        );
+        const pip = new THREE.Mesh(this._selPipGeo, isCap ? this._legalCapMat : this._legalOrbMat);
+        pip.userData = { sharedGeo: true, sharedMat: true };
         pip.rotation.x = Math.PI / 2;
         pip.position.set(Math.sin(yaw) * 0.59, 0.01, Math.cos(yaw) * 0.59);
         pip.rotation.y = yaw;
@@ -1559,34 +1684,16 @@ export class ChessScene {
       const tPos = squareToWorld(mv.to);
       const isCap = !!mv.captured || (mv.flags && mv.flags.includes('e'));
       if (isCap) {
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.36, 0.47, 8),
-          new THREE.MeshBasicMaterial({
-            color: this.theme.captureColor,
-            transparent: true,
-            opacity: 0.88,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          })
-        );
+        const ring = new THREE.Mesh(this._legalCapGeo, this._legalCapMat);
+        ring.userData = { sharedGeo: true, sharedMat: true };
         ring.rotation.x = -Math.PI / 2;
         ring.rotation.z = Math.PI / 8;
         ring.position.set(tPos.x, 0.032, tPos.z);
         this.legalGroup.add(ring);
       } else {
-        const diamond = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.13, 0),
-          new THREE.MeshBasicMaterial({
-            color: this.theme.legalColor,
-            transparent: true,
-            opacity: 0.86,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-          })
-        );
+        const diamond = new THREE.Mesh(this._legalOrbGeo, this._legalOrbMat);
+        diamond.userData = { isLegalOrb: true, sharedGeo: true, sharedMat: true };
         diamond.position.set(tPos.x, 0.16, tPos.z);
-        diamond.userData.isLegalOrb = true;
         this.legalGroup.add(diamond);
       }
     }
@@ -1654,6 +1761,7 @@ export class ChessScene {
       ring.position.set(pos.x, 0.026, pos.z);
       this.threatGroup.add(ring);
     }
+    this.shadowDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
   }
 
@@ -1816,6 +1924,7 @@ export class ChessScene {
           mesh,
           startX: e.clientX,
           startY: e.clientY,
+          lastMoveMs: performance.now(),
           isTouch: e.pointerType === 'touch',
           dragging: false,
           origPos: squareToWorld(sq),
@@ -1851,11 +1960,16 @@ export class ChessScene {
           const hit = this.getBoardPlaneHit(e.clientX, aimY, liftY);
           const groundHit = this.getBoardPlaneHit(e.clientX, aimY, 0);
           if (hit) {
+            const nowMs = performance.now();
+            const pDt = Math.max(0.004, Math.min(0.05, (nowMs - (this.dragState.lastMoveMs || nowMs - 16)) / 1000));
+            this.dragState.lastMoveMs = nowMs;
+            const norm = 0.016 / pDt; // Refresh-rate normalized velocity for 120Hz/240Hz touch sampling!
             const tx = THREE.MathUtils.clamp(hit.point.x, -4.35, 4.35);
             const tz = THREE.MathUtils.clamp(hit.point.z, -4.35, 4.35);
-            this.dragState.velX = tx - this.dragState.targetPos.x;
-            this.dragState.velZ = tz - this.dragState.targetPos.z;
+            this.dragState.velX = (tx - this.dragState.targetPos.x) * norm;
+            this.dragState.velZ = (tz - this.dragState.targetPos.z) * norm;
             this.dragState.targetPos.set(tx, liftY, tz);
+            this.shadowDirty = true;
           }
 
           const dropSq = groundHit?.square || hit?.square || null;
@@ -1878,6 +1992,9 @@ export class ChessScene {
         }
         return;
       }
+
+      // Skip expensive 32-warrior hover raycasting during non-dragging touchscreen gestures (240Hz touch boost!)
+      if (e.pointerType === 'touch') return;
 
       const hit = this.getBoardHit(e.clientX, e.clientY);
       this.hoveredSquare = hit ? hit.square : null;
@@ -2000,13 +2117,35 @@ export class ChessScene {
 
   // ==================== MAIN ANIMATION LOOP ====================
 
-  animate() {
+  animate(nowMs = performance.now()) {
     requestAnimationFrame(this.animate);
     if (this.paused) return;
 
+    // Auto-detect native display refresh rate (60Hz / 90Hz / 120Hz / 144Hz) for refresh-rate-independent damping!
+    if (this._lastRafMs > 0) {
+      const interval = nowMs - this._lastRafMs;
+      if (interval > 4.5 && interval < 25) {
+        this._hzMinInterval = Math.min(this._hzMinInterval, interval);
+        this._hzSamples++;
+        if (this._hzSamples === 24 || this._hzSamples === 90) {
+          const est = 1000 / Math.max(5.5, this._hzMinInterval);
+          this.detectedHz = est >= 132 ? 144 : est >= 104 ? 120 : est >= 78 ? 90 : 60;
+          // Normalize OrbitControls per-frame damping so 120Hz orbiting feels identically velvety to 60Hz!
+          this.controls.dampingFactor = 1 - Math.pow(1 - 0.075, 60 / this.detectedHz);
+        }
+      }
+    }
+    this._lastRafMs = nowMs;
+
+    // Optional 60Hz Cool-Battery frame pacer when user explicitly chooses 60Hz on a 120Hz OLED
+    if (this.settings.fpsTarget === '60' && this.detectedHz > 75) {
+      if (nowMs - this._lastRenderedMs < 15.2) return;
+    }
+    this._lastRenderedMs = nowMs;
+
     const rawDt = Math.min(0.05, this.clock.getDelta());
 
-    // FPS telemetry tracker + Mobile Adaptive Thermal Resolution Governor
+    // FPS telemetry tracker + 120Hz-Aware Mobile Adaptive Thermal Resolution Governor
     this.fpsFrames++;
     this.fpsAccum += rawDt;
     if (this.fpsAccum >= 0.5) {
@@ -2015,9 +2154,13 @@ export class ChessScene {
       this.fpsAccum = 0;
       if (this.cb.onFpsUpdate) this.cb.onFpsUpdate(this.currentFps);
 
-      // Keep sustained 60-120Hz fluidity if a phone ever warms up during long matches
+      // Keep sustained 90-120Hz fluidity in Balanced 120Hz mode, or 60Hz+ in Flagship Ultra
       if (this.isMobile && this.settings.quality !== 'performance') {
-        if (this.currentFps < 45) {
+        const highRefreshTarget = this.detectedHz >= 90 && this.settings.fpsTarget !== '60' && this.settings.quality === 'high';
+        const dropThresh = highRefreshTarget ? 76 : 48;
+        const restoreThresh = highRefreshTarget ? 105 : 59;
+
+        if (this.currentFps < dropThresh) {
           this.lowFpsStreak++;
           this.highFpsStreak = 0;
           if (this.lowFpsStreak >= 5 && this.thermalScale > 0.78) {
@@ -2025,7 +2168,7 @@ export class ChessScene {
             this.lowFpsStreak = 0;
             this.updateSettings({});
           }
-        } else if (this.currentFps >= 58 && this.thermalScale < 1.0) {
+        } else if (this.currentFps >= restoreThresh && this.thermalScale < 1.0) {
           this.highFpsStreak++;
           this.lowFpsStreak = 0;
           if (this.highFpsStreak >= 10) {
@@ -2111,51 +2254,75 @@ export class ChessScene {
       posAttr.needsUpdate = true;
     }
 
-    // Update Living Tile Kinetic Waves & Spring Recoil
-    for (let i = this.tileWaves.length - 1; i >= 0; i--) {
-      const w = this.tileWaves[i];
-      w.radius += w.speed * dt;
-      if (w.radius > w.maxRadius) this.tileWaves.splice(i, 1);
-    }
+    // Update Living Tile Kinetic Waves & Spring Recoil on 2 InstancedMeshes (0ms CPU cost when idle at 120Hz!)
+    if (this.tileWaves.length > 0 || this._tilesRecoiling) {
+      for (let i = this.tileWaves.length - 1; i >= 0; i--) {
+        const w = this.tileWaves[i];
+        w.radius += w.speed * dt;
+        if (w.radius > w.maxRadius) this.tileWaves.splice(i, 1);
+      }
 
-    for (let i = 0; i < this.tileMeta.length; i++) {
-      const t = this.tileMeta[i];
-      let waveY = 0;
-      for (let wi = 0; wi < this.tileWaves.length; wi++) {
-        const w = this.tileWaves[wi];
-        const dist = Math.hypot(t.x - w.origin.x, t.z - w.origin.z);
-        const delta = Math.abs(dist - w.radius);
-        if (delta < 1.35) {
-          const factor = Math.cos((delta / 1.35) * (Math.PI / 2));
-          const decay = Math.max(0, 1 - w.radius / w.maxRadius);
-          waveY += factor * factor * w.amplitude * decay;
+      let anyMoving = this.tileWaves.length > 0;
+      let lightDirty = false;
+      let darkDirty = false;
+      for (let i = 0; i < this.tileMeta.length; i++) {
+        const t = this.tileMeta[i];
+        let waveY = 0;
+        for (let wi = 0; wi < this.tileWaves.length; wi++) {
+          const w = this.tileWaves[wi];
+          const dist = Math.hypot(t.x - w.origin.x, t.z - w.origin.z);
+          const delta = Math.abs(dist - w.radius);
+          if (delta < 1.35) {
+            const factor = Math.cos((delta / 1.35) * (Math.PI / 2));
+            const decay = Math.max(0, 1 - w.radius / w.maxRadius);
+            waveY += factor * factor * w.amplitude * decay;
+          }
+        }
+        if (t.offsetY !== 0 || t.velY !== 0) {
+          const springForce = -t.offsetY * 95 - t.velY * 14;
+          t.velY += springForce * dt;
+          t.offsetY += t.velY * dt;
+          if (Math.abs(t.offsetY) < 0.0005 && Math.abs(t.velY) < 0.001) {
+            t.offsetY = 0;
+            t.velY = 0;
+          } else {
+            anyMoving = true;
+          }
+        }
+        const nextY = t.baseY + t.offsetY + waveY;
+        if (nextY !== t.currentY) {
+          t.currentY = nextY;
+          _tileMatrix.makeTranslation(t.x, nextY, t.z);
+          t.instMesh.setMatrixAt(t.instIdx, _tileMatrix);
+          if (t.isLight) lightDirty = true;
+          else darkDirty = true;
         }
       }
-      // Spring damper for landing tile recoil
-      const springForce = -t.offsetY * 95 - t.velY * 14;
-      t.velY += springForce * dt;
-      t.offsetY += t.velY * dt;
-      if (Math.abs(t.offsetY) < 0.0005 && Math.abs(t.velY) < 0.001) {
-        t.offsetY = 0;
-        t.velY = 0;
-      }
-      t.mesh.position.y = t.baseY + t.offsetY + waveY;
+      if (lightDirty) this.lightTilesInstanced.instanceMatrix.needsUpdate = true;
+      if (darkDirty) this.darkTilesInstanced.instanceMatrix.needsUpdate = true;
+      this._tilesRecoiling = anyMoving;
     }
 
-    // Piece hover levitation & legal diamond spin
+    // Zero-GC Piece hover levitation & selection breathing (no per-frame closure allocations!)
+    this._animatingMeshes.clear();
+    for (let i = 0; i < this.activeAnims.length; i++) {
+      this._animatingMeshes.add(this.activeAnims[i].mesh);
+    }
+    const draggingMesh = (this.dragState && this.dragState.dragging) ? this.dragState.mesh : null;
     for (const [sq, mesh] of this.pieceMeshes.entries()) {
-      const isAnimating = this.activeAnims.some((a) => a.mesh === mesh);
-      const isDragging = this.dragState && this.dragState.mesh === mesh && this.dragState.dragging;
-      if (!isAnimating && !isDragging) {
-        const tile = this.tiles.get(sq);
-        const tileLift = tile ? tile.position.y - tile.userData.baseY : 0;
+      if (!this._animatingMeshes.has(mesh) && mesh !== draggingMesh) {
+        const meta = this.tileMap.get(sq);
+        const tileLift = meta ? (meta.currentY - meta.baseY) : 0;
         let targetY = tileLift;
         if (sq === this.selectedSquare) {
           targetY += 0.25 + Math.sin(this.elapsed * 5.2) * 0.045;
         } else if (sq === this.hoveredSquare) {
           targetY += 0.10;
         }
-        mesh.position.y += (targetY - mesh.position.y) * damp;
+        const diffY = targetY - mesh.position.y;
+        if (Math.abs(diffY) > 0.0004) {
+          mesh.position.y += diffY * damp;
+        }
       }
     }
 
@@ -2171,12 +2338,9 @@ export class ChessScene {
       this.dragState.velZ *= Math.exp(-12 * dt);
     }
 
-    // Rotate 3D Selection Move-Wheel rings smoothly
-    this.selectionWheelGroup.traverse((child) => {
-      if (child.userData && child.userData.wheelSpin) {
-        child.rotation.z += child.userData.wheelSpin * dt;
-      }
-    });
+    // Direct O(1) rotation of 3D Selection Move-Wheel rings (zero .traverse() closures!)
+    if (this._selOuterGear) this._selOuterGear.rotation.z += 1.4 * dt;
+    if (this._selInnerGear) this._selInnerGear.rotation.z -= 2.2 * dt;
 
     if (this.dropBeacon.visible) {
       this.dropBeacon.rotation.y += dt * 2.4;
@@ -2309,6 +2473,7 @@ export class ChessScene {
       if (t >= 1) {
         if (a.onComplete) a.onComplete();
         this.activeAnims.splice(i, 1);
+        this.shadowDirty = true;
       }
     }
 
@@ -2339,6 +2504,20 @@ export class ChessScene {
       this.shakeIntensity = 0;
     }
 
+    // On-Demand Shadow Map Refresh: full rate during piece motion/drag, 24Hz during idle selection bob, 0Hz when static!
+    if (this.keyLight.castShadow) {
+      this.shadowThrottleAccum += dt;
+      const piecesMoving = this.activeAnims.length > 0 || !!(this.dragState && this.dragState.dragging);
+      if (piecesMoving || this.shadowDirty) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowDirty = false;
+        this.shadowThrottleAccum = 0;
+      } else if (this.selectedSquare && this.shadowThrottleAccum >= 0.042) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowThrottleAccum = 0;
+      }
+    }
+
     this.vfx.update(dt);
     if (this.useComposer) {
       try {
@@ -2350,5 +2529,6 @@ export class ChessScene {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.lastDrawCalls = this.renderer.info.render.calls;
   }
 }

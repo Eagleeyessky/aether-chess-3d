@@ -5,13 +5,19 @@ export class SoundEngine {
     this.muted = false;
     this.volume = 0.72;
     this.pack = 'crystalline'; // 'crystalline' | 'wood' | 'synth'
+    this._noiseCache = new Map();
   }
 
   ensureContext() {
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      try {
+        // Request Android 13 AAudio interactive low-latency audio path!
+        this.ctx = new AudioCtx({ latencyHint: 'interactive' });
+      } catch {
+        this.ctx = new AudioCtx();
+      }
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -45,12 +51,15 @@ export class SoundEngine {
   }
 
   noiseBuffer(ctx, duration = 0.2) {
+    const key = Math.round(duration * 100);
+    if (this._noiseCache.has(key)) return this._noiseCache.get(key);
     const length = Math.floor(ctx.sampleRate * duration);
     const buf = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < length; i++) {
       data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (length * 0.35));
     }
+    this._noiseCache.set(key, buf);
     return buf;
   }
 

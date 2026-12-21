@@ -467,6 +467,12 @@
               <option value="performance">Max FPS / Cool Battery (1.5× DPR, Shadows Off)</option>
             </select>
           </label>
+          <label class="field">Display Refresh Rate
+            <select id="set-fps-target" class="input-field">
+              <option value="auto" selected>Native 120Hz (Uncapped Smooth)</option>
+              <option value="60">60Hz Cool Battery Cap</option>
+            </select>
+          </label>
           <div id="gpu-profile-note" class="muted-note">Detecting GPU hardware...</div>
           <label class="field">Bloom Intensity: <span id="lbl-bloom-val">100%</span>
             <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />

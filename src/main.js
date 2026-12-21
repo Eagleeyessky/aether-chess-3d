@@ -75,7 +75,12 @@ class AetherChessApp {
       onPieceDrop: (from, to) => this.handlePieceDrop(from, to),
       onFpsUpdate: (fps) => {
         if (this.settings.showFps) {
-          this.ui.el.fpsPill.textContent = `${fps} FPS`;
+          const hz = this.scene?.detectedHz >= 90 ? ` / ${this.scene.detectedHz}Hz` : '';
+          this.ui.el.fpsPill.textContent = `${fps} FPS${hz}`;
+        }
+        const settingsModal = document.getElementById('modal-settings');
+        if (settingsModal && !settingsModal.classList.contains('hidden')) {
+          this.updateGpuProfileReadout();
         }
       },
     });
@@ -94,6 +99,7 @@ class AetherChessApp {
       cameraPreset: 'classic',
       animSpeed: 'cinematic',
       quality: 'ultra',
+      fpsTarget: 'auto',
       bloomScale: 1.0,
       soundPack: 'crystalline',
       volume: 0.72,
@@ -196,6 +202,7 @@ class AetherChessApp {
     this.scene.updateSettings({
       animSpeed: this.settings.animSpeed,
       quality: this.settings.quality,
+      fpsTarget: this.settings.fpsTarget,
       bloomScale: this.settings.bloomScale,
       showThreatRadar: this.settings.showThreatRadar,
       showHeatmap: this.settings.showHeatmap,
@@ -221,6 +228,7 @@ class AetherChessApp {
 
     document.getElementById('set-anim-speed').value = this.settings.animSpeed;
     document.getElementById('set-quality').value = this.settings.quality;
+    document.getElementById('set-fps-target').value = this.settings.fpsTarget || 'auto';
     document.getElementById('set-bloom').value = String(this.settings.bloomScale);
     document.getElementById('lbl-bloom-val').textContent = `${Math.round(this.settings.bloomScale * 100)}%`;
     document.getElementById('set-sound-pack').value = this.settings.soundPack;
@@ -244,19 +252,25 @@ class AetherChessApp {
     document.getElementById('qol-haptics').checked = this.settings.haptics;
     document.getElementById('qol-autoflip').checked = this.settings.autoFlip;
 
-    const gpuNote = document.getElementById('gpu-profile-note');
-    if (gpuNote && this.scene) {
-      const tier = !this.scene.isMobile
-        ? 'Desktop 4K'
-        : this.scene.isFlagshipMobile
-          ? 'Flagship Android (SD870/Adreno 650 class)'
-          : 'Mobile Standard';
-      const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 32)}` : '';
-      const msaa = this.scene.msaaSamples ? `${this.scene.msaaSamples}× MSAA` : 'AA';
-      gpuNote.textContent = `${tier}${gpu} • ${msaa} • DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
-    }
+    this.updateGpuProfileReadout();
 
     this.ui.buildThemeCards(this.settings.theme, (id) => this.selectTheme(id));
+  }
+
+  updateGpuProfileReadout() {
+    const gpuNote = document.getElementById('gpu-profile-note');
+    if (!gpuNote || !this.scene) return;
+    const tier = !this.scene.isMobile
+      ? 'Desktop 4K'
+      : this.scene.isFlagshipMobile
+        ? 'Flagship Android (SD870 / Adreno 650)'
+        : 'Mobile Standard';
+    const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 28)}` : '';
+    const hz = `${this.scene.detectedHz || 60}Hz`;
+    const msaa = this.scene.msaaSamples ? `${this.scene.msaaSamples}× MSAA` : 'AA';
+    const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
+    const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
+    gpuNote.textContent = `${tier}${gpu} • ${hz} • ${msaa} • ${dpr}${draws}`;
   }
 
   haptic(pattern) {
@@ -1568,7 +1582,10 @@ class AetherChessApp {
     document.getElementById('btn-mute').addEventListener('click', () => this.toggleMute());
     document.getElementById('btn-zen').addEventListener('click', () => this.toggleZen());
     document.getElementById('btn-exit-zen').addEventListener('click', () => this.toggleZen(false));
-    document.getElementById('btn-settings').addEventListener('click', () => this.ui.showModal('modal-settings'));
+    document.getElementById('btn-settings').addEventListener('click', () => {
+      this.updateGpuProfileReadout();
+      this.ui.showModal('modal-settings');
+    });
     document.getElementById('btn-shortcuts').addEventListener('click', () => this.ui.showModal('modal-shortcuts'));
     document.getElementById('btn-lichess-auth').addEventListener('click', () => this.ui.showModal('modal-auth'));
 
@@ -1861,6 +1878,7 @@ class AetherChessApp {
 
     bindSetting('set-anim-speed', 'animSpeed');
     bindSetting('set-quality', 'quality');
+    bindSetting('set-fps-target', 'fpsTarget');
     bindSetting('set-sound-pack', 'soundPack');
     bindSetting('qol-autoqueen', 'autoQueen');
     bindSetting('qol-premove', 'enablePremove');
@@ -1891,6 +1909,30 @@ class AetherChessApp {
       this.sound.volume = this.settings.volume;
       this.saveSettings();
     });
+
+    // Android 13 Predictive Back bridge: close open modals / Ledger drawer / selection cleanly before allowing exit!
+    window.__crownbreakerHandleBack = () => {
+      const openModal = document.querySelector('.modal-backdrop:not(.hidden)');
+      if (openModal) {
+        this.ui.hideAllModals();
+        return true;
+      }
+      const ledger = document.getElementById('right-panel');
+      if (ledger && ledger.classList.contains('open')) {
+        this.toggleLedger(false);
+        return true;
+      }
+      if (document.body.classList.contains('zen-mode')) {
+        this.toggleZen(false);
+        return true;
+      }
+      if (this.selectedSquare) {
+        this.selectedSquare = null;
+        this.scene.setSelectedSquare(null, []);
+        return true;
+      }
+      return false;
+    };
   }
 
   bindKeyboardShortcuts() {

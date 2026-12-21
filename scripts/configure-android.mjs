@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Configure Capacitor Android project for Android 13+ and Snapdragon 870 / 120Hz OLED flagship hardware
+// Configure Capacitor Android project for Android 13 (API 33) + Snapdragon 870 / 120Hz AMOLED / 12GB RAM
 
 // 1. Ensure minSdk 24, targetSdk 33 (Android 13 native) & compileSdk 34
 const varsPath = 'android/variables.gradle';
@@ -19,7 +19,7 @@ const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 const appGradlePath = 'android/app/build.gradle';
 if (fs.existsSync(appGradlePath)) {
   let g = fs.readFileSync(appGradlePath, 'utf8');
-  const parts = String(pkg.version || '1.2.0').split('.').map((n) => parseInt(n, 10) || 0);
+  const parts = String(pkg.version || '1.3.0').split('.').map((n) => parseInt(n, 10) || 0);
   const versionCode = parts[0] * 10000 + parts[1] * 100 + parts[2];
   g = g.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   g = g.replace(/versionName\s+"[^"]+"/, `versionName "${pkg.version}"`);
@@ -27,15 +27,20 @@ if (fs.existsSync(appGradlePath)) {
   console.log(`Updated android/app/build.gradle (versionCode=${versionCode}, versionName=${pkg.version}).`);
 }
 
-// 3. Enable hardwareAccelerated, largeHeap (for 12GB RAM headroom), and VIBRATE permission in AndroidManifest.xml
+// 3. Configure Android 13 Game Mode, 12GB RAM largeHeap, hardware acceleration, Predictive Back & VIBRATE
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
 if (fs.existsSync(manifestPath)) {
   let m = fs.readFileSync(manifestPath, 'utf8');
-  if (!m.includes('android:hardwareAccelerated')) {
-    m = m.replace(/<application\b/, '<application\n        android:hardwareAccelerated="true"');
-  }
-  if (!m.includes('android:largeHeap')) {
-    m = m.replace(/<application\b/, '<application\n        android:largeHeap="true"');
+  const appAttrs = [
+    ['android:hardwareAccelerated', 'android:hardwareAccelerated="true"'],
+    ['android:largeHeap', 'android:largeHeap="true"'],
+    ['android:appCategory', 'android:appCategory="game"'],
+    ['android:enableOnBackInvokedCallback', 'android:enableOnBackInvokedCallback="true"'],
+  ];
+  for (const [key, attr] of appAttrs) {
+    if (!m.includes(key)) {
+      m = m.replace(/<application\b/, `<application\n        ${attr}`);
+    }
   }
   if (!m.includes('android.permission.VIBRATE')) {
     m = m.replace(
@@ -44,15 +49,16 @@ if (fs.existsSync(manifestPath)) {
     );
   }
   fs.writeFileSync(manifestPath, m);
-  console.log('Updated AndroidManifest.xml with hardwareAccelerated, largeHeap, and VIBRATE.');
+  console.log('Updated AndroidManifest.xml with Android 13 Game Mode, largeHeap, Predictive Back, and VIBRATE.');
 }
 
-// 4. Write Snapdragon 870 / 120Hz Immersive MainActivity.java
+// 4. Write True 120Hz Android 13 Immersive MainActivity.java
 const mainActPath = 'android/app/src/main/java/com/crownbreaker/chess/MainActivity.java';
 fs.mkdirSync(path.dirname(mainActPath), { recursive: true });
 
 const mainActJava = `package com.crownbreaker.chess;
 
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
@@ -61,18 +67,21 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-    private boolean refreshRateApplied = false;
+    private long lastBackPressMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         enableFlagshipDisplayMode();
+        registerAndroid13BackHandler();
     }
 
     @Override
@@ -85,12 +94,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStart() {
         super.onStart();
-        if (this.bridge != null && this.bridge.getWebView() != null) {
-            WebView wv = this.bridge.getWebView();
-            wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            WebSettings settings = wv.getSettings();
-            settings.setMediaPlaybackRequiresUserGesture(false);
-        }
+        tuneWebViewFor120Hz();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        requestHighestRefreshRate();
+        applyImmersiveSystemBars();
     }
 
     @Override
@@ -102,9 +113,28 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private void tuneWebViewFor120Hz() {
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            WebView wv = this.bridge.getWebView();
+            wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            wv.setVerticalScrollBarEnabled(false);
+            wv.setHorizontalScrollBarEnabled(false);
+            wv.setBackgroundColor(0xFF0A0D14);
+            WebSettings settings = wv.getSettings();
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+            settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        }
+    }
+
     private void enableFlagshipDisplayMode() {
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        window.setNavigationBarColor(Color.TRANSPARENT);
         WindowCompat.setDecorFitsSystemWindows(window, false);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -117,8 +147,9 @@ public class MainActivity extends BridgeActivity {
         applyImmersiveSystemBars();
     }
 
+    // Request BOTH preferredDisplayModeId AND preferredRefreshRate so MIUI/HyperOS/ColorOS/OneUI
+    // Snapdragon 870 Android 13 ROMs hold a locked 120Hz panel refresh rate for WebView!
     private void requestHighestRefreshRate() {
-        if (refreshRateApplied) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Display display = getDisplay();
             if (display != null) {
@@ -131,12 +162,19 @@ public class MainActivity extends BridgeActivity {
                         best = mode;
                     }
                 }
-                if (best.getModeId() != current.getModeId()) {
-                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                boolean changed = false;
+                if (lp.preferredDisplayModeId != best.getModeId()) {
                     lp.preferredDisplayModeId = best.getModeId();
+                    changed = true;
+                }
+                if (lp.preferredRefreshRate != best.getRefreshRate()) {
+                    lp.preferredRefreshRate = best.getRefreshRate();
+                    changed = true;
+                }
+                if (changed) {
                     getWindow().setAttributes(lp);
                 }
-                refreshRateApplied = true;
             }
         }
     }
@@ -145,14 +183,49 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsControllerCompat controller =
             WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
+            controller.setAppearanceLightStatusBars(false);
+            controller.setAppearanceLightNavigationBars(false);
             controller.setSystemBarsBehavior(
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             );
             controller.hide(WindowInsetsCompat.Type.systemBars());
         }
     }
+
+    // Android 13 Predictive Back: close modals/drawers cleanly first, then require double-back to exit!
+    private void registerAndroid13BackHandler() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView wv = (bridge != null) ? bridge.getWebView() : null;
+                if (wv == null) {
+                    confirmExit();
+                    return;
+                }
+                wv.evaluateJavascript(
+                    "(function(){ return typeof window.__crownbreakerHandleBack === 'function' ? !!window.__crownbreakerHandleBack() : false; })()",
+                    value -> {
+                        if ("true".equals(value)) {
+                            return;
+                        }
+                        confirmExit();
+                    }
+                );
+            }
+        });
+    }
+
+    private void confirmExit() {
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs < 2000L) {
+            finish();
+        } else {
+            lastBackPressMs = now;
+            Toast.makeText(this, "Swipe back again to exit Crownbreaker", Toast.LENGTH_SHORT).show();
+        }
+    }
 }
 `;
 
 fs.writeFileSync(mainActPath, mainActJava, 'utf8');
-console.log('Wrote optimized 120Hz Immersive MainActivity.java.');
+console.log('Wrote True 120Hz Android 13 Immersive MainActivity.java.');

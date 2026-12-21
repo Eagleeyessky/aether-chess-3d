@@ -39,11 +39,13 @@ html, body {
   inset: 0;
   z-index: 0;
   touch-action: none;
+  contain: layout style size;
 }
 
 #canvas-container canvas {
   touch-action: none;
   display: block;
+  will-change: transform;
 }
 
 .hidden { display: none !important; }
