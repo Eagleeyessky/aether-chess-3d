@@ -111,6 +111,6 @@ jobs:
             gh release upload "$TAG" Crownbreaker-release.apk --clobber
           else
             gh release create "$TAG" Crownbreaker-release.apk \
-              --title "CROWNBREAKER ${TAG} — High-Detail 64×88 HD-2D & 120Hz Edition" \
-              --notes "Signed Android 13 (API 33) Release APK (${TAG}) upgrading Songs of Conquest HD-2D Sprite Mode to high-detail 64x88 painterly hue-shifted pixel art (4x sprite pixel detail with 2x2 ordered dithering, 2-frame live idle animation for gem twinkle, sword glint & fluttering capes/plumes, embossed heraldic shields, stone masonry + ivy keeps, layered Valkyrie feathers), 64x64 mossy arcane flagstones, 4-frame ornate corner iron braziers, 2-frame fluttering pixel war-banners, and outer sanctuary runestone & fantasy pine diorama props — still featherweight 0x MSAA / 0 shadows / 120Hz!"
+              --title "CROWNBREAKER ${TAG} — Stutter-Free 3D + Full 2D Pixel Board & VFX Edition" \
+              --notes "Signed Android 13 (API 33) Release APK (${TAG}): Fixes 3D mobile stuttering completely on Snapdragon 870 / Adreno 650 (direct native hardware swapchain rendering eliminating 8-pass EffectComposer GMEM stalls, fast MeshStandardMaterial PBR, 1 PointLight lighting path, 1024px on-demand PCF shadows & 1.75x crisp DPR) AND adds a dedicated hand-crafted 640x640 2D Pixel-Art Battlefield Board (4 tile variants per color, carved parapet rim & inlaid coordinates), 512x512 twilight courtyard meadow with wildflowers & torchlight glow pools, Flat 2D Board camera view, pixel-art crossed-swords capture markers, rotating magic selection rune, and hand-drawn multi-frame 2D pixel slash/explosion, sky lightning & golden ascension VFX!"
           fi

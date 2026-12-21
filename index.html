@@ -460,11 +460,11 @@
               <option value="instant">Bullet Instant (Zero Delay)</option>
             </select>
           </label>
-          <label class="field">Resolution & Antialiasing
+          <label class="field">3D Resolution & Quality
             <select id="set-quality" class="input-field">
-              <option value="ultra" selected>Flagship Ultra (Native HiDPI + 4× MSAA + 2048 Shadows)</option>
-              <option value="high">Balanced 120Hz (2× DPR + 4× MSAA)</option>
-              <option value="performance">Max FPS / Cool Battery (1.5× DPR, Shadows Off)</option>
+              <option value="ultra" selected>Flagship Ultra (Direct Native AA + Shadows)</option>
+              <option value="high">Balanced 120Hz (1.35× Direct AA + Shadows)</option>
+              <option value="performance">Max FPS / Cool Battery (1.0×, Shadows Off)</option>
             </select>
           </label>
           <label class="field">Display Refresh Rate
@@ -478,8 +478,9 @@
             <input id="set-bloom" type="range" min="0" max="1.6" step="0.05" value="1.0" />
           </label>
 
-          <div class="col-heading" style="margin-top:6px">Songs of Conquest HD-2D Sprite Engine</div>
-          <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable Ultra-Light HD-2D Sprite Mode [X]</span></label>
+          <div class="col-heading" style="margin-top:6px">Songs of Conquest 2D Pixel Engine</div>
+          <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable 2D Pixel Board & Sprites [X]</span></label>
+          <label class="toggle-row"><input id="qol-2d-flat" type="checkbox" /> <span>Flat Overhead 2D Board View</span></label>
           <label class="field">Pixel Block Size
             <select id="set-pixel-scale" class="input-field">
               <option value="2">Fine HD-2D (2px)</option>

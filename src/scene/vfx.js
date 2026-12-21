@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createParticleSprite, createPixelSparkSprite, createMoveBadgeTexture } from './textures.js';
 import { buildGhostSilhouette } from './pieces.js';
-import { buildPixelGhostSilhouette } from './pixelSprites.js';
+import {
+  buildPixelGhostSilhouette,
+  getPixelSlashExplosionFrames,
+  getPixelLightningFrames,
+  getPixelPromotionFrames,
+} from './pixelSprites.js';
 
 const MAX_SHARDS = 180;
 const MAX_PARTICLES = 720;
-const MAX_FLASH_LIGHTS = 2;
 
 const _dummy = new THREE.Object3D();
 const _color = new THREE.Color();
@@ -128,12 +132,15 @@ function getSharedVfxGeos() {
 }
 
 export class VFXManager {
-  constructor(scene, theme) {
+  constructor(scene, theme, { isMobile = false } = {}) {
     this.scene = scene;
     this.theme = theme;
+    this.isMobile = isMobile;
+    this.maxFlashLights = isMobile ? 1 : 2;
     this.sprite = createParticleSprite();
     this.qualityScale = 1.0;
     this.pixelStyle = false;
+    this.camYaw = 0;
 
     this.shockwaves = [];
     this.slashes = [];
@@ -144,6 +151,8 @@ export class VFXManager {
     this.beams = [];
     this.bolts = [];
     this.lights = [];
+    this.pixelBursts = [];
+    this._burstGeo = new THREE.PlaneGeometry(1, 1);
 
     this.annotationsGroup = new THREE.Group();
     this.hintsGroup = new THREE.Group();
@@ -157,12 +166,11 @@ export class VFXManager {
   }
 
   // ==================== PERMANENT POOLED FLASH LIGHTS (ZERO SHADER RECOMPILES!) ====================
-  // Adding/removing PointLights at runtime forces WebGL shader recompilation on every PBR material!
-  // Pre-allocating 2 permanent PointLights at intensity=0 eliminates the 80-200ms first-capture freeze!
+  // Mobile uses 1 pooled flash light (reduces per-fragment PointLight cost on Adreno 650!).
   initFlashLightPool() {
     this.flashPool = [];
     this.flashCursor = 0;
-    for (let i = 0; i < MAX_FLASH_LIGHTS; i++) {
+    for (let i = 0; i < this.maxFlashLights; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 12, 1.8);
       light.position.set(0, -50, 0);
       this.scene.add(light);
@@ -300,8 +308,9 @@ export class VFXManager {
   }
 
   spawnFlashLight(pos, color, intensity = 6.0, duration = 0.45, distance = 9) {
+    if (!this.flashPool.length) return;
     const slot = this.flashPool[this.flashCursor];
-    this.flashCursor = (this.flashCursor + 1) % MAX_FLASH_LIGHTS;
+    this.flashCursor = (this.flashCursor + 1) % this.maxFlashLights;
     slot.light.color.setHex(color);
     slot.light.distance = distance;
     slot.light.position.set(pos.x, pos.y + 0.75, pos.z);
@@ -310,6 +319,31 @@ export class VFXManager {
     slot.life = 0;
     slot.duration = duration;
     slot.active = true;
+  }
+
+  // Hand-Drawn Animated Multi-Frame Pixel-Art VFX Sprite Burst (Slash/Explosion, Sky Lightning, Ascension!)
+  spawnPixelBurst(pos, frames, opts = {}) {
+    if (!frames || !frames.length) return;
+    const width = opts.width ?? 1.8;
+    const height = opts.height ?? 1.8;
+    const yOffset = opts.yOffset ?? height * 0.5;
+    const duration = opts.duration ?? 0.45;
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: frames[0],
+      transparent: true,
+      opacity: 1.0,
+      alphaTest: 0.1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this._burstGeo, mat);
+    mesh.scale.set(width, height, 1);
+    mesh.position.set(pos.x, yOffset, pos.z);
+    mesh.rotation.y = this.camYaw;
+    mesh.renderOrder = 18;
+    this.scene.add(mesh);
+    this.pixelBursts.push({ mesh, mat, frames, life: 0, duration });
   }
 
   spawnShockwave(pos, color, maxRadius = 2.6, duration = 0.6, yOffset = 0.08) {
@@ -501,8 +535,17 @@ export class VFXManager {
     }
   }
 
-  // NEW EFFECT: Curved Warrior Crescent Blade Slash tearing through impact point!
+  // NEW EFFECT: Curved Warrior Crescent Blade Slash (5-frame hand-drawn pixel explosion in HD-2D!)
   spawnBladeSlash(pos, dirVec, colorHex) {
+    if (this.pixelStyle) {
+      this.spawnPixelBurst(pos, getPixelSlashExplosionFrames(), {
+        width: 2.15,
+        height: 2.15,
+        yOffset: 0.95,
+        duration: 0.48,
+      });
+      return;
+    }
     const slashGroup = new THREE.Group();
     slashGroup.position.set(pos.x, 0.72, pos.z);
 
@@ -694,22 +737,31 @@ export class VFXManager {
     this.spawnFlashLight(pos, burstHex, 8.0, 0.48, 10);
   }
 
-  // Ascension Forge Pillar for Pawn Promotion
+  // Ascension Forge Pillar for Pawn Promotion (4-frame Golden Pixel Ascension Beam in HD-2D!)
   spawnPromotionBeam(pos) {
     const color = this.theme.promoColor;
-    const pillarGeo = new THREE.CylinderGeometry(0.16, 0.62, 13, 16, 1, true);
-    const pillarMat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(pillarGeo, pillarMat);
-    mesh.position.set(pos.x, 6.5, pos.z);
-    this.scene.add(mesh);
-    this.beams.push({ mesh, life: 0, duration: 1.25 });
+    if (this.pixelStyle) {
+      this.spawnPixelBurst(pos, getPixelPromotionFrames(), {
+        width: 2.2,
+        height: 4.4,
+        yOffset: 2.2,
+        duration: 0.95,
+      });
+    } else {
+      const pillarGeo = new THREE.CylinderGeometry(0.16, 0.62, 13, 16, 1, true);
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(pillarGeo, pillarMat);
+      mesh.position.set(pos.x, 6.5, pos.z);
+      this.scene.add(mesh);
+      this.beams.push({ mesh, life: 0, duration: 1.25 });
+    }
 
     this.spawnShockwave(pos, color, 3.8, 0.92, 0.09);
     this.spawnShockwave(pos, 0xffffff, 2.4, 0.62, 0.16);
@@ -724,9 +776,17 @@ export class VFXManager {
     this.spawnFlashLight(pos, color, 9.5, 1.1, 13);
   }
 
-  // Jagged Electric Lightning Arc from checking warrior to King
+  // Jagged Electric Lightning Arc from checking warrior to King (4-frame Sky Lightning Strike in HD-2D!)
   spawnCheckLightning(fromPos, toPos, color = null) {
     const boltColor = color ?? this.theme.checkColor;
+    if (this.pixelStyle) {
+      this.spawnPixelBurst(toPos, getPixelLightningFrames(), {
+        width: 1.85,
+        height: 5.4,
+        yOffset: 2.65,
+        duration: 0.52,
+      });
+    }
     const segments = 14;
     const start = fromPos.clone().add(new THREE.Vector3(0, 1.0, 0));
     const end = toPos.clone().add(new THREE.Vector3(0, 1.45, 0));
@@ -861,7 +921,25 @@ export class VFXManager {
     this.hintsGroup.add(this.createArrowMesh(fromPos, toPos, color, 0.85, 0.34));
   }
 
-  update(dt) {
+  update(dt, camYaw = 0) {
+    this.camYaw = camYaw;
+    // 0. Update Animated Multi-Frame Pixel-Art VFX Bursts (Slash Explosions, Sky Lightning, Ascension!)
+    for (let i = this.pixelBursts.length - 1; i >= 0; i--) {
+      const pb = this.pixelBursts[i];
+      pb.life += dt;
+      if (pb.life >= pb.duration) {
+        this.scene.remove(pb.mesh);
+        pb.mat.dispose();
+        this.pixelBursts.splice(i, 1);
+        continue;
+      }
+      const t = pb.life / pb.duration;
+      const idx = Math.min(pb.frames.length - 1, Math.floor(t * pb.frames.length));
+      if (pb.mat.map !== pb.frames[idx]) pb.mat.map = pb.frames[idx];
+      pb.mesh.rotation.y = camYaw;
+      pb.mat.opacity = t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.22) : 1.0;
+    }
+
     // 1. Update Instanced Shard Pool (1 draw call!)
     let shardDirty = false;
     for (let i = 0; i < MAX_SHARDS; i++) {
@@ -1098,7 +1176,7 @@ export class VFXManager {
     }
 
     // 9. Update Permanent Pooled Flash Lights (zero scene graph mutations, zero shader recompiles!)
-    for (let i = 0; i < MAX_FLASH_LIGHTS; i++) {
+    for (let i = 0; i < this.flashPool.length; i++) {
       const l = this.flashPool[i];
       if (!l.active) continue;
       l.life += dt;

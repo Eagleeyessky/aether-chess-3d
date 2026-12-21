@@ -14,6 +14,9 @@ let sharedShadowMat = null;
 let flameTextures = null;
 let bannerTextures = null;
 let dioramaPropTextures = null;
+let slashExplosionFrames = null;
+let lightningFrames = null;
+let promoFrames = null;
 
 // Hue-shifted painterly pixel palettes (warm sunlit highlights -> cool deep shadow crevices!)
 const PALETTES = {
@@ -1091,6 +1094,159 @@ export function getPixelDioramaPropTextures() {
   return dioramaPropTextures;
 }
 
+// ==================== HAND-DRAWN 2D PIXEL-ART COMBAT VFX SPRITE SEQUENCES ====================
+
+// 5-frame 48x48 Hand-Drawn Pixel Sword-Slash + Fiery Impact Explosion!
+export function getPixelSlashExplosionFrames() {
+  if (slashExplosionFrames) return slashExplosionFrames;
+  slashExplosionFrames = [0, 1, 2, 3, 4].map((frame) => {
+    const { c, ctx } = makePixelCanvas(48, 48);
+    const P = makePainter(ctx);
+
+    if (frame === 0) {
+      // Razor diagonal steel-white crescent blade slash
+      for (let i = 0; i < 36; i++) {
+        const x = 6 + i;
+        const y = 38 - Math.round(i * 0.82 - Math.sin((i / 36) * Math.PI) * 7);
+        const thick = i > 8 && i < 28 ? 4 : 2;
+        P.rect(x, y - 1, 2, thick + 2, '#ff6a33');
+        P.rect(x, y, 2, thick, '#ffe57a');
+        P.px(x, y, '#ffffff');
+      }
+    } else if (frame === 1) {
+      // Double crossed white-hot slash + explosive starburst core!
+      for (let i = 0; i < 38; i++) {
+        const x1 = 5 + i;
+        const y1 = 40 - Math.round(i * 0.88);
+        P.rect(x1, y1, 2, 3, '#fff7cc');
+        const y2 = 8 + Math.round(i * 0.82);
+        P.rect(x1, y2, 2, 2, '#ff9838');
+      }
+      // Blazing pixel starburst core
+      for (let y = 10; y < 38; y++) {
+        for (let x = 10; x < 38; x++) {
+          const d = Math.hypot(x - 24, y - 24);
+          if (d < 6) P.px(x, y, '#ffffff');
+          else if (d < 10) P.px(x, y, '#ffe470');
+          else if (d < 13 && ((x + y) & 1) === 0) P.px(x, y, '#ff592b');
+        }
+      }
+    } else if (frame === 2) {
+      // Expanding fiery shock ring + chunky golden/crimson explosion clouds!
+      const puffs = [[24, 24, 11], [15, 19, 7], [33, 20, 7], [18, 31, 7], [31, 31, 6]];
+      for (const [cx, cy, r] of puffs) {
+        for (let y = cy - r; y <= cy + r; y++) {
+          for (let x = cx - r; x <= cx + r; x++) {
+            const d = Math.hypot(x - cx, y - cy);
+            if (d <= r) {
+              const col = d < r * 0.45 ? '#fff8c9' : d < r * 0.72 ? '#ffae38' : '#d93829';
+              P.px(x, y, col);
+            }
+          }
+        }
+      }
+      // Flying pixel sparks
+      for (const [sx, sy] of [[6, 12], [40, 10], [8, 38], [41, 36], [24, 4], [24, 43]]) {
+        P.rect(sx, sy, 2, 2, '#ffe878');
+      }
+    } else if (frame === 3) {
+      // Billowing dark-fantasy smoke puffs with warm ember rims
+      const puffs = [[13, 15, 6], [35, 16, 6], [15, 33, 6], [33, 33, 5], [24, 12, 5]];
+      for (const [cx, cy, r] of puffs) {
+        for (let y = cy - r; y <= cy + r; y++) {
+          for (let x = cx - r; x <= cx + r; x++) {
+            const d = Math.hypot(x - cx, y - cy);
+            if (d <= r && ((x + y) % 3 !== 0 || d < r * 0.7)) {
+              const col = d < r * 0.45 ? '#ff9642' : d < r * 0.8 ? '#5e4952' : '#2e252e';
+              P.px(x, y, col);
+            }
+          }
+        }
+      }
+    } else {
+      // Dispersing pixel smoke flecks & fading sparks
+      const flecks = [[10, 12], [36, 11], [12, 36], [37, 35], [22, 8], [28, 39], [7, 24], [40, 23]];
+      for (let i = 0; i < flecks.length; i++) {
+        const [fx, fy] = flecks[i];
+        P.rect(fx, fy, 3, 2, i % 2 === 0 ? '#5c4b57' : '#ffbf59');
+      }
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  });
+  return slashExplosionFrames;
+}
+
+// 4-frame 32x96 Jagged Pixel Sky Lightning Strike on Check!
+export function getPixelLightningFrames() {
+  if (lightningFrames) return lightningFrames;
+  lightningFrames = [0, 1, 2, 3].map((frame) => {
+    const { c, ctx } = makePixelCanvas(32, 96);
+    const P = makePainter(ctx);
+    const jag = [0, 5, -4, 6, -5, 3, -2, 0];
+    const width = frame === 0 ? 4 : frame === 1 ? 5 : frame === 2 ? 3 : 2;
+
+    for (let y = 2; y < 90; y++) {
+      const seg = Math.floor((y / 90) * (jag.length - 1));
+      const t = ((y / 90) * (jag.length - 1)) - seg;
+      const x = Math.round(16 + jag[seg] * (1 - t) + jag[seg + 1] * t + (frame % 2 === 1 ? 1 : -1));
+      P.rect(x - width, y, width * 2 + 1, 1, frame < 2 ? '#ff335c' : '#b81d40');
+      P.rect(x - Math.max(1, width - 2), y, Math.max(2, (width - 1) * 2), 1, '#ffd4de');
+      if (frame < 3) P.px(x, y, '#ffffff');
+    }
+    // Ground impact spark ring at bottom
+    if (frame < 3) {
+      P.rect(8, 86, 16, 4, '#ff335c');
+      P.rect(11, 87, 10, 3, '#ffffff');
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  });
+  return lightningFrames;
+}
+
+// 4-frame 48x80 Golden Pixel Ascension Pillar & Starlight Burst on Promotion!
+export function getPixelPromotionFrames() {
+  if (promoFrames) return promoFrames;
+  promoFrames = [0, 1, 2, 3].map((frame) => {
+    const { c, ctx } = makePixelCanvas(48, 80);
+    const P = makePainter(ctx);
+    const hw = frame === 0 ? 6 : frame === 1 ? 11 : frame === 2 ? 9 : 4;
+    for (let y = 0; y < 78; y++) {
+      const dither = ((y + frame) & 1) === 0;
+      P.rect(24 - hw, y, hw * 2, 1, dither ? '#f2b83d' : '#ffda6b');
+      if (hw > 4) P.rect(24 - Math.floor(hw * 0.5), y, Math.max(2, hw), 1, '#fff8cc');
+      if (hw > 6) P.rect(23, y, 2, 1, '#ffffff');
+    }
+    // Rising golden pixel stars around beam
+    for (let i = 0; i < 8; i++) {
+      const sx = 6 + ((i * 11 + frame * 5) % 36);
+      const sy = (70 - ((i * 9 + frame * 14) % 66));
+      P.rect(sx, sy, 2, 2, '#ffffff');
+      P.px(sx - 1, sy, '#ffe278');
+      P.px(sx + 2, sy, '#ffe278');
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  });
+  return promoFrames;
+}
+
 export function preloadAllPixelSprites() {
   for (const t of ['p', 'r', 'n', 'b', 'q', 'k']) {
     getPixelPieceTexture(t, 'w', 0);
@@ -1101,4 +1257,7 @@ export function preloadAllPixelSprites() {
   getPixelFlameTextures();
   getPixelBannerTextures();
   getPixelDioramaPropTextures();
+  getPixelSlashExplosionFrames();
+  getPixelLightningFrames();
+  getPixelPromotionFrames();
 }

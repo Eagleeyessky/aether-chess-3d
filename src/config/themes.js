@@ -324,6 +324,14 @@ export const CAMERA_PRESETS = {
     azimuthOffset: 0,
     fov: 35,
   },
+  board2d: {
+    id: 'board2d',
+    name: '2D Board',
+    distance: 11.4,
+    elevation: 80,
+    azimuthOffset: 0,
+    fov: 36,
+  },
   dramatic: {
     id: 'dramatic',
     name: 'Cinematic Low',
@@ -343,4 +351,4 @@ export const CAMERA_PRESETS = {
   },
 };
 
-export const CAMERA_ORDER = ['classic', 'grandmaster', 'topdown', 'dramatic', 'orbit'];
+export const CAMERA_ORDER = ['classic', 'grandmaster', 'board2d', 'topdown', 'dramatic', 'orbit'];

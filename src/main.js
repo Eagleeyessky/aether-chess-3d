@@ -236,6 +236,7 @@ class AetherChessApp {
     document.getElementById('lbl-vol-val').textContent = `${Math.round(this.settings.volume * 100)}%`;
 
     document.getElementById('qol-pixel').checked = this.settings.pixelMode;
+    document.getElementById('qol-2d-flat').checked = this.settings.cameraPreset === 'board2d';
     document.getElementById('set-pixel-scale').value = String(this.settings.pixelScale);
     document.getElementById('set-pixel-outline').value = String(this.settings.pixelOutline);
     document.getElementById('qol-pixel-dither').checked = this.settings.pixelDither;
@@ -264,18 +265,17 @@ class AetherChessApp {
     const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
     if (this.scene.settings.pixelMode && this.scene.pixelRenderRes) {
       const { w, h } = this.scene.pixelRenderRes;
-      gpuNote.textContent = `HD-2D Sprite Engine • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
+      gpuNote.textContent = `2D Pixel Board Engine • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
       return;
     }
     const tier = !this.scene.isMobile
-      ? 'Desktop 4K'
+      ? 'Desktop 4K HDR'
       : this.scene.isFlagshipMobile
-        ? 'Flagship Android (SD870 / Adreno 650)'
-        : 'Mobile Standard';
-    const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 28)}` : '';
-    const msaa = this.scene.msaaSamples ? `${this.scene.msaaSamples}× MSAA` : 'AA';
+        ? '3D Direct Native AA (SD870 Fast-Path)'
+        : '3D Direct Mobile';
+    const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 26)}` : '';
     const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
-    gpuNote.textContent = `${tier}${gpu} • ${hz} • ${msaa} • ${dpr}${draws}`;
+    gpuNote.textContent = `${tier}${gpu} • ${hz} • ${dpr}${draws}`;
   }
 
   haptic(pattern) {
@@ -1892,6 +1892,16 @@ class AetherChessApp {
     bindSetting('qol-heatmap', 'showHeatmap');
     bindSetting('qol-blindfold', 'blindfoldMode');
     bindSetting('qol-pixel', 'pixelMode');
+    document.getElementById('qol-2d-flat').addEventListener('change', (e) => {
+      const flat = e.target.checked;
+      this.settings.cameraPreset = flat ? 'board2d' : 'classic';
+      if (flat && !this.settings.pixelMode) {
+        this.settings.pixelMode = true;
+      }
+      this.saveSettings();
+      this.scene.setCameraPreset(this.settings.cameraPreset, false);
+      this.applyAllSettings({ skipTheme: true });
+    });
     bindSetting('set-pixel-scale', 'pixelScale', Number);
     bindSetting('set-pixel-outline', 'pixelOutline', Number);
     bindSetting('qol-pixel-dither', 'pixelDither');

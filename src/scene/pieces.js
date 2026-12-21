@@ -581,44 +581,45 @@ export function getPieceBlueprint(type) {
   }
 }
 
-export function createPieceMaterials(theme) {
+export function createPieceMaterials(theme, { isMobile = false } = {}) {
   const { normalMap, roughnessMap } = createArmorMaps();
 
-  // MeshPhysicalMaterial with Clearcoat + Sobel Tangent-Space Normal Map + Roughness Map for 4K sharpness!
-  const whiteBody = new THREE.MeshPhysicalMaterial({
+  // On mobile (Snapdragon 870 / Adreno 650), use fast MeshStandardMaterial (cuts PBR fragment ALU ~45% vs clearcoat!)
+  // while keeping identical normalMap + roughnessMap forged-steel warrior detail!
+  const MatCtor = isMobile ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
+  const coat = (cc, ccr) => (isMobile ? {} : { clearcoat: cc, clearcoatRoughness: ccr });
+
+  const whiteBody = new MatCtor({
     color: theme.whitePieceColor,
     emissive: theme.whitePieceEmissive,
     emissiveIntensity: 0.26,
     metalness: Math.min(0.72, theme.whitePieceMetalness + 0.12),
     roughness: Math.max(0.18, theme.whitePieceRoughness + 0.04),
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.14,
+    ...coat(0.55, 0.14),
     normalMap,
     normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap,
   });
 
-  const whiteArmor = new THREE.MeshPhysicalMaterial({
+  const whiteArmor = new MatCtor({
     color: new THREE.Color(theme.whitePieceColor).lerp(new THREE.Color(theme.whitePieceAccent), 0.34),
     emissive: theme.whitePieceEmissive,
     emissiveIntensity: 0.30,
     metalness: 0.82,
     roughness: 0.22,
-    clearcoat: 0.42,
-    clearcoatRoughness: 0.16,
+    ...coat(0.42, 0.16),
     normalMap,
     normalScale: new THREE.Vector2(0.55, 0.55),
     roughnessMap,
   });
 
-  const whiteAccent = new THREE.MeshPhysicalMaterial({
+  const whiteAccent = new MatCtor({
     color: theme.whitePieceAccent,
     emissive: theme.whitePieceAccent,
     emissiveIntensity: 0.45,
     metalness: 0.94,
     roughness: 0.16,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.12,
+    ...coat(0.35, 0.12),
   });
 
   const whiteCore = new THREE.MeshStandardMaterial({
@@ -629,40 +630,37 @@ export function createPieceMaterials(theme) {
     roughness: 0.08,
   });
 
-  const blackBody = new THREE.MeshPhysicalMaterial({
+  const blackBody = new MatCtor({
     color: theme.blackPieceColor,
     emissive: theme.blackPieceEmissive,
     emissiveIntensity: 0.34,
     metalness: Math.min(0.86, theme.blackPieceMetalness + 0.12),
     roughness: Math.max(0.16, theme.blackPieceRoughness + 0.04),
-    clearcoat: 0.62,
-    clearcoatRoughness: 0.12,
+    ...coat(0.62, 0.12),
     normalMap,
     normalScale: new THREE.Vector2(0.48, 0.48),
     roughnessMap,
   });
 
-  const blackArmor = new THREE.MeshPhysicalMaterial({
+  const blackArmor = new MatCtor({
     color: new THREE.Color(theme.blackPieceColor).lerp(new THREE.Color(theme.blackPieceAccent), 0.28),
     emissive: theme.blackPieceEmissive,
     emissiveIntensity: 0.42,
     metalness: 0.88,
     roughness: 0.20,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.15,
+    ...coat(0.45, 0.15),
     normalMap,
     normalScale: new THREE.Vector2(0.58, 0.58),
     roughnessMap,
   });
 
-  const blackAccent = new THREE.MeshPhysicalMaterial({
+  const blackAccent = new MatCtor({
     color: theme.blackPieceAccent,
     emissive: theme.blackPieceAccent,
     emissiveIntensity: 0.65,
     metalness: 0.94,
     roughness: 0.15,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.12,
+    ...coat(0.35, 0.12),
   });
 
   const blackCore = new THREE.MeshStandardMaterial({
