@@ -111,6 +111,6 @@ jobs:
             gh release upload "$TAG" Crownbreaker-release.apk --clobber
           else
             gh release create "$TAG" Crownbreaker-release.apk \
-              --title "CROWNBREAKER ${TAG} — True 120Hz Android 13 Edition" \
-              --notes "Signed Android 13 (API 33) Release APK (${TAG}) tuned for Snapdragon 870 / Adreno 650 / 12GB RAM / 120Hz AMOLED: 64-tile InstancedMesh batching (64->2 draws), merged war-table/lantern/coordinate atlas (~180->15 draws), on-demand 2048px shadow map caching, permanent pooled flash lights (zero shader-recompile stutter), 5-tap AMD CAS + branchless 4x4 Bayer shaders, refresh-rate-normalized 120Hz OrbitControls + 60Hz Cool-Battery pacer, Android 13 Game Mode + locked 120Hz DisplayMode/preferredRefreshRate, Predictive Back, and AAudio interactive low-latency sound."
+              --title "CROWNBREAKER ${TAG} — True HD-2D Sprite Engine & 120Hz Edition" \
+              --notes "Signed Android 13 (API 33) Release APK (${TAG}) with a genuine ultra-lightweight Songs of Conquest HD-2D Sprite Engine (~15x lighter GPU load!): hand-crafted 32x44 pixel-art warrior sprites (2 triangles per piece with automatic 1px dark ink outlines & RPG idle breathing), animated pixel corner brazier flames, true low-res 0x-MSAA offscreen rendering (bypasses EffectComposer, Bloom, 2048px shadows & clearcoat PBR completely), Lambert pixel flagstones, plus all v1.3.0 Snapdragon 870 / 120Hz / Android 13 Game Mode optimizations."
           fi

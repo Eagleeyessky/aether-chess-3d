@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createParticleSprite, createPixelSparkSprite, createMoveBadgeTexture } from './textures.js';
 import { buildGhostSilhouette } from './pieces.js';
+import { buildPixelGhostSilhouette } from './pixelSprites.js';
 
 const MAX_SHARDS = 180;
 const MAX_PARTICLES = 720;
@@ -132,6 +133,7 @@ export class VFXManager {
     this.theme = theme;
     this.sprite = createParticleSprite();
     this.qualityScale = 1.0;
+    this.pixelStyle = false;
 
     this.shockwaves = [];
     this.slashes = [];
@@ -276,6 +278,7 @@ export class VFXManager {
   }
 
   setPixelStyle(enabled) {
+    this.pixelStyle = !!enabled;
     if (this.particleMat) {
       this.particleMat.uniforms.pointTexture.value = enabled ? createPixelSparkSprite() : this.sprite;
     }
@@ -560,10 +563,12 @@ export class VFXManager {
     this.wakes.push({ mesh, life: 0, duration: 0.72 });
   }
 
-  // NEW EFFECT: Holographic Phantom Afterimage (for Knight vault leaps!)
+  // NEW EFFECT: Holographic Phantom Afterimage (2-triangle pixel sprite in HD-2D mode!)
   spawnGhostAfterimage(type, color, worldPos, rotationEuler, tintHex) {
     if (this.qualityScale < 0.5) return;
-    const ghost = buildGhostSilhouette(type, color, tintHex);
+    const ghost = this.pixelStyle
+      ? buildPixelGhostSilhouette(type, color, tintHex)
+      : buildGhostSilhouette(type, color, tintHex);
     ghost.position.copy(worldPos);
     ghost.rotation.copy(rotationEuler);
     this.scene.add(ghost);

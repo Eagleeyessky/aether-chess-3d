@@ -260,16 +260,21 @@ class AetherChessApp {
   updateGpuProfileReadout() {
     const gpuNote = document.getElementById('gpu-profile-note');
     if (!gpuNote || !this.scene) return;
+    const hz = `${this.scene.detectedHz || 60}Hz`;
+    const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
+    if (this.scene.settings.pixelMode && this.scene.pixelRenderRes) {
+      const { w, h } = this.scene.pixelRenderRes;
+      gpuNote.textContent = `HD-2D Sprite Engine • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
+      return;
+    }
     const tier = !this.scene.isMobile
       ? 'Desktop 4K'
       : this.scene.isFlagshipMobile
         ? 'Flagship Android (SD870 / Adreno 650)'
         : 'Mobile Standard';
     const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 28)}` : '';
-    const hz = `${this.scene.detectedHz || 60}Hz`;
     const msaa = this.scene.msaaSamples ? `${this.scene.msaaSamples}× MSAA` : 'AA';
     const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
-    const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
     gpuNote.textContent = `${tier}${gpu} • ${hz} • ${msaa} • ${dpr}${draws}`;
   }
 

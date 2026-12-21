@@ -43,6 +43,8 @@ html, body {
 }
 
 #canvas-container canvas {
+  width: 100% !important;
+  height: 100% !important;
   touch-action: none;
   display: block;
   will-change: transform;

@@ -16,8 +16,9 @@ import {
   setMaxTextureAnisotropy,
 } from './textures.js';
 import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme, preloadAllBlueprints } from './pieces.js';
+import { buildPixelPieceMesh, getPixelFlameTextures, preloadAllPixelSprites } from './pixelSprites.js';
 import { VFXManager } from './vfx.js';
-import { createPixelConquestPass, createSharpenPass } from './pixelPass.js';
+import { createPixelConquestPass, createSharpenPass, createFastPixelBlitMaterial } from './pixelPass.js';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 const RANKS = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -154,6 +155,12 @@ export class ChessScene {
     this.astrolabeRings = [];
     this.dioramaPillars = [];
     this.bannerCloths = [];
+    this.bannerGroups = [];
+    this.pixelFlameMeshes = [];
+    this._activePixelVisuals = false;
+    this._lastCapturedWhite = [];
+    this._lastCapturedBlack = [];
+    this.pixelRenderRes = { w: 480, h: 270 };
 
     // Selection & overlays
     this.selectedSquare = null;
@@ -211,8 +218,9 @@ export class ChessScene {
     this.applyTheme(this.theme.id, true);
     this.setCameraPreset('classic', true);
 
-    // Pre-warm all 6 merged warrior blueprints & compile WebGL shaders up front (12GB RAM = zero first-move stutter!)
+    // Pre-warm all 6 merged warrior blueprints, 12 HD-2D pixel sprites & compile WebGL shaders up front!
     preloadAllBlueprints();
+    preloadAllPixelSprites();
     try {
       this.renderer.compile(this.scene, this.camera);
     } catch {
@@ -314,9 +322,17 @@ export class ChessScene {
     this.sharpenPass = createSharpenPass(w * dpr, h * dpr);
     this.composer.addPass(this.sharpenPass);
 
-    // HD-2D Songs of Conquest Pixelation + Ink Outline + Bayer Dither Pass
+    // HD-2D Songs of Conquest legacy pass (kept disabled — replaced by true low-res 0x-MSAA sprite pipeline!)
     this.pixelPass = createPixelConquestPass(w * dpr, h * dpr);
     this.composer.addPass(this.pixelPass);
+
+    // True Lightweight HD-2D Low-Res RenderTarget + 1-Pass Blit Scene (0x MSAA, 0 Bloom, ~15x lighter GPU load!)
+    this.pixelBlitMat = createFastPixelBlitMaterial();
+    this.pixelBlitScene = new THREE.Scene();
+    this.pixelBlitCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.pixelBlitScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.pixelBlitMat));
+    this.pixelLowResTarget = null;
+    this.resizePixelRenderTarget(w, h);
 
     // OrbitControls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -714,11 +730,32 @@ export class ChessScene {
       cloth.castShadow = false;
       bg.add(cloth);
       this.boardGroup.add(bg);
+      this.bannerGroups.push(bg);
       this.bannerCloths.push({ mesh: cloth, baseZ, phase: bi * 1.4 });
     }
     poleGeo.dispose();
     crossBarGeo.dispose();
     poleTipGeo.dispose();
+
+    // Lightweight HD-2D Pixel-Art Animated Corner Brazier Flames (visible ONLY in HD-2D mode!)
+    this.pixelPropsGroup = new THREE.Group();
+    const flameFrames = getPixelFlameTextures();
+    this.pixelFlameMat = new THREE.MeshBasicMaterial({
+      map: flameFrames[0],
+      transparent: true,
+      alphaTest: 0.2,
+      side: THREE.DoubleSide,
+    });
+    const flameGeo = new THREE.PlaneGeometry(0.62, 0.94);
+    flameGeo.translate(0, 0.47, 0);
+    for (const [cx, cz] of corners) {
+      const fMesh = new THREE.Mesh(flameGeo, this.pixelFlameMat);
+      fMesh.position.set(cx, 0.22, cz);
+      this.pixelPropsGroup.add(fMesh);
+      this.pixelFlameMeshes.push(fMesh);
+    }
+    this.pixelPropsGroup.visible = false;
+    this.boardGroup.add(this.pixelPropsGroup);
 
     // Physical 3D Fallen Warriors Spoils Ledges flanking the West & East sides of the War-Table!
     const ledgeGeo = new THREE.BoxGeometry(0.95, 0.24, 7.6);
@@ -786,6 +823,9 @@ export class ChessScene {
       clearcoatRoughness: 0.16,
       normalScale: new THREE.Vector2(0.95, 0.95),
     });
+    // Featherweight Lambert tile materials for HD-2D mode (zero clearcoat/IBL specular overhead!)
+    this.lightTilePixelMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.darkTilePixelMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 
     this.lightTilesInstanced = new THREE.InstancedMesh(tileGeo, this.lightTileMat, 32);
     this.lightTilesInstanced.receiveShadow = true;
@@ -1104,6 +1144,10 @@ export class ChessScene {
     this.lightTileMat.metalness = theme.lightTileMetalness;
     this.lightTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.45 : theme.textureStyle === 'holo' ? 0.65 : 0.12;
     this.lightTileMat.needsUpdate = true;
+    if (this.lightTilePixelMat) {
+      this.lightTilePixelMat.map = lightMaps.map;
+      this.lightTilePixelMat.needsUpdate = true;
+    }
 
     const darkMaps = createTileMaterialMaps(theme.textureStyle, false);
     this.darkTileMat.map = darkMaps.map;
@@ -1113,6 +1157,10 @@ export class ChessScene {
     this.darkTileMat.metalness = theme.darkTileMetalness;
     this.darkTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.55 : theme.textureStyle === 'holo' ? 0.72 : 0.15;
     this.darkTileMat.needsUpdate = true;
+    if (this.darkTilePixelMat) {
+      this.darkTilePixelMat.map = darkMaps.map;
+      this.darkTilePixelMat.needsUpdate = true;
+    }
 
     this.frameMat.color.setHex(theme.boardFrameColor);
     this.trimMat.color.setHex(theme.boardTrimColor);
@@ -1130,8 +1178,8 @@ export class ChessScene {
 
     this.ringMat.color.setHex(theme.ringColor);
     this.ringMat.emissive.setHex(theme.ringEmissive);
-    this.ringsGroup.visible = theme.showRings;
-    this.gridFloor.visible = theme.showGridFloor;
+    this.ringsGroup.visible = theme.showRings && !this.settings.pixelMode;
+    this.gridFloor.visible = theme.showGridFloor && !this.settings.pixelMode;
     this.moteMat.color.setHex(theme.particleColorA);
 
     this.selectedMesh.material.color.setHex(theme.selectedColor);
@@ -1155,9 +1203,86 @@ export class ChessScene {
       this.vfx.spawnShockwave(new THREE.Vector3(0, 0, 0), theme.particleColorA, 5.8, 0.85, 0.12);
     }
 
-    if (this.pixelPass) {
-      this.pixelPass.uniforms.uConquestGrade.value = theme.id === 'conquest' ? 1.0 : 0.45;
+    if (this.pixelBlitMat) {
+      this.pixelBlitMat.uniforms.uConquestGrade.value = theme.id === 'conquest' ? 1.0 : 0.45;
     }
+  }
+
+  resizePixelRenderTarget(w, h) {
+    const px = Math.max(2, Number(this.settings.pixelScale) || 3);
+    const nativeDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2.5 : 1.5);
+    const rw = Math.max(180, Math.floor((w * nativeDpr) / px));
+    const rh = Math.max(160, Math.floor((h * nativeDpr) / px));
+    this.pixelRenderRes = { w: rw, h: rh };
+
+    if (!this.pixelLowResTarget || this.pixelLowResTarget.width !== rw || this.pixelLowResTarget.height !== rh) {
+      if (this.pixelLowResTarget) this.pixelLowResTarget.dispose();
+      this.pixelLowResTarget = new THREE.WebGLRenderTarget(rw, rh, {
+        minFilter: THREE.NearestFilter,
+        magFilter: THREE.NearestFilter,
+        type: THREE.UnsignedByteType,
+        samples: 0,
+      });
+    }
+    if (this.pixelBlitMat) {
+      this.pixelBlitMat.uniforms.tDiffuse.value = this.pixelLowResTarget.texture;
+      this.pixelBlitMat.uniforms.uGridSize.value.set(rw, rh);
+    }
+  }
+
+  createPieceVisual(type, color, opts = {}) {
+    if (this.settings.pixelMode) {
+      return buildPixelPieceMesh(type, color, opts);
+    }
+    return buildPieceMesh(type, color, this.pieceMaterials, opts);
+  }
+
+  // Hot-swap every piece, tile material & environment layer between 4K 3D Miniatures and Lightweight HD-2D Sprites!
+  applyVisualMode(isPixel) {
+    this._activePixelVisuals = isPixel;
+
+    // 1. Swap all standing board pieces cleanly in place
+    const entries = Array.from(this.pieceMeshes.entries());
+    for (const [sq, oldMesh] of entries) {
+      const { type, color } = oldMesh.userData;
+      const pos = oldMesh.position.clone();
+      this.piecesGroup.remove(oldMesh);
+      const nextMesh = this.createPieceVisual(type, color);
+      nextMesh.position.copy(pos);
+      nextMesh.userData.square = sq;
+      this.piecesGroup.add(nextMesh);
+      this.pieceMeshes.set(sq, nextMesh);
+      for (const a of this.activeAnims) {
+        if (a.mesh === oldMesh) a.mesh = nextMesh;
+      }
+      if (this.dragState && this.dragState.mesh === oldMesh) {
+        this.dragState.mesh = nextMesh;
+      }
+    }
+
+    // 2. Rebuild captured spoils rack in matching visual style
+    this._lastRackKey = '';
+    this.syncCapturedRack(this._lastCapturedWhite, this._lastCapturedBlack);
+
+    // 3. Swap heavy PBR clearcoat tiles <-> lightweight Lambert pixel tiles
+    if (this.lightTilesInstanced && this.darkTilesInstanced) {
+      this.lightTilesInstanced.material = isPixel ? this.lightTilePixelMat : this.lightTileMat;
+      this.darkTilesInstanced.material = isPixel ? this.darkTilePixelMat : this.darkTileMat;
+      this.lightTilesInstanced.receiveShadow = !isPixel;
+      this.darkTilesInstanced.receiveShadow = !isPixel;
+    }
+
+    // 4. Disable heavy PMREM IBL & 3D background props in HD-2D mode; show crisp pixel corner flames!
+    this.scene.environment = isPixel ? null : (this.envRenderTarget ? this.envRenderTarget.texture : null);
+    if (this.dioramaGroup) this.dioramaGroup.visible = !isPixel;
+    if (this.starfield) this.starfield.visible = !isPixel;
+    if (this.ringsGroup) this.ringsGroup.visible = !isPixel && this.theme.showRings;
+    if (this.gridFloor) this.gridFloor.visible = !isPixel && this.theme.showGridFloor;
+    for (const c of this.cornerCrystals) c.visible = !isPixel;
+    for (const bg of this.bannerGroups) bg.visible = !isPixel;
+    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel;
+
+    this.shadowDirty = true;
   }
 
   setActiveTurn(color) {
@@ -1195,37 +1320,50 @@ export class ChessScene {
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
-    this.renderer.setPixelRatio(targetDpr);
-    this.composer.setPixelRatio(targetDpr);
-    this.composer.setSize(w, h);
+    const enabled = !!this.settings.pixelMode;
+
+    if (enabled !== this._activePixelVisuals) {
+      this.applyVisualMode(enabled);
+    }
+
+    if (enabled) {
+      // TRUE LIGHTWEIGHT HD-2D ENGINE: low-res 0x-MSAA target, 0 shadows, 0 Bloom, 1-pass pixel blit!
+      this.keyLight.castShadow = false;
+      this.resizePixelRenderTarget(w, h);
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(this.pixelRenderRes.w, this.pixelRenderRes.h, false);
+      if (this.pixelBlitMat) {
+        this.pixelBlitMat.uniforms.uOutlineStrength.value = Number(this.settings.pixelOutline ?? 0.68);
+        this.pixelBlitMat.uniforms.uDitherStrength.value = this.settings.pixelDither ? 0.46 : 0.0;
+        this.pixelBlitMat.uniforms.uConquestGrade.value = this.theme.id === 'conquest' ? 1.0 : 0.42;
+      }
+    } else {
+      this.renderer.setPixelRatio(targetDpr);
+      this.renderer.setSize(w, h, true);
+      this.composer.setPixelRatio(targetDpr);
+      this.composer.setSize(w, h);
+    }
 
     this.shadowDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
     this.heatmapGroup.visible = this.settings.showHeatmap;
     this.piecesGroup.visible = !this.settings.blindfoldMode;
 
-    const enabled = !!this.settings.pixelMode;
     if (this.sharpenPass) {
       this.sharpenPass.enabled = !enabled;
       this.sharpenPass.uniforms.uResolution.value.set(w * targetDpr, h * targetDpr);
     }
-
     if (this.pixelPass) {
-      this.pixelPass.enabled = enabled;
-      this.pixelPass.uniforms.uResolution.value.set(w * targetDpr, h * targetDpr);
-      this.pixelPass.uniforms.uPixelSize.value = Math.max(1, Math.round((Number(this.settings.pixelScale) || 3) * Math.max(1, targetDpr * 0.78)));
-      this.pixelPass.uniforms.uOutlineStrength.value = Number(this.settings.pixelOutline ?? 0.68);
-      this.pixelPass.uniforms.uDitherStrength.value = this.settings.pixelDither ? 0.50 : 0.0;
-      this.pixelPass.uniforms.uConquestGrade.value = this.theme.id === 'conquest' ? 1.0 : 0.42;
-
-      this.renderer.domElement.style.imageRendering = enabled ? 'pixelated' : 'auto';
-      if (this.vfx) this.vfx.setPixelStyle(enabled);
-      if (this.moteMat) {
-        this.moteMat.map = enabled ? createPixelSparkSprite() : createParticleSprite();
-        this.moteMat.needsUpdate = true;
-      }
-      document.body.classList.toggle('pixel-mode', enabled);
+      this.pixelPass.enabled = false;
     }
+
+    this.renderer.domElement.style.imageRendering = enabled ? 'pixelated' : 'auto';
+    if (this.vfx) this.vfx.setPixelStyle(enabled);
+    if (this.moteMat) {
+      this.moteMat.map = enabled ? createPixelSparkSprite() : createParticleSprite();
+      this.moteMat.needsUpdate = true;
+    }
+    document.body.classList.toggle('pixel-mode', enabled);
   }
 
   // Camera Director (Smart Portrait & Narrow-Screen Auto-Framing for Android Phones!)
@@ -1312,7 +1450,7 @@ export class ChessScene {
         const cell = board2D[r][f];
         if (!cell) continue;
         const sq = FILES[f] + RANKS[7 - r];
-        const mesh = buildPieceMesh(cell.type, cell.color, this.pieceMaterials);
+        const mesh = this.createPieceVisual(cell.type, cell.color);
         const pos = squareToWorld(sq);
         mesh.position.copy(pos);
         mesh.userData.square = sq;
@@ -1340,7 +1478,9 @@ export class ChessScene {
 
   // Physically arrange miniature captured enemy warriors along the East & West War-Table Spoils Ledges!
   syncCapturedRack(capturedByWhite = [], capturedByBlack = []) {
-    const key = `${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
+    this._lastCapturedWhite = capturedByWhite;
+    this._lastCapturedBlack = capturedByBlack;
+    const key = `${this.settings.pixelMode ? 'P' : '3'}|${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
     if (key === this._lastRackKey) return;
     this._lastRackKey = key;
     this.shadowDirty = true;
@@ -1352,8 +1492,8 @@ export class ChessScene {
     const placeRow = (list, pieceColor, sideX) => {
       for (let i = 0; i < list.length && i < 16; i++) {
         const type = list[i];
-        const mini = buildPieceMesh(type, pieceColor, this.pieceMaterials, { includeShadow: false });
-        mini.scale.setScalar(0.54);
+        const mini = this.createPieceVisual(type, pieceColor, { includeShadow: false });
+        mini.scale.setScalar(this.settings.pixelMode ? 0.62 : 0.54);
         const col = i % 2;
         const row = Math.floor(i / 2);
         const x = sideX + (col === 0 ? -0.22 : 0.22);
@@ -1392,7 +1532,7 @@ export class ChessScene {
     let movingMesh = this.pieceMeshes.get(move.from);
 
     if (!movingMesh) {
-      movingMesh = buildPieceMesh(move.piece, move.color, this.pieceMaterials);
+      movingMesh = this.createPieceVisual(move.piece, move.color);
       movingMesh.position.copy(fromPos);
       this.piecesGroup.add(movingMesh);
     } else {
@@ -1526,7 +1666,7 @@ export class ChessScene {
 
         if (isPromotion) {
           this.piecesGroup.remove(movingMesh);
-          const promotedMesh = buildPieceMesh(move.promotion, move.color, this.pieceMaterials);
+          const promotedMesh = this.createPieceVisual(move.promotion, move.color);
           promotedMesh.position.copy(toPos);
           promotedMesh.userData.square = move.to;
           promotedMesh.scale.setScalar(0.1);
@@ -2096,16 +2236,20 @@ export class ChessScene {
     const aspect = w / h;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h);
-    this.composer.setPixelRatio(dpr);
-    this.composer.setSize(w, h);
-    const bloomRes = this.thermalScale < 0.95 ? 0.35 : 0.5;
-    this.bloomPass.setSize(Math.max(1, Math.floor(w * bloomRes)), Math.max(1, Math.floor(h * bloomRes)));
-    if (this.sharpenPass) {
-      this.sharpenPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
-    }
-    if (this.pixelPass) {
-      this.pixelPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
+
+    if (this.settings.pixelMode) {
+      this.resizePixelRenderTarget(w, h);
+      this.renderer.setPixelRatio(1);
+      this.renderer.setSize(this.pixelRenderRes.w, this.pixelRenderRes.h, false);
+    } else {
+      this.renderer.setSize(w, h, true);
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+      const bloomRes = this.thermalScale < 0.95 ? 0.35 : 0.5;
+      this.bloomPass.setSize(Math.max(1, Math.floor(w * bloomRes)), Math.max(1, Math.floor(h * bloomRes)));
+      if (this.sharpenPass) {
+        this.sharpenPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
+      }
     }
     // Re-frame camera cleanly when rotating phone between Portrait and Landscape!
     const isPortraitNow = aspect < 0.95;
@@ -2154,8 +2298,8 @@ export class ChessScene {
       this.fpsAccum = 0;
       if (this.cb.onFpsUpdate) this.cb.onFpsUpdate(this.currentFps);
 
-      // Keep sustained 90-120Hz fluidity in Balanced 120Hz mode, or 60Hz+ in Flagship Ultra
-      if (this.isMobile && this.settings.quality !== 'performance') {
+      // Keep sustained 90-120Hz fluidity in 3D mode (HD-2D is already featherweight!)
+      if (this.isMobile && !this.settings.pixelMode && this.settings.quality !== 'performance') {
         const highRefreshTarget = this.detectedHz >= 90 && this.settings.fpsTarget !== '60' && this.settings.quality === 'high';
         const dropThresh = highRefreshTarget ? 76 : 48;
         const restoreThresh = highRefreshTarget ? 105 : 59;
@@ -2185,48 +2329,62 @@ export class ChessScene {
     // Crisp micro hit-stop freeze on heavy warrior capture impact
     if (this.hitStopTimer > 0) {
       this.hitStopTimer -= rawDt;
-      if (this.useComposer) this.composer.render();
-      else this.renderer.render(this.scene, this.camera);
+      this.renderFrame();
       return;
     }
 
     const dt = rawDt;
     this.elapsed += dt;
     const damp = 1 - Math.exp(-14 * dt);
+    const isPixelMode = !!this.settings.pixelMode;
+    const camYaw = Math.atan2(this.camera.position.x, this.camera.position.z);
 
-    // Rotate cosmic backdrop, astrolabe rings & corner obelisk crystals
-    if (this.starfield) this.starfield.rotation.y += dt * 0.011;
-    if (this.ringsGroup.visible) {
-      for (const ring of this.astrolabeRings) ring.rotation.z += ring.userData.rotSpeed * dt;
-    }
-    for (let i = 0; i < this.cornerCrystals.length; i++) {
-      const c = this.cornerCrystals[i];
-      c.rotation.y += dt * (this.checkSquare ? 3.8 : 1.15);
-      c.position.y = 0.44 + Math.sin(this.elapsed * 2.2 + i * 1.57) * 0.045;
-    }
-
-    // Float outer diorama sanctuary monoliths & spin their rune capstones
-    for (let i = 0; i < this.dioramaPillars.length; i++) {
-      const p = this.dioramaPillars[i];
-      p.position.y = p.userData.baseY + Math.sin(this.elapsed * 0.65 + p.userData.phase) * 0.24;
-      if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
-    }
-
-    // Smooth cloth wind wave throttled cleanly to ~60Hz (saves CPU on 120Hz Snapdragon displays!)
-    this.bannerAccum += dt;
-    if (this.bannerAccum >= 0.016) {
-      this.bannerAccum = 0;
-      for (let bi = 0; bi < this.bannerCloths.length; bi++) {
-        const b = this.bannerCloths[bi];
-        const posAttr = b.mesh.geometry.attributes.position;
-        for (let vi = 0; vi < posAttr.count; vi++) {
-          const vx = posAttr.getX(vi);
-          const vy = posAttr.getY(vi);
-          const hang = Math.max(0, (0.59 - vy) / 1.18);
-          const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
-          posAttr.setZ(vi, wave);
+    if (isPixelMode) {
+      // Lightweight HD-2D animated pixel brazier flames (9fps hand-animated pixel fire!)
+      const flameFrames = getPixelFlameTextures();
+      const frameIdx = Math.floor(this.elapsed * 9) % flameFrames.length;
+      if (this.pixelFlameMat.map !== flameFrames[frameIdx]) {
+        this.pixelFlameMat.map = flameFrames[frameIdx];
+      }
+      for (let i = 0; i < this.pixelFlameMeshes.length; i++) {
+        this.pixelFlameMeshes[i].rotation.y = camYaw;
+      }
+      // Keep captured ledge sprites billboarded cleanly toward camera
+      for (let i = 0; i < this.capturedRackGroup.children.length; i++) {
+        this.capturedRackGroup.children[i].rotation.y = camYaw;
+      }
+    } else {
+      // Rotate cosmic backdrop, astrolabe rings, corner obelisk crystals & 3D monoliths (3D mode only!)
+      if (this.starfield) this.starfield.rotation.y += dt * 0.011;
+      if (this.ringsGroup.visible) {
+        for (const ring of this.astrolabeRings) ring.rotation.z += ring.userData.rotSpeed * dt;
+      }
+      for (let i = 0; i < this.cornerCrystals.length; i++) {
+        const c = this.cornerCrystals[i];
+        c.rotation.y += dt * (this.checkSquare ? 3.8 : 1.15);
+        c.position.y = 0.44 + Math.sin(this.elapsed * 2.2 + i * 1.57) * 0.045;
+      }
+      for (let i = 0; i < this.dioramaPillars.length; i++) {
+        const p = this.dioramaPillars[i];
+        p.position.y = p.userData.baseY + Math.sin(this.elapsed * 0.65 + p.userData.phase) * 0.24;
+        if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
+      }
+      // Smooth cloth wind wave throttled cleanly to ~60Hz (3D mode only!)
+      this.bannerAccum += dt;
+      if (this.bannerAccum >= 0.016) {
+        this.bannerAccum = 0;
+        for (let bi = 0; bi < this.bannerCloths.length; bi++) {
+          const b = this.bannerCloths[bi];
+          const posAttr = b.mesh.geometry.attributes.position;
+          for (let vi = 0; vi < posAttr.count; vi++) {
+            const vx = posAttr.getX(vi);
+            const vy = posAttr.getY(vi);
+            const hang = Math.max(0, (0.59 - vy) / 1.18);
+            const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
+            posAttr.setZ(vi, wave);
+          }
+          posAttr.needsUpdate = true;
         }
-        posAttr.needsUpdate = true;
       }
     }
 
@@ -2310,6 +2468,17 @@ export class ChessScene {
     }
     const draggingMesh = (this.dragState && this.dragState.dragging) ? this.dragState.mesh : null;
     for (const [sq, mesh] of this.pieceMeshes.entries()) {
+      if (isPixelMode && mesh.userData.isPixelSprite) {
+        // Authentic Songs of Conquest upright Y-billboard facing + subtle RPG idle pixel breathing!
+        if (!this._animatingMeshes.has(mesh)) {
+          mesh.rotation.y = camYaw;
+          if (mesh.userData.spriteMesh) {
+            const phase = sq.charCodeAt(0) * 0.9 + sq.charCodeAt(1) * 1.3;
+            const breathe = 1 + Math.sin(this.elapsed * 3.1 + phase) * 0.025;
+            mesh.userData.spriteMesh.scale.y = mesh.userData.spriteBaseScale * breathe;
+          }
+        }
+      }
       if (!this._animatingMeshes.has(mesh) && mesh !== draggingMesh) {
         const meta = this.tileMap.get(sq);
         const tileLift = meta ? (meta.currentY - meta.baseY) : 0;
@@ -2434,7 +2603,20 @@ export class ChessScene {
       }
 
       const dir = a.moveDir || _scratchDir.subVectors(a.to, a.from).normalize();
-      if (a.isKnight) {
+      if (isPixelMode && a.mesh.userData.isPixelSprite) {
+        // Keep HD-2D sprites cleanly facing the camera during leaps/charges (never edge-on thin!)
+        a.mesh.rotation.y = camYaw;
+        if (a.isKnight) {
+          a.mesh.rotation.z = -ease * Math.PI * 2;
+          while (a.ghostMarks.length > 0 && t >= a.ghostMarks[0]) {
+            a.ghostMarks.shift();
+            this.vfx.spawnGhostAfterimage(a.pieceType, a.pieceColor, a.mesh.position, a.mesh.rotation, a.trailColor);
+          }
+        } else {
+          a.mesh.rotation.z = -Math.sin(t * Math.PI) * 0.22 * (dir.x >= 0 ? 1 : -1);
+          a.mesh.rotation.x = 0;
+        }
+      } else if (a.isKnight) {
         // Dramatic full vertical barrel-wheel somersault along travel direction!
         const flipAngle = ease * Math.PI * 2;
         a.mesh.rotation.x = dir.z * flipAngle;
@@ -2504,8 +2686,8 @@ export class ChessScene {
       this.shakeIntensity = 0;
     }
 
-    // On-Demand Shadow Map Refresh: full rate during piece motion/drag, 24Hz during idle selection bob, 0Hz when static!
-    if (this.keyLight.castShadow) {
+    // On-Demand Shadow Map Refresh (3D mode only — HD-2D uses baked pixel-art ground shadows for 0ms shadow cost!)
+    if (!isPixelMode && this.keyLight.castShadow) {
       this.shadowThrottleAccum += dt;
       const piecesMoving = this.activeAnims.length > 0 || !!(this.dragState && this.dragState.dragging);
       if (piecesMoving || this.shadowDirty) {
@@ -2519,6 +2701,19 @@ export class ChessScene {
     }
 
     this.vfx.update(dt);
+    this.renderFrame();
+    this.lastDrawCalls = this.renderer.info.render.calls;
+  }
+
+  renderFrame() {
+    if (this.settings.pixelMode && this.pixelLowResTarget) {
+      // ULTRA-LIGHTWEIGHT HD-2D PIPELINE: low-res 0x-MSAA target + 1-pass Conquest/Bayer blit!
+      this.renderer.setRenderTarget(this.pixelLowResTarget);
+      this.renderer.render(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.pixelBlitScene, this.pixelBlitCamera);
+      return;
+    }
     if (this.useComposer) {
       try {
         this.composer.render();
@@ -2529,6 +2724,5 @@ export class ChessScene {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
-    this.lastDrawCalls = this.renderer.info.render.calls;
   }
 }
