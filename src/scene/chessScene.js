@@ -163,6 +163,7 @@ export class ChessScene {
       showCoords: true,
       showThreatRadar: false,
       showHeatmap: false,
+      showXRay: false,
       blindfoldMode: false,
       pixelMode: false,
       pixelScale: 3,
@@ -1603,18 +1604,22 @@ export class ChessScene {
     this.checkReticle.visible = false;
     this.overlayGroup.add(this.checkReticle);
 
-    // Dynamic groups for legal indicators, selection move-wheel, drag drop beacon, premoves, threats & heatmap
+    // Dynamic groups for legal indicators, selection move-wheel, drag drop beacon, premoves, threats, heatmap, X-Ray & Multi-PV
     this.legalGroup = new THREE.Group();
     this.selectionWheelGroup = new THREE.Group();
     this.premoveGroup = new THREE.Group();
     this.threatGroup = new THREE.Group();
     this.heatmapGroup = new THREE.Group();
+    this.xrayGroup = new THREE.Group();
+    this.candidateGroup = new THREE.Group();
     this.overlayGroup.add(
       this.legalGroup,
       this.selectionWheelGroup,
       this.premoveGroup,
       this.threatGroup,
-      this.heatmapGroup
+      this.heatmapGroup,
+      this.xrayGroup,
+      this.candidateGroup
     );
 
     // 3D Drag-and-Drop Target Beacon (glowing drop ring + translucent vertical landing column!)
@@ -2175,6 +2180,7 @@ export class ChessScene {
     this.shadowDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
     this.heatmapGroup.visible = this.settings.showHeatmap;
+    if (this.xrayGroup) this.xrayGroup.visible = !!this.settings.showXRay;
     this.piecesGroup.visible = !this.settings.blindfoldMode;
 
     if (this.sharpenPass) {
@@ -2892,6 +2898,83 @@ export class ChessScene {
       return;
     }
     this.vfx.setHintArrow(squareToWorld(fromSq), squareToWorld(toSq), color);
+  }
+
+  // PRO FEATURE: Multi-PV Top-3 Color-Coded Candidate Arrows (#1 Gold, #2 Cyan, #3 Violet)
+  setCandidateArrows(lines = []) {
+    this.vfx.clearGroup(this.candidateGroup);
+    if (!lines || lines.length === 0) return;
+    const palette = [
+      { color: 0xf5c451, opacity: 0.90, y: 0.30 },
+      { color: 0x4cc9f0, opacity: 0.66, y: 0.25 },
+      { color: 0xc77dff, opacity: 0.48, y: 0.20 },
+    ];
+    for (let i = 0; i < Math.min(3, lines.length); i++) {
+      const ln = lines[i];
+      if (!ln || !ln.from || !ln.to) continue;
+      const spec = palette[i];
+      this.candidateGroup.add(
+        this.vfx.createArrowMesh(squareToWorld(ln.from), squareToWorld(ln.to), spec.color, spec.opacity, spec.y)
+      );
+    }
+  }
+
+  // PRO FEATURE: Tactical X-Ray Sightlines (Pins = Amber Beam, Forks = Violet Twin Beams, Hanging = Crimson Ring!)
+  setTacticalXRay(xrayData) {
+    this.vfx.clearGroup(this.xrayGroup);
+    if (!xrayData || !this.settings.showXRay) return;
+
+    const addBeam = (fromSq, toSq, colorHex, opacity = 0.72, yH = 0.22) => {
+      const a = squareToWorld(fromSq);
+      const b = squareToWorld(toSq);
+      const dir = new THREE.Vector3().subVectors(b, a);
+      dir.y = 0;
+      const len = dir.length();
+      if (len < 0.2) return;
+      const geo = new THREE.BoxGeometry(0.065, 0.032, len);
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+      const beam = new THREE.Mesh(geo, mat);
+      beam.position.set((a.x + b.x) * 0.5, yH, (a.z + b.z) * 0.5);
+      beam.lookAt(b.x, yH, b.z);
+      this.xrayGroup.add(beam);
+    };
+
+    // 1. Pins (Amber-Gold X-Ray sightline through pinned piece to target behind it!)
+    for (const pin of (xrayData.pins || [])) {
+      const col = pin.isAbsolute ? 0xffb703 : 0xf59e0b;
+      addBeam(pin.attacker, pin.target, col, 0.74, 0.24);
+      this.xrayGroup.add(this.vfx.createSquareRingMesh(squareToWorld(pin.pinned), col, 0.92));
+    }
+
+    // 2. Forks / Double Attacks (Violet-Cyan twin rays!)
+    for (const fk of (xrayData.forks || [])) {
+      this.xrayGroup.add(this.vfx.createSquareRingMesh(squareToWorld(fk.attacker), 0xc77dff, 0.85));
+      for (const tSq of fk.targets) {
+        addBeam(fk.attacker, tSq, 0xb366ff, 0.68, 0.20);
+        this.xrayGroup.add(this.vfx.createSquareRingMesh(squareToWorld(tSq), 0x4cc9f0, 0.80));
+      }
+    }
+
+    // 3. Undefended Hanging Pieces (Crimson warning ring!)
+    for (const h of (xrayData.hanging || [])) {
+      this.xrayGroup.add(this.vfx.createSquareRingMesh(squareToWorld(h.sq), 0xff335c, 0.88));
+    }
+    this.xrayGroup.visible = !!this.settings.showXRay;
+  }
+
+  // Crisp visual flash for Coordinate Vision Blitz drill!
+  flashSquare(sq, colorHex = 0x48e5c2) {
+    if (!sq) return;
+    const pos = squareToWorld(sq);
+    this.vfx.spawnShockwave(pos, colorHex, 1.35, 0.42, 0.08);
+    if (!this.settings.lichessMode) {
+      this.recoilTile(sq, -0.10);
+    }
   }
 
   toggleAnnotation(fromSq, toSq, event) {

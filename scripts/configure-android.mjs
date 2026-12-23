@@ -291,3 +291,42 @@ public class MainActivity extends BridgeActivity {
 
 fs.writeFileSync(mainActPath, mainActJava, 'utf8');
 console.log('Wrote True 120Hz Android 13 Immersive MainActivity.java.');
+
+// 5. Install Custom CROWNBREAKER Launcher Icons & Android 8-15 Adaptive Icon XML across all densities!
+const resDir = 'android/app/src/main/res';
+const densityMap = [
+  ['mipmap-mdpi', 'icons/android-mdpi.png'],
+  ['mipmap-hdpi', 'icons/android-hdpi.png'],
+  ['mipmap-xhdpi', 'icons/android-xhdpi.png'],
+  ['mipmap-xxhdpi', 'icons/android-xxhdpi.png'],
+  ['mipmap-xxxhdpi', 'icons/android-xxxhdpi.png'],
+];
+let installedIcons = 0;
+for (const [dirName, srcFile] of densityMap) {
+  if (!fs.existsSync(srcFile)) continue;
+  const targetDir = path.join(resDir, dirName);
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.copyFileSync(srcFile, path.join(targetDir, 'ic_launcher.png'));
+  fs.copyFileSync(srcFile, path.join(targetDir, 'ic_launcher_round.png'));
+  installedIcons++;
+}
+if (fs.existsSync('icons/android-fg-432.png')) {
+  const fgDir = path.join(resDir, 'drawable-nodpi');
+  fs.mkdirSync(fgDir, { recursive: true });
+  fs.copyFileSync('icons/android-fg-432.png', path.join(fgDir, 'ic_launcher_crownbreaker_fg.png'));
+
+  const valuesDir = path.join(resDir, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(valuesDir, 'ic_launcher_background.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#090C14</color>\n</resources>\n`,
+    'utf8'
+  );
+
+  const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+  fs.mkdirSync(anydpiDir, { recursive: true });
+  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@drawable/ic_launcher_crownbreaker_fg" />\n</adaptive-icon>\n`;
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
+  console.log(`Installed custom CROWNBREAKER Adaptive Launcher Icons across ${installedIcons} densities + nodpi foreground.`);
+}

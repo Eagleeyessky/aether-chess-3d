@@ -8,7 +8,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
-  <title>Crownbreaker — 3D Lichess War-Table</title>
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <title>Crownbreaker — Pro 3D &amp; HD-2D Chess War-Table</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -24,12 +25,15 @@
   </script>
 </head>
 <body class="ledger-closed">
-  <!-- Instant Frame-0 Branded Splash Curtain (Eliminates Black Screen on Android Tablet Boot!) -->
+  <!-- Instant Frame-0 Branded Splash Curtain (Bespoke Crownbreaker Crest!) -->
   <div id="boot-splash" class="boot-splash">
-    <div class="boot-emblem">♛</div>
+    <img src="./icons/icon-192.png" class="boot-emblem-img" alt="Crownbreaker Crest" />
     <div class="boot-title">CROWNBREAKER</div>
     <div class="boot-sub">Forging War-Table...</div>
   </div>
+
+  <!-- Subtle Crimson Viewport Edge Pulse when King is in Check -->
+  <div id="check-vignette" class="check-vignette hidden"></div>
 
   <!-- Full-Viewport 4K 3D WebGL Board -->
   <div id="canvas-container"></div>
@@ -43,8 +47,8 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container"></div>
 
-  <!-- Flush Left-Edge Advantage Gauge (4px whisper bar, zero chrome box) -->
-  <aside id="eval-bar-wrap" class="edge-eval" title="Position Evaluation (Lichess Cloud + Local)">
+  <!-- Flush Left-Edge Advantage Gauge (click to open Pro Multi-PV Engine Lines!) -->
+  <aside id="eval-bar-wrap" class="edge-eval" title="Click to Open Pro Multi-PV Engine Analysis (E)">
     <div id="eval-score-top" class="edge-eval-num">0.0</div>
     <div class="edge-eval-rail">
       <div id="eval-fill-white" class="edge-eval-fill" style="height: 50%"></div>
@@ -57,7 +61,7 @@
     <div class="top-bar-left">
       <div class="mode-dropdown-wrap">
         <button id="btn-mode-menu" class="key-btn mode-trigger" title="Switch Game Mode">
-          <span class="brand-crest">♛</span>
+          <img src="./icons/icon.svg" class="brand-crest-img" alt="" />
           <span id="lbl-mode-active">Play</span>
           <span class="caret">▾</span>
         </button>
@@ -65,6 +69,7 @@
           <button class="mode-link active" data-mode="play">Play</button>
           <button class="mode-link" data-mode="tv">TV</button>
           <button class="mode-link" data-mode="puzzle">Puzzle</button>
+          <button class="mode-link" data-mode="vision">Vision</button>
           <button class="mode-link" data-mode="cinema">Cinema</button>
           <button class="mode-link" data-mode="sandbox">Sandbox</button>
         </nav>
@@ -210,6 +215,17 @@
       <button id="btn-sandbox-reset" class="mini-key">Reset Board</button>
       <button id="btn-sandbox-ai-move" class="mini-key accent-key">Play Engine Move</button>
     </div>
+
+    <!-- Pro Coordinate Vision Blitz Trainer -->
+    <div id="ctrl-vision" class="ctx-bar hidden">
+      <span class="vision-target-pill">Tap <strong id="vision-target-sq">e4</strong></span>
+      <span class="ctx-muted">Time <strong id="vision-timer">30.0s</strong></span>
+      <span class="streak-pill">Score <strong id="vision-score">0</strong></span>
+      <span class="ctx-muted">Best <strong id="vision-best">0</strong></span>
+      <div class="ctx-actions">
+        <button id="btn-vision-start" class="mini-key accent-key">Start 30s</button>
+      </div>
+    </div>
   </section>
 
   <!-- Floating Zen Restore Button -->
@@ -253,6 +269,7 @@
         <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
         <svg id="icon-sound-off" class="hidden" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13 6.5L16.5 11.5M16.5 6.5L13 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
       </button>
+      <button id="btn-xray-quick" class="dock-key" title="Tactical X-Ray Sightlines: Pins, Forks & Hanging (G)">X-Ray</button>
       <button id="btn-heatmap" class="dock-key" title="Territory Control Heatmap (V)">Heatmap</button>
       <button id="btn-threat-quick" class="dock-key" title="Hanging-Piece Threat Radar">Radar</button>
       <button id="btn-shortcuts" class="dock-key" title="Keyboard & Touch Controls (?)">?</button>
@@ -277,9 +294,10 @@
     <div class="ledger-head">
       <div class="ledger-tabs">
         <button class="right-tab active" data-tab="moves">Moves</button>
+        <button class="right-tab" data-tab="engine">Engine</button>
         <button class="right-tab" data-tab="book">Book</button>
         <button class="right-tab" data-tab="chat">Chat</button>
-        <button class="right-tab" data-tab="tools">FEN / PGN</button>
+        <button class="right-tab" data-tab="tools">FEN</button>
       </div>
       <button id="btn-close-ledger" class="close-x" title="Close Ledger (Tab)">✕</button>
     </div>
@@ -302,6 +320,34 @@
         </svg>
       </div>
       <div id="move-list" class="move-list"></div>
+    </div>
+
+    <!-- Tab 1B: Pro Multi-PV Engine Lines & Position Structure Diagnostics -->
+    <div id="tab-engine" class="tab-pane">
+      <div class="spark-card">
+        <div class="spark-top">
+          <span class="label-sm">Multi-PV Top 3 Lines</span>
+          <div class="notice-btns">
+            <span id="engine-depth-tag" class="phase-pill">Depth --</span>
+            <button id="btn-toggle-pv-arrows" class="mini-key active" title="Show Color-Coded Top-3 Arrows on Board">Arrows</button>
+          </div>
+        </div>
+        <div id="engine-lines-list" class="engine-lines">
+          <div class="muted-note">Open in local play, puzzle, or sandbox to calculate Top-3 candidate lines.</div>
+        </div>
+      </div>
+      <div class="spark-card">
+        <div class="spark-top">
+          <span class="label-sm">Position Diagnostics</span>
+          <span id="pro-phase-pill" class="phase-pill">Opening</span>
+        </div>
+        <div id="pro-structure-tags" class="diag-tags"></div>
+        <div id="pro-time-summary" class="muted-note" style="font-size:10.5px;">Move timing starts after move 1.</div>
+      </div>
+      <div class="row-2">
+        <button id="btn-engine-recalc" class="key-btn accent-key">Analyze Deeper</button>
+        <button id="btn-engine-xray" class="key-btn">Toggle X-Ray [G]</button>
+      </div>
     </div>
 
     <!-- Tab 2: Opening Explorer Book -->
@@ -500,7 +546,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 2.7 Settings</h2>
+        <h2>Crownbreaker 2.8 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 
@@ -578,6 +624,7 @@
           </div>
           <div class="col-stack">
             <div class="col-heading">Tactical Vision & Overlays</div>
+            <label class="toggle-row"><input id="qol-xray" type="checkbox" /> <span>Tactical X-Ray Sightlines (Pins / Forks) [G]</span></label>
             <label class="toggle-row"><input id="qol-threat" type="checkbox" /> <span>Hanging-Piece Threat Radar</span></label>
             <label class="toggle-row"><input id="qol-heatmap" type="checkbox" /> <span>Territory Control Heatmap [V]</span></label>
             <label class="toggle-row"><input id="qol-blindfold" type="checkbox" /> <span>Blindfold Training Mode [B]</span></label>
@@ -680,6 +727,7 @@
         <div><kbd>X</kbd><span>Songs of Conquest HD-2D Pixel Mode</span></div>
         <div><kbd>L</kbd><span>Lock / Unlock Board Camera</span></div>
         <div><kbd>F / C / T</kbd><span>Flip Board / Cycle Camera / Cycle Theme</span></div>
+        <div><kbd>G / E / N</kbd><span>Tactical X-Ray / Multi-PV Engine / Vision Blitz</span></div>
         <div><kbd>V / B</kbd><span>Territory Heatmap / Blindfold Mode</span></div>
         <div><kbd>H / M / Z</kbd><span>Hint Arrow / Mute / Zen Mode</span></div>
         <div><kbd>← → ↑ ↓</kbd><span>Browse Move History</span></div>

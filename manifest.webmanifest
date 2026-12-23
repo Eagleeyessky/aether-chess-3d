@@ -1,19 +1,31 @@
 {
-  "name": "Crownbreaker — 3D Lichess War-Table",
+  "name": "Crownbreaker — Pro 3D & HD-2D Chess War-Table",
   "short_name": "Crownbreaker",
-  "description": "4K 3D & HD-2D Pixel Lichess tabletop featuring sculpted armored warriors, signature combat finishers, Move-Wheel choreography, and extensive QOL.",
+  "description": "Pro-grade 3D, Songs of Conquest HD-2D, and Tournament Lichess chess client with articulated warriors, Multi-PV engine analysis, Tactical X-Ray sightlines, and Coordinate Vision Blitz.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "any",
-  "background_color": "#0a0b0d",
-  "theme_color": "#141518",
+  "background_color": "#090c14",
+  "theme_color": "#090c14",
   "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "./icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

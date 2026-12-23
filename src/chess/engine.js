@@ -43,7 +43,7 @@ function getAIWorker() {
   }
 }
 
-function searchInWorker(payload, timeoutMs = 4500) {
+function searchInWorker(payload, timeoutMs = 4500, type = 'search') {
   const w = getAIWorker();
   if (!w) return Promise.reject(new Error('Worker unavailable'));
   return new Promise((resolve, reject) => {
@@ -53,7 +53,7 @@ function searchInWorker(payload, timeoutMs = 4500) {
       reject(new Error('AI worker timeout'));
     }, timeoutMs);
     pendingWorkerReqs.set(id, { resolve, reject, timer });
-    w.postMessage({ id, type: 'search', ...payload });
+    w.postMessage({ id, type, ...payload });
   });
 }
 
@@ -421,4 +421,243 @@ export function computeControlHeatmap(chess) {
     }
   }
   return map;
+}
+
+// ==================== PRO MULTI-PV ENGINE ANALYSIS ====================
+export async function analyzePositionMultiPV(ChessCtor, fen, { multiPV = 3, timeBudgetMs = 640 } = {}) {
+  const baseChess = new ChessCtor(fen);
+  const legal = baseChess.moves({ verbose: true });
+  if (legal.length === 0) return { depth: 0, nodes: 0, lines: [] };
+
+  const formatPvToSan = (pvObjs) => {
+    const tmp = new ChessCtor(fen);
+    const sans = [];
+    for (const o of pvObjs) {
+      try {
+        const mv = tmp.move({ from: o.from, to: o.to, promotion: o.promotion });
+        if (!mv) break;
+        sans.push(mv.san);
+      } catch {
+        break;
+      }
+    }
+    return sans;
+  };
+
+  try {
+    const wRes = await searchInWorker({ fen, multiPV, timeBudgetMs }, 5500, 'analyze');
+    if (wRes && Array.isArray(wRes.lines) && wRes.lines.length > 0) {
+      return {
+        depth: wRes.depth || 1,
+        nodes: wRes.nodes || 0,
+        lines: wRes.lines.map((ln) => ({
+          from: ln.move.from,
+          to: ln.move.to,
+          promotion: ln.move.promotion,
+          evalCp: ln.evalCp,
+          mate: ln.mate,
+          sanLine: formatPvToSan(ln.pv && ln.pv.length ? ln.pv : [ln.move]),
+        })),
+      };
+    }
+  } catch {
+    // Fallback to quick 2-ply synchronous Multi-PV if worker unavailable
+  }
+
+  const maximizing = baseChess.turn() === 'w';
+  const scored = [];
+  for (const m of legal) {
+    baseChess.move(m);
+    const cp = alphaBeta(baseChess, 1, -Infinity, Infinity, !maximizing);
+    baseChess.undo();
+    scored.push({ from: m.from, to: m.to, promotion: m.promotion, evalCp: cp, mate: null, sanLine: [m.san] });
+  }
+  scored.sort((a, b) => (maximizing ? b.evalCp - a.evalCp : a.evalCp - b.evalCp));
+  return { depth: 2, nodes: scored.length * 20, lines: scored.slice(0, multiPV) };
+}
+
+// ==================== PRO TACTICAL X-RAY DETECTOR (PINS, FORKS & HANGING PIECES) ====================
+const TACTIC_VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+
+export function detectTacticalXRay(chess) {
+  const board = chess.board();
+  const files = 'abcdefgh';
+  const toSq = (f, r) => files[f] + (8 - r);
+  const inBounds = (f, r) => f >= 0 && f < 8 && r >= 0 && r < 8;
+
+  const pins = [];
+  const forks = [];
+  const hanging = [];
+
+  const diagDirs = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  const orthoDirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  const knightSteps = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const cell = board[r][f];
+      if (!cell) continue;
+      const sq = toSq(f, r);
+      const enemy = cell.color === 'w' ? 'b' : 'w';
+      const myVal = TACTIC_VAL[cell.type] || 1;
+
+      // 1. Undefended Hanging Pieces under active enemy attack
+      if (cell.type !== 'k' && typeof chess.isAttacked === 'function') {
+        const attacked = chess.isAttacked(sq, enemy);
+        const defended = chess.isAttacked(sq, cell.color);
+        if (attacked && !defended) {
+          hanging.push({ sq, color: cell.color, type: cell.type });
+        }
+      }
+
+      // 2. Ray-Cast Sliders for Absolute & High-Value Relative Pins
+      if (cell.type === 'b' || cell.type === 'r' || cell.type === 'q') {
+        const dirs = cell.type === 'b' ? diagDirs : cell.type === 'r' ? orthoDirs : [...diagDirs, ...orthoDirs];
+        for (const [df, dr] of dirs) {
+          let cf = f + df;
+          let cr = r + dr;
+          let firstEnemy = null;
+          while (inBounds(cf, cr)) {
+            const hit = board[cr][cf];
+            if (hit) {
+              if (hit.color === cell.color) break;
+              if (!firstEnemy) {
+                firstEnemy = { sq: toSq(cf, cr), type: hit.type, val: TACTIC_VAL[hit.type] || 1 };
+              } else {
+                const behindVal = TACTIC_VAL[hit.type] || 1;
+                if (hit.type === 'k' || behindVal > firstEnemy.val) {
+                  pins.push({
+                    attacker: sq,
+                    pinned: firstEnemy.sq,
+                    target: toSq(cf, cr),
+                    isAbsolute: hit.type === 'k',
+                    color: cell.color,
+                  });
+                }
+                break;
+              }
+            }
+            cf += df;
+            cr += dr;
+          }
+        }
+      }
+
+      // 3. Detect Active Forks / Double Attacks (piece hitting 2+ high-value or undefended enemy pieces!)
+      const targets = [];
+      if (cell.type === 'n') {
+        for (const [df, dr] of knightSteps) {
+          const cf = f + df;
+          const cr = r + dr;
+          if (!inBounds(cf, cr)) continue;
+          const hit = board[cr][cf];
+          if (hit && hit.color === enemy && (TACTIC_VAL[hit.type] >= 3 || hit.type === 'k')) {
+            targets.push(toSq(cf, cr));
+          }
+        }
+      } else if (cell.type === 'p') {
+        const dr = cell.color === 'w' ? -1 : 1;
+        for (const df of [-1, 1]) {
+          const cf = f + df;
+          const cr = r + dr;
+          if (!inBounds(cf, cr)) continue;
+          const hit = board[cr][cf];
+          if (hit && hit.color === enemy && TACTIC_VAL[hit.type] >= 3) {
+            targets.push(toSq(cf, cr));
+          }
+        }
+      } else if (cell.type === 'b' || cell.type === 'r' || cell.type === 'q') {
+        const dirs = cell.type === 'b' ? diagDirs : cell.type === 'r' ? orthoDirs : [...diagDirs, ...orthoDirs];
+        for (const [df, dr] of dirs) {
+          let cf = f + df;
+          let cr = r + dr;
+          while (inBounds(cf, cr)) {
+            const hit = board[cr][cf];
+            if (hit) {
+              if (hit.color === enemy) {
+                const hv = TACTIC_VAL[hit.type] || 1;
+                const undef = typeof chess.isAttacked === 'function' && !chess.isAttacked(toSq(cf, cr), enemy);
+                if (hit.type === 'k' || hv > myVal || (hv >= 3 && undef)) {
+                  targets.push(toSq(cf, cr));
+                }
+              }
+              break;
+            }
+            cf += df;
+            cr += dr;
+          }
+        }
+      }
+      if (targets.length >= 2) {
+        forks.push({ attacker: sq, targets: targets.slice(0, 3), color: cell.color });
+      }
+    }
+  }
+
+  return { pins, forks, hanging };
+}
+
+// ==================== PRO POSITION STRUCTURE & PHASE DIAGNOSTICS ====================
+export function analyzePositionStructure(chess, xray = null) {
+  const board = chess.board();
+  const files = 'abcdefgh';
+  let minorMajorVal = 0;
+  const pawnsByFile = { w: Array(8).fill(0), b: Array(8).fill(0) };
+  const pawnRows = { w: [], b: [] };
+  let wBishops = 0;
+  let bBishops = 0;
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const c = board[r][f];
+      if (!c) continue;
+      if (c.type === 'p') {
+        pawnsByFile[c.color][f]++;
+        pawnRows[c.color].push({ f, r, sq: files[f] + (8 - r) });
+      } else if (c.type !== 'k') {
+        minorMajorVal += TACTIC_VAL[c.type] || 0;
+        if (c.type === 'b') {
+          if (c.color === 'w') wBishops++;
+          else bBishops++;
+        }
+      }
+    }
+  }
+
+  const moveNo = typeof chess.moveNumber === 'function' ? chess.moveNumber() : 1;
+  const phase = minorMajorVal <= 22 ? 'Endgame' : moveNo <= 10 && minorMajorVal >= 54 ? 'Opening' : 'Middlegame';
+
+  const tags = [];
+  if (wBishops >= 2 && bBishops < 2) tags.push({ label: 'White Bishop Pair', tone: 'good' });
+  if (bBishops >= 2 && wBishops < 2) tags.push({ label: 'Black Bishop Pair', tone: 'good' });
+
+  // Detect Passed Pawns & Open Files
+  for (const col of ['w', 'b']) {
+    const opp = col === 'w' ? 'b' : 'w';
+    for (const p of pawnRows[col]) {
+      const blocked = pawnRows[opp].some((op) =>
+        Math.abs(op.f - p.f) <= 1 && (col === 'w' ? op.r < p.r : op.r > p.r)
+      );
+      if (!blocked && ((col === 'w' && p.r <= 4) || (col === 'b' && p.r >= 3))) {
+        tags.push({ label: `${col === 'w' ? 'W' : 'B'} Passed Pawn ${p.sq}`, tone: 'gold' });
+        break;
+      }
+    }
+    const doubled = pawnsByFile[col].filter((n) => n >= 2).length;
+    if (doubled > 0) tags.push({ label: `${col === 'w' ? 'W' : 'B'} Doubled Pawns`, tone: 'warn' });
+  }
+
+  for (let f = 0; f < 8; f++) {
+    if (pawnsByFile.w[f] === 0 && pawnsByFile.b[f] === 0) {
+      tags.push({ label: `Open ${files[f].toUpperCase()}-File`, tone: 'info' });
+      break;
+    }
+  }
+
+  const t = xray || detectTacticalXRay(chess);
+  if (t.pins.length > 0) tags.push({ label: `${t.pins.length} Pin${t.pins.length > 1 ? 's' : ''} Active`, tone: 'gold' });
+  if (t.forks.length > 0) tags.push({ label: 'Fork Threat!', tone: 'danger' });
+  if (t.hanging.length > 0) tags.push({ label: `${t.hanging.length} Hanging`, tone: 'danger' });
+
+  return { phase, tags: tags.slice(0, 6) };
 }

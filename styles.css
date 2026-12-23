@@ -1137,6 +1137,126 @@ body.pixel-mode .context-tray {
   .context-tray { max-width: calc(100vw - 24px); top: auto; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
 }
 
+.boot-emblem-img {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  box-shadow: 0 12px 38px rgba(212, 168, 83, 0.32), 0 0 0 1px rgba(240, 198, 116, 0.35);
+  animation: bootPulse 1.4s ease-in-out infinite;
+}
+.brand-crest-img {
+  width: 17px;
+  height: 17px;
+  border-radius: 4px;
+  display: block;
+  flex-shrink: 0;
+}
+.check-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 58%, rgba(220, 38, 60, 0.30) 100%);
+  animation: checkPulse 1.3s ease-in-out infinite;
+}
+@keyframes checkPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.95; }
+}
+.edge-eval {
+  cursor: pointer;
+}
+.vision-target-pill {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 13px;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vision-target-pill strong {
+  font-size: 18px;
+  color: var(--accent);
+  background: rgba(201, 156, 82, 0.16);
+  border: 1px solid rgba(201, 156, 82, 0.45);
+  padding: 2px 9px;
+  border-radius: 6px;
+  letter-spacing: 0.06em;
+}
+.phase-pill {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--accent);
+  background: rgba(201, 156, 82, 0.14);
+  border: 1px solid rgba(201, 156, 82, 0.32);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.engine-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pv-row {
+  display: grid;
+  grid-template-columns: 20px 46px 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 7px;
+  border-radius: 5px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.pv-row:hover { border-color: var(--accent); background: #222630; }
+.pv-rank {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+  border-radius: 3px;
+  padding: 1px 0;
+}
+.pv-rank.r1 { background: rgba(245, 196, 81, 0.22); color: #f5c451; }
+.pv-rank.r2 { background: rgba(76, 201, 240, 0.22); color: #4cc9f0; }
+.pv-rank.r3 { background: rgba(199, 125, 255, 0.22); color: #c77dff; }
+.pv-score {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.pv-sans {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diag-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.diag-chip {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--ink);
+}
+.diag-chip.good { border-color: rgba(92, 184, 138, 0.45); color: #6ee7b7; }
+.diag-chip.gold { border-color: rgba(245, 196, 81, 0.45); color: #fcd34d; }
+.diag-chip.danger { border-color: rgba(239, 68, 68, 0.50); color: #fca5a5; }
+.diag-chip.warn { border-color: rgba(245, 158, 11, 0.45); color: #fdba74; }
+.diag-chip.info { border-color: rgba(76, 201, 240, 0.45); color: #7dd3fc; }
+
 /* Clean Tournament Lichess Mode Styling (desktop, tablet & phone!) */
 body.lichess-mode .top-command-bar,
 body.lichess-mode .clock-unit,

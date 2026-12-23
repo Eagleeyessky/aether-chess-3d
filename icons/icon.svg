@@ -1,26 +1,67 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#191a1f"/>
-      <stop offset="100%" stop-color="#090a0d"/>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#1c2233"/>
+      <stop offset="55%" stop-color="#0d1019"/>
+      <stop offset="100%" stop-color="#07090f"/>
+    </radialGradient>
+    <linearGradient id="goldHi" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff0b8"/>
+      <stop offset="42%" stop-color="#e3b154"/>
+      <stop offset="100%" stop-color="#8a5d1c"/>
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#f7dca0"/>
-      <stop offset="50%" stop-color="#c99c52"/>
-      <stop offset="100%" stop-color="#7c561e"/>
+    <linearGradient id="goldDark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c9963f"/>
+      <stop offset="100%" stop-color="#5e3d12"/>
     </linearGradient>
-    <linearGradient id="slash" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#58e6c7"/>
-      <stop offset="100%" stop-color="#f7dca0"/>
+    <linearGradient id="blade" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#e6fffb"/>
+      <stop offset="45%" stop-color="#48e5c2"/>
+      <stop offset="100%" stop-color="#f7d070"/>
+    </linearGradient>
+    <linearGradient id="sapphire" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="100%" stop-color="#1e40af"/>
+    </linearGradient>
+    <linearGradient id="crimson" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="100%" stop-color="#9f1239"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="96" fill="url(#bg)"/>
-  <rect x="26" y="26" width="460" height="460" rx="74" fill="none" stroke="url(#gold)" stroke-width="5" opacity="0.5"/>
-  <!-- Cleaved Sovereign Crown Emblem for CROWNBREAKER -->
-  <path d="M126 154 L214 196 L248 96 L236 294 L164 294 Z" fill="url(#gold)"/>
-  <path d="M276 110 L306 196 L388 154 L348 294 L264 294 Z" fill="url(#gold)"/>
-  <path d="M158 318 H354 L374 374 H138 Z" fill="url(#gold)"/>
-  <rect x="128" y="388" width="256" height="24" rx="4" fill="url(#gold)" opacity="0.88"/>
-  <!-- Razor Diagonal Blade Cleave -->
-  <path d="M352 78 L184 342 L202 350 L372 88 Z" fill="url(#slash)"/>
+
+  <!-- Obsidian Rounded Squircle Backdrop + Subtle Checkered Heritage Shield -->
+  <rect width="512" height="512" rx="108" fill="url(#bgGlow)"/>
+  <path d="M256 46 L444 134 L424 350 L256 466 L88 350 L68 134 Z" fill="none" stroke="url(#goldDark)" stroke-width="4" opacity="0.52"/>
+  <path d="M256 64 L428 144 L410 342 L256 448 L102 342 L84 144 Z" fill="#101522" opacity="0.65"/>
+
+  <!-- Subtle Faceted Checkered Chess Chevron Beneath the Crown -->
+  <g opacity="0.22">
+    <polygon points="256,374 294,400 256,426 218,400" fill="#f7e2b2"/>
+    <polygon points="212,344 250,370 212,396 174,370" fill="#f7e2b2"/>
+    <polygon points="300,344 338,370 300,396 262,370" fill="#f7e2b2"/>
+  </g>
+
+  <!-- LEFT HALF OF CLEAVED SOVEREIGN CROWN (Western Sapphire & Antique Gold) -->
+  <g transform="translate(-8, -4)">
+    <path d="M114 166 L196 210 L236 106 L252 106 L232 308 L146 308 Z" fill="url(#goldHi)"/>
+    <path d="M236 106 L248 76 L236 76 L236 60 L256 60 L256 106 Z" fill="url(#goldHi)"/>
+    <polygon points="184,234 202,256 184,278 166,256" fill="url(#sapphire)" stroke="#fff3c4" stroke-width="2.5"/>
+    <circle cx="114" cy="158" r="12" fill="url(#goldHi)"/>
+  </g>
+
+  <!-- RIGHT HALF OF CLEAVED SOVEREIGN CROWN (Ottoman Crimson & Damascus Gold) -->
+  <g transform="translate(8, 4)">
+    <path d="M276 118 L314 210 L398 166 L366 308 L266 308 Z" fill="url(#goldDark)"/>
+    <path d="M276 118 L314 210 L398 166 L382 238 L272 238 Z" fill="url(#goldHi)" opacity="0.72"/>
+    <polygon points="326,234 344,256 326,278 308,256" fill="url(#crimson)" stroke="#ffd6a5" stroke-width="2.5"/>
+    <circle cx="398" cy="158" r="12" fill="url(#goldHi)"/>
+  </g>
+
+  <!-- Sculpted Crown Base Pedestal Band -->
+  <path d="M148 326 H364 L380 364 H132 Z" fill="url(#goldHi)"/>
+  <rect x="132" y="376" width="248" height="22" rx="6" fill="url(#goldDark)"/>
+
+  <!-- Iconic Razor Diagonal CROWNBREAKER Energy Cleave -->
+  <path d="M366 74 L164 388 L186 394 L390 86 Z" fill="url(#blade)"/>
+  <path d="M374 78 L174 390" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.92"/>
 </svg>

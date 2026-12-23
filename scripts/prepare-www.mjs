@@ -18,7 +18,12 @@ for (const file of ['index.html', 'styles.css', 'manifest.webmanifest']) {
 }
 const iconsSrc = path.join(root, 'icons');
 if (fs.existsSync(iconsSrc)) {
-  fs.cpSync(iconsSrc, path.join(outDir, 'icons'), { recursive: true });
+  const iconsDst = path.join(outDir, 'icons');
+  fs.mkdirSync(iconsDst, { recursive: true });
+  for (const fname of ['icon.svg', 'icon-192.png', 'icon-512.png']) {
+    const fpath = path.join(iconsSrc, fname);
+    if (fs.existsSync(fpath)) fs.copyFileSync(fpath, path.join(iconsDst, fname));
+  }
 }
 
 // 3. Bundle src/main.js + Three.js + chess.js into ONE universal Android-WebView-safe IIFE bundle!

@@ -215,12 +215,12 @@ export class UIController {
     this.el.modeTabs.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
     const modeLbl = document.getElementById('lbl-mode-active');
     if (modeLbl) {
-      const names = { play: 'Play', tv: 'TV', puzzle: 'Puzzle', cinema: 'Cinema', sandbox: 'Sandbox' };
+      const names = { play: 'Play', tv: 'TV', puzzle: 'Puzzle', vision: 'Vision', cinema: 'Cinema', sandbox: 'Sandbox' };
       modeLbl.textContent = names[mode] || 'Play';
     }
     const tray = document.getElementById('context-tray');
     if (tray) tray.classList.toggle('hidden', mode === 'play');
-    ['tv', 'puzzle', 'cinema', 'sandbox'].forEach((m) => {
+    ['tv', 'puzzle', 'vision', 'cinema', 'sandbox'].forEach((m) => {
       const el = document.getElementById(`ctrl-${m}`);
       if (el) el.classList.toggle('hidden', m !== mode);
     });

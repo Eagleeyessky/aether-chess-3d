@@ -1,10 +1,11 @@
-const CACHE_NAME = 'crownbreaker-v2.7';
+const CACHE_NAME = 'crownbreaker-v2.8';
 const SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.webmanifest',
   './icons/icon.svg',
+  './icons/icon-192.png',
   './src/main.js',
   './src/config/themes.js',
   './src/config/classicGames.js',

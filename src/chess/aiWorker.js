@@ -1242,11 +1242,135 @@ function searchBestMove({ fen, level = 2, timeBudgetMs = null, recentFens = [], 
   };
 }
 
+// Extract Principal Variation (PV) up to maxLen plies from Transposition Table
+function extractPVSafe(rootMove, maxLen = 5) {
+  const rawMoves = [];
+  const objs = [];
+  const seen = new Set();
+  let curMove = rootMove;
+  let ply = 0;
+
+  while (curMove && ply < maxLen) {
+    if (!makeMove(curMove, ply)) break;
+    rawMoves.push(curMove);
+    objs.push(moveToObj(curMove));
+    if (seen.has(hashLo)) {
+      ply++;
+      break;
+    }
+    seen.add(hashLo);
+    ply++;
+    const ttIdx = hashLo & TT_MASK;
+    const nextMove = ttKeyHi[ttIdx] === hashHi ? ttMove[ttIdx] : 0;
+    if (!nextMove) break;
+    const pCount = generatePseudoMoves(ply, false);
+    const base = ply * MAX_MOVES;
+    let found = false;
+    for (let i = 0; i < pCount; i++) {
+      if (moveBuf[base + i] === nextMove) {
+        found = true;
+        break;
+      }
+    }
+    curMove = found ? nextMove : 0;
+  }
+
+  for (let i = rawMoves.length - 1; i >= 0; i--) {
+    unmakeMove(rawMoves[i], i);
+  }
+  return objs;
+}
+
+// Pro Multi-PV Off-Thread Analysis (Top-K Candidate Lines with Depth, Centipawns, Mate Distance & PV!)
+function analyzeMultiPV({ fen, multiPV = 3, timeBudgetMs = 620 }) {
+  loadFen(fen);
+  repSet.clear();
+  aggressiveMode = false;
+
+  for (let i = 0; i < historyTable.length; i++) historyTable[i] >>= 2;
+  killer1.fill(0);
+  killer2.fill(0);
+
+  nodes = 0;
+  aborted = false;
+  const budget = Math.max(180, Math.min(2400, timeBudgetMs || 620));
+  stopTime = performance.now() + budget;
+
+  const pseudoCount = generatePseudoMoves(0, false);
+  const rootMoves = [];
+  for (let i = 0; i < pseudoCount; i++) {
+    const m = moveBuf[i];
+    if (makeMove(m, 0)) {
+      rootMoves.push(m);
+      unmakeMove(m, 0);
+    }
+  }
+  if (rootMoves.length === 0) return { depth: 0, nodes: 0, lines: [] };
+
+  const k = Math.min(Math.max(1, multiPV), rootMoves.length);
+  const maxDepth = 6;
+  let completedDepth = 0;
+  let bestLines = [];
+  pathHashes[0] = hashLo;
+
+  for (let d = 1; d <= maxDepth; d++) {
+    const scored = [];
+    let iterAborted = false;
+
+    for (let i = 0; i < rootMoves.length; i++) {
+      const m = rootMoves[i];
+      if (!makeMove(m, 0)) continue;
+      // Full-window search for top K moves so their exact scores stay ordered accurately
+      const sc = -negamax(d - 1, -INF, INF, 1, true);
+      unmakeMove(m, 0);
+      if (aborted) {
+        iterAborted = true;
+        break;
+      }
+      scored.push({ m, sc });
+    }
+
+    if (!iterAborted) {
+      scored.sort((a, b) => b.sc - a.sc);
+      // Re-order rootMoves by latest scores for faster next-depth cutoffs
+      for (let i = 0; i < scored.length; i++) rootMoves[i] = scored[i].m;
+      completedDepth = d;
+      bestLines = scored.slice(0, k).map(({ m, sc }) => {
+        const whiteScore = side === WHITE ? sc : -sc;
+        let mate = null;
+        if (Math.abs(sc) > MATE - 200) {
+          const plies = Math.max(1, MATE - Math.abs(sc));
+          const movesToMate = Math.ceil(plies / 2);
+          mate = whiteScore > 0 ? movesToMate : -movesToMate;
+        }
+        const pv = extractPVSafe(m, 5);
+        return {
+          move: moveToObj(m),
+          evalCp: whiteScore,
+          mate,
+          pv,
+        };
+      });
+    } else {
+      break;
+    }
+
+    if (performance.now() >= stopTime - budget * 0.42 && d >= 2) break;
+  }
+
+  return { depth: completedDepth, nodes, lines: bestLines };
+}
+
 // Worker Message Listener
 self.onmessage = (e) => {
-  const { id, type, fen, level, timeBudgetMs, recentFens, useBook } = e.data || {};
-  if (type !== 'search') return;
+  const { id, type, fen, level, timeBudgetMs, recentFens, useBook, multiPV } = e.data || {};
   try {
+    if (type === 'analyze') {
+      const result = analyzeMultiPV({ fen, multiPV, timeBudgetMs });
+      self.postMessage({ id, ok: true, result });
+      return;
+    }
+    if (type !== 'search') return;
     const result = searchBestMove({ fen, level, timeBudgetMs, recentFens, useBook });
     self.postMessage({ id, ok: true, result });
   } catch (err) {

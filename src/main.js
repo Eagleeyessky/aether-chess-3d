@@ -9,6 +9,9 @@ import { UIController, formatClock } from './ui/uiController.js';
 import {
   evaluatePosition,
   findBestLocalMove,
+  analyzePositionMultiPV,
+  detectTacticalXRay,
+  analyzePositionStructure,
   computeMaterial,
   findKingSquare,
   findCheckers,
@@ -69,6 +72,20 @@ class AetherChessApp {
     this.localPuzzleOrder = [];
     this.blunderRetry = null;
     this.cinemaState = { playing: false, timer: null, moves: [], index: 0, speed: 1.1 };
+    this.moveTimes = [];
+    this.lastMoveTimestamp = performance.now();
+    this.showCandidateArrows = true;
+    this.engineLines = [];
+    this.engineAnalyzeDebounce = null;
+    this.visionState = {
+      active: false,
+      target: 'e4',
+      score: 0,
+      streak: 0,
+      best: Number(localStorage.getItem('cb_vision_best') || 0),
+      endMs: 0,
+      timer: null,
+    };
 
     // Initialize 3D War-Table Scene
     const container = document.getElementById('canvas-container');
@@ -112,6 +129,7 @@ class AetherChessApp {
       moveConfirm: false,
       showThreatRadar: false,
       showHeatmap: false,
+      showXRay: false,
       blindfoldMode: false,
       pixelMode: false,
       pixelScale: 3,
@@ -217,6 +235,7 @@ class AetherChessApp {
       bloomScale: this.settings.bloomScale,
       showThreatRadar: this.settings.showThreatRadar,
       showHeatmap: this.settings.showHeatmap,
+      showXRay: this.settings.showXRay,
       blindfoldMode: this.settings.blindfoldMode,
       pixelMode: this.settings.pixelMode,
       pixelScale: this.settings.pixelScale,
@@ -239,6 +258,8 @@ class AetherChessApp {
     document.getElementById('btn-heatmap').classList.toggle('active', this.settings.showHeatmap);
     const threatQuick = document.getElementById('btn-threat-quick');
     if (threatQuick) threatQuick.classList.toggle('active', this.settings.showThreatRadar);
+    const xrayQuick = document.getElementById('btn-xray-quick');
+    if (xrayQuick) xrayQuick.classList.toggle('active', !!this.settings.showXRay);
 
     // Sync Camera Lock button & setting (compact icon on minimal pill!)
     const isCamLocked = !!(this.settings.cameraLocked || this.settings.lichessMode);
@@ -277,6 +298,7 @@ class AetherChessApp {
     document.getElementById('qol-premove').checked = this.settings.enablePremove;
     document.getElementById('qol-confirm').checked = this.settings.moveConfirm;
     document.getElementById('qol-lock-cam').checked = !!this.settings.cameraLocked;
+    document.getElementById('qol-xray').checked = !!this.settings.showXRay;
     document.getElementById('qol-threat').checked = this.settings.showThreatRadar;
     document.getElementById('qol-heatmap').checked = this.settings.showHeatmap;
     document.getElementById('qol-blindfold').checked = this.settings.blindfoldMode;
@@ -513,6 +535,7 @@ class AetherChessApp {
     this.lichess.abortStream('tv');
     this.lichess.abortStream('game');
     this.stopCinemaPlayback();
+    this.stopVisionBlitz();
     this.clearPremoves();
     this.pendingConfirmMove = null;
     this.ui.el.confirmBar.classList.add('hidden');
@@ -520,6 +543,9 @@ class AetherChessApp {
     this.initialFen = fen;
     this.chess = fen ? new Chess(fen) : new Chess();
     this.moveHistory = [];
+    this.moveTimes = [];
+    this.lastMoveTimestamp = performance.now();
+    this.engineLines = [];
     this.evalHistory = [evaluatePosition(this.chess)];
     this.viewPly = 0;
     this.selectedSquare = null;
@@ -532,6 +558,7 @@ class AetherChessApp {
     this.scene.setLastMove(null, null);
     this.scene.setCheckSquare(this.chess.inCheck() ? findKingSquare(this.chess, this.chess.turn()) : null);
     this.scene.setHintArrow(null, null);
+    this.scene.setCandidateArrows([]);
     this.scene.clearAnnotations();
 
     this.refreshHUD();
@@ -593,11 +620,21 @@ class AetherChessApp {
       if (ended) goTitle.textContent = status;
     }
 
-    // 3D Threat Radar & Territory Control Heatmap
-    this.scene.setThreatSquares(this.settings.showThreatRadar ? findThreatenedSquares(viewChess) : []);
-    this.scene.setControlHeatmap(this.settings.showHeatmap ? computeControlHeatmap(viewChess) : null);
+    // Subtle Crimson Viewport Edge Pulse when King is in Check
+    const checkVig = document.getElementById('check-vignette');
+    if (checkVig) checkVig.classList.toggle('hidden', !viewChess.inCheck() || this.mode === 'vision');
 
-    // Local eval immediately, then Cloud eval + Opening Explorer
+    // Fair-Play guard: never allow engine Multi-PV or X-Ray cheating during an active live Lichess match!
+    const fairPlayLocked = this.match.source === 'lichess' && !this.match.gameOver;
+
+    // 3D Threat Radar, Territory Control Heatmap & Pro Tactical X-Ray Sightlines
+    this.scene.setThreatSquares(!fairPlayLocked && this.settings.showThreatRadar ? findThreatenedSquares(viewChess) : []);
+    this.scene.setControlHeatmap(!fairPlayLocked && this.settings.showHeatmap ? computeControlHeatmap(viewChess) : null);
+    const xrayData = !fairPlayLocked ? detectTacticalXRay(viewChess) : null;
+    this.scene.setTacticalXRay(this.settings.showXRay ? xrayData : null);
+    this.updateProDiagnosticsUI(viewChess, xrayData);
+
+    // Local eval immediately, then Cloud eval + Opening Explorer + Multi-PV (when Engine tab open!)
     const fen = viewChess.fen();
     const localCp = evaluatePosition(viewChess);
     if (Math.abs(localCp) > 50000) {
@@ -607,6 +644,218 @@ class AetherChessApp {
     }
 
     this.scheduleCloudEvalAndExplorer(fen);
+    if (!fairPlayLocked && this.isEngineTabOpen()) {
+      this.scheduleMultiPVAnalysis(fen, 580);
+    } else {
+      this.scene.setCandidateArrows([]);
+      if (fairPlayLocked) this.renderFairPlayEngineLock();
+    }
+  }
+
+  isEngineTabOpen() {
+    if (document.body.classList.contains('ledger-closed')) return false;
+    const pane = document.getElementById('tab-engine');
+    return !!(pane && pane.classList.contains('active'));
+  }
+
+  renderFairPlayEngineLock() {
+    const list = document.getElementById('engine-lines-list');
+    const dTag = document.getElementById('engine-depth-tag');
+    if (dTag) dTag.textContent = 'LOCKED';
+    if (list) list.innerHTML = '<div class="muted-note">Fair-Play Shield: Engine lines & X-Ray are disabled during active live Lichess matches.</div>';
+  }
+
+  updateProDiagnosticsUI(viewChess, xrayData) {
+    const phaseEl = document.getElementById('pro-phase-pill');
+    const tagsEl = document.getElementById('pro-structure-tags');
+    const timeEl = document.getElementById('pro-time-summary');
+    if (!phaseEl || !tagsEl) return;
+
+    const diag = analyzePositionStructure(viewChess, xrayData);
+    phaseEl.textContent = diag.phase;
+    tagsEl.innerHTML = '';
+    if (diag.tags.length === 0) {
+      const sp = document.createElement('span');
+      sp.className = 'diag-chip';
+      sp.textContent = 'Balanced Structure';
+      tagsEl.appendChild(sp);
+    } else {
+      for (const tg of diag.tags) {
+        const sp = document.createElement('span');
+        sp.className = `diag-chip ${tg.tone || ''}`;
+        sp.textContent = tg.label;
+        tagsEl.appendChild(sp);
+      }
+    }
+
+    if (timeEl) {
+      if (this.moveTimes.length === 0) {
+        timeEl.textContent = 'Move timing starts after move 1.';
+      } else {
+        const wTimes = this.moveTimes.filter((_, idx) => idx % 2 === 0);
+        const bTimes = this.moveTimes.filter((_, idx) => idx % 2 === 1);
+        const avg = (arr) => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length / 1000).toFixed(1) : '--';
+        const lastSec = (this.moveTimes[this.moveTimes.length - 1] / 1000).toFixed(1);
+        timeEl.textContent = `Avg think — W: ${avg(wTimes)}s • B: ${avg(bTimes)}s • Last: ${lastSec}s`;
+      }
+    }
+  }
+
+  scheduleMultiPVAnalysis(fen, budgetMs = 580) {
+    if (this.match.source === 'lichess' && !this.match.gameOver) {
+      this.renderFairPlayEngineLock();
+      this.scene.setCandidateArrows([]);
+      return;
+    }
+    if (this.engineAnalyzeDebounce) clearTimeout(this.engineAnalyzeDebounce);
+    const dTag = document.getElementById('engine-depth-tag');
+    if (dTag) dTag.textContent = 'Thinking...';
+
+    this.engineAnalyzeDebounce = setTimeout(async () => {
+      try {
+        const res = await analyzePositionMultiPV(Chess, fen, { multiPV: 3, timeBudgetMs: budgetMs });
+        if (this.getViewChess().fen() !== fen) return;
+        this.engineLines = res.lines || [];
+        if (dTag) dTag.textContent = `D${res.depth || 0} • ${res.nodes >= 1000 ? `${(res.nodes / 1000).toFixed(1)}k` : res.nodes}`;
+        this.renderEngineLines(this.engineLines);
+        this.scene.setCandidateArrows(this.showCandidateArrows && this.isEngineTabOpen() ? this.engineLines : []);
+      } catch {
+        if (dTag) dTag.textContent = 'Ready';
+      }
+    }, 180);
+  }
+
+  renderEngineLines(lines) {
+    const list = document.getElementById('engine-lines-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!lines || lines.length === 0) {
+      list.innerHTML = '<div class="muted-note">No legal moves in this position.</div>';
+      return;
+    }
+    lines.forEach((ln, idx) => {
+      const row = document.createElement('div');
+      row.className = 'pv-row';
+      const rank = document.createElement('span');
+      rank.className = `pv-rank r${idx + 1}`;
+      rank.textContent = `#${idx + 1}`;
+
+      const score = document.createElement('span');
+      score.className = 'pv-score';
+      if (ln.mate != null) {
+        score.textContent = `${ln.mate > 0 ? '+' : '-'}M${Math.abs(ln.mate)}`;
+      } else {
+        const p = (ln.evalCp || 0) / 100;
+        score.textContent = `${p > 0 ? '+' : ''}${p.toFixed(1)}`;
+      }
+
+      const sans = document.createElement('span');
+      sans.className = 'pv-sans';
+      sans.textContent = (ln.sanLine || []).join(' ');
+
+      row.append(rank, score, sans);
+      row.addEventListener('mouseenter', () => this.scene.setHintArrow(ln.from, ln.to, idx === 0 ? 0xf5c451 : idx === 1 ? 0x4cc9f0 : 0xc77dff));
+      row.addEventListener('mouseleave', () => this.scene.setHintArrow(null, null));
+      row.addEventListener('click', () => {
+        if (this.mode === 'sandbox' || (this.mode === 'play' && this.match.source !== 'lichess')) {
+          this.attemptUserMove(ln.from, ln.to, ln.promotion || null);
+        }
+      });
+      list.appendChild(row);
+    });
+  }
+
+  // ==================== PRO COORDINATE VISION BLITZ TRAINER ====================
+  startVisionMode() {
+    if (this.blunderRetry) this.exitBlunderRetry();
+    this.mode = 'vision';
+    this.ui.setModeUI('vision');
+    this.resetBoardState(null, { cascade: false });
+    this.match.source = 'vision';
+    this.match.white = { name: 'Vision Blitz', rating: '30s Drill' };
+    this.match.black = { name: 'Best Score', rating: String(this.visionState.best) };
+    document.getElementById('vision-best').textContent = String(this.visionState.best);
+    document.getElementById('vision-score').textContent = '0';
+    document.getElementById('vision-timer').textContent = '30.0s';
+    document.getElementById('btn-vision-start').textContent = 'Start 30s';
+    this.pickNextVisionSquare();
+    this.refreshHUD();
+  }
+
+  pickNextVisionSquare() {
+    const files = 'abcdefgh';
+    let sq = this.visionState.target;
+    while (sq === this.visionState.target) {
+      sq = files[Math.floor(Math.random() * 8)] + (1 + Math.floor(Math.random() * 8));
+    }
+    this.visionState.target = sq;
+    const el = document.getElementById('vision-target-sq');
+    if (el) el.textContent = sq;
+  }
+
+  beginVisionBlitz() {
+    if (this.visionState.active) {
+      this.stopVisionBlitz();
+      return;
+    }
+    this.visionState.active = true;
+    this.visionState.score = 0;
+    this.visionState.streak = 0;
+    this.visionState.endMs = performance.now() + 30000;
+    document.getElementById('vision-score').textContent = '0';
+    document.getElementById('btn-vision-start').textContent = 'Stop';
+    this.pickNextVisionSquare();
+    this.sound.playSelect();
+
+    this.visionState.timer = setInterval(() => {
+      const rem = Math.max(0, this.visionState.endMs - performance.now());
+      const tEl = document.getElementById('vision-timer');
+      if (tEl) tEl.textContent = `${(rem / 1000).toFixed(1)}s`;
+      if (rem <= 0) {
+        const finalScore = this.visionState.score;
+        this.stopVisionBlitz();
+        if (finalScore > this.visionState.best) {
+          this.visionState.best = finalScore;
+          try { localStorage.setItem('cb_vision_best', String(finalScore)); } catch { /* ignore */ }
+          document.getElementById('vision-best').textContent = String(finalScore);
+          this.ui.showBanner('NEW RECORD!', `Vision Blitz: ${finalScore} Squares`, 2400);
+          this.sound.playGameOver(true);
+        } else {
+          this.ui.showBanner('TIME UP', `Vision Score: ${finalScore}`, 2000);
+          this.sound.playSelect();
+        }
+      }
+    }, 100);
+  }
+
+  stopVisionBlitz() {
+    this.visionState.active = false;
+    if (this.visionState.timer) {
+      clearInterval(this.visionState.timer);
+      this.visionState.timer = null;
+    }
+    const btn = document.getElementById('btn-vision-start');
+    if (btn) btn.textContent = 'Start 30s';
+  }
+
+  handleVisionTap(sq) {
+    if (!this.visionState.active) {
+      this.beginVisionBlitz();
+    }
+    if (sq === this.visionState.target) {
+      this.visionState.score++;
+      this.visionState.streak++;
+      document.getElementById('vision-score').textContent = String(this.visionState.score);
+      this.scene.flashSquare(sq, 0x48e5c2);
+      this.sound.playMove(sq, false);
+      this.haptic(8);
+      this.pickNextVisionSquare();
+    } else {
+      this.visionState.streak = 0;
+      this.scene.flashSquare(sq, 0xff335c);
+      this.sound.playIllegal();
+      this.haptic([18, 22]);
+    }
   }
 
   scheduleCloudEvalAndExplorer(fen) {
@@ -700,6 +949,11 @@ class AetherChessApp {
       return null;
     }
     if (!move) return null;
+
+    const nowMs = performance.now();
+    const thinkMs = Math.max(50, Math.min(600000, nowMs - (this.lastMoveTimestamp || nowMs)));
+    this.lastMoveTimestamp = nowMs;
+    this.moveTimes.push(thinkMs);
 
     const prevEval = this.evalHistory[this.evalHistory.length - 1] ?? 0;
     const newEval = evaluatePosition(this.chess);
@@ -824,7 +1078,7 @@ class AetherChessApp {
   }
 
   canInteractPiece(sq) {
-    if (this.mode === 'tv' || this.mode === 'cinema') return false;
+    if (this.mode === 'tv' || this.mode === 'cinema' || this.mode === 'vision') return false;
     if (this.match.gameOver || this.viewPly < this.moveHistory.length) return false;
     const piece = this.chess.get(sq);
     if (!piece) return false;
@@ -834,6 +1088,10 @@ class AetherChessApp {
   }
 
   handleSquareClick(sq, isPieceDown = false) {
+    if (this.mode === 'vision') {
+      this.handleVisionTap(sq);
+      return;
+    }
     if (this.mode === 'tv' || this.mode === 'cinema') return;
     if (this.viewPly < this.moveHistory.length) {
       this.jumpToPly(this.moveHistory.length);
@@ -1864,6 +2122,9 @@ class AetherChessApp {
       { label: 'Solve Official Lichess Daily Puzzle', category: 'Lichess', run: () => this.startPuzzleMode(false) },
       { label: 'Connect / Manage Lichess Account', category: 'Lichess', run: () => this.ui.showModal('modal-auth') },
       { label: 'Post-Game Accuracy Report & Blunder Trainer', category: 'Analysis', run: () => this.openGameSummary() },
+      { label: 'Open Pro Multi-PV Engine Lines [E]', category: 'Pro', run: () => this.openEngineTab() },
+      { label: 'Toggle Tactical X-Ray Sightlines (Pins / Forks) [G]', category: 'Pro', run: () => this.toggleXRay() },
+      { label: 'Coordinate Vision Blitz (30s Speed Trainer) [N]', category: 'Pro', run: () => this.startVisionMode() },
       { label: 'Lichess Locked Flat Mode (Board Never Moves)', category: 'View', run: () => this.setVisualEngineMode('lichess') },
       { label: 'Lock / Unlock Board Camera [L]', category: 'View', run: () => this.toggleCameraLock() },
       { label: 'Songs of Conquest — Toggle HD-2D Pixel Mode [X]', category: 'HD-2D', run: () => this.togglePixelConquestMode() },
@@ -1922,6 +2183,17 @@ class AetherChessApp {
     this.toggleSetting('showHeatmap', 'Territory Control Heatmap');
   }
 
+  toggleXRay() {
+    this.toggleSetting('showXRay', 'Tactical X-Ray Sightlines');
+  }
+
+  openEngineTab() {
+    this.toggleLedger(true);
+    const engTab = document.querySelector('.right-tab[data-tab="engine"]');
+    if (engTab) engTab.click();
+    this.scheduleMultiPVAnalysis(this.getViewChess().fen(), 640);
+  }
+
   toggleBlindfold() {
     this.toggleSetting('blindfoldMode', 'Blindfold Training');
   }
@@ -1930,6 +2202,11 @@ class AetherChessApp {
     const currentlyClosed = document.body.classList.contains('ledger-closed');
     const shouldClose = force !== null ? !force : !currentlyClosed;
     document.body.classList.toggle('ledger-closed', shouldClose);
+    if (shouldClose) {
+      this.scene.setCandidateArrows([]);
+    } else if (this.isEngineTabOpen()) {
+      this.scheduleMultiPVAnalysis(this.getViewChess().fen(), 580);
+    }
   }
 
   // ==================== CLOCKS & HINT ====================
@@ -2037,6 +2314,8 @@ class AetherChessApp {
           this.startLichessTV(this.tvChannel);
         } else if (m === 'puzzle') {
           this.startPuzzleMode(false);
+        } else if (m === 'vision') {
+          this.startVisionMode();
         } else if (m === 'cinema') {
           this.startCinemaMode(this.ui.el.cinemaSelect.value);
         } else if (m === 'sandbox') {
@@ -2101,6 +2380,29 @@ class AetherChessApp {
       this.applyAllSettings({ skipTheme: true });
       this.refreshHUD();
       this.ui.toast(`Threat Radar ${this.settings.showThreatRadar ? 'ON' : 'OFF'}`);
+    });
+    document.getElementById('btn-xray-quick').addEventListener('click', () => this.toggleXRay());
+    document.getElementById('btn-engine-xray').addEventListener('click', () => this.toggleXRay());
+    document.getElementById('btn-engine-recalc').addEventListener('click', () => {
+      this.scheduleMultiPVAnalysis(this.getViewChess().fen(), 1450);
+    });
+    document.getElementById('btn-toggle-pv-arrows').addEventListener('click', (e) => {
+      this.showCandidateArrows = !this.showCandidateArrows;
+      e.currentTarget.classList.toggle('active', this.showCandidateArrows);
+      this.scene.setCandidateArrows(this.showCandidateArrows && this.isEngineTabOpen() ? this.engineLines : []);
+    });
+    document.getElementById('eval-bar-wrap').addEventListener('click', () => this.openEngineTab());
+    document.getElementById('btn-vision-start').addEventListener('click', () => this.beginVisionBlitz());
+
+    // Trigger Multi-PV immediately when clicking the Engine Ledger tab
+    document.querySelectorAll('.right-tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        if (tab.dataset.tab === 'engine') {
+          this.scheduleMultiPVAnalysis(this.getViewChess().fen(), 620);
+        } else {
+          this.scene.setCandidateArrows([]);
+        }
+      });
     });
 
     // Floating Game-Over Action Bar (Accuracy Report / Instant Rematch / Review / New Match)
@@ -2463,6 +2765,7 @@ class AetherChessApp {
     bindSetting('qol-premove', 'enablePremove');
     bindSetting('qol-confirm', 'moveConfirm');
     bindSetting('qol-lock-cam', 'cameraLocked');
+    bindSetting('qol-xray', 'showXRay');
     bindSetting('qol-threat', 'showThreatRadar');
     bindSetting('qol-heatmap', 'showHeatmap');
     bindSetting('qol-blindfold', 'blindfoldMode');
@@ -2560,6 +2863,12 @@ class AetherChessApp {
         this.togglePixelConquestMode();
       } else if (e.key === 'l' || e.key === 'L') {
         this.toggleCameraLock();
+      } else if (e.key === 'g' || e.key === 'G') {
+        this.toggleXRay();
+      } else if (e.key === 'e' || e.key === 'E') {
+        this.openEngineTab();
+      } else if (e.key === 'n' || e.key === 'N') {
+        this.startVisionMode();
       } else if (e.key === 'v' || e.key === 'V') {
         this.toggleHeatmap();
       } else if (e.key === 'b' || e.key === 'B') {
