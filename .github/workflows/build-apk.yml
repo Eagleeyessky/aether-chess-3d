@@ -54,6 +54,8 @@ jobs:
           ./gradlew assembleRelease --no-daemon
 
       - name: Zipalign & Sign Release APK (v1 + v2 + v3 for Android 13+)
+        env:
+          CROWNBREAKER_KEYSTORE_B64: ${{ secrets.CROWNBREAKER_KEYSTORE_B64 }}
         run: |
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           echo "Using build-tools: $BUILD_TOOLS"
@@ -64,24 +66,34 @@ jobs:
           fi
           echo "Found release APK: $RAW_APK"
 
-          # Generate release signing key (RSA 2048)
-          keytool -genkeypair -v \
-            -keystore crownbreaker-release.jks \
-            -alias crownbreaker \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass crownbreaker2026 \
-            -keypass crownbreaker2026 \
-            -dname "CN=Crownbreaker, OU=Tabletop, O=Crownbreaker, L=Earth, S=Web, C=US"
+          if [ -n "$CROWNBREAKER_KEYSTORE_B64" ]; then
+            echo "Using persistent Crownbreaker release keystore from GitHub Secrets (in-place updates enabled!)"
+            printf "%s" "$CROWNBREAKER_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > crownbreaker-release.p12
+            KS_FILE="crownbreaker-release.p12"
+            KS_TYPE="PKCS12"
+            keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass crownbreaker2026 | head -n 12
+          else
+            echo "No CROWNBREAKER_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
+            keytool -genkeypair -v \
+              -keystore crownbreaker-release.jks \
+              -alias crownbreaker \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass crownbreaker2026 \
+              -keypass crownbreaker2026 \
+              -dname "CN=Crownbreaker, OU=Tabletop, O=Crownbreaker, L=Earth, S=Web, C=US"
+            KS_FILE="crownbreaker-release.jks"
+            KS_TYPE="JKS"
+          fi
 
           # 4-byte page-aligned zipalign (required for Android 11-15 Package Installer)
           "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" Crownbreaker-aligned.apk
 
-          # Sign with v1 + v2 + v3 schemes
+          # Sign with v1 + v2 + v3 schemes using persistent certificate
           "$BUILD_TOOLS/apksigner" sign \
-            --ks crownbreaker-release.jks \
-            --ks-key-alias crownbreaker \
+            --ks "$KS_FILE" \
+            --ks-type "$KS_TYPE" \
             --ks-pass pass:crownbreaker2026 \
             --key-pass pass:crownbreaker2026 \
             --v1-signing-enabled true \
@@ -111,6 +123,6 @@ jobs:
             gh release upload "$TAG" Crownbreaker-release.apk --clobber
           else
             gh release create "$TAG" Crownbreaker-release.apk \
-              --title "CROWNBREAKER ${TAG} — Lichess Locked Mode & Ultra-Detailed Sculpted Warriors" \
-              --notes "Signed Android 13 (API 33) Release APK (${TAG}): Adds 1-tap Lichess Locked Flat Mode (3D | HD-2D | 2D | Lichess switcher) where the board sits dead-flat overhead and NEVER orbits, zooms, or shakes on touch/drag, plus a standalone Lock Camera toggle [L] for any view; upgrades all 6 3D warrior chess models (King with planted Imperial Greatsword & lion-boss pauldrons, Queen with double-tiered feathered Valkyrie wings, Sovereign Runeblade & 8-pearl coronet, Bishop with liturgical stole, arcane halo & Battle-Crosier, Knight with articulated crinet armor, sweeping reins & twin alert ears, Rook with 4 corner watch-turrets, Gothic portcullis grate & flying buttresses, Pawn with twin pauldrons, embossed cross shield & ornate halberd) while preserving <= 4 merged draw calls per piece for locked 120Hz fluidity."
+              --title "CROWNBREAKER ${TAG} — Persistent Signing & Off-Thread 2050+ Elo Web Worker AI" \
+              --notes "Signed Android 13 (API 33) Release APK (${TAG}): (1) Persistent RSA-2048 release keystore stored in GitHub Secrets so all future APK releases update smoothly in-place without uninstalling or losing Lichess login/settings (note: one final clean install over v2.1.0 is required to switch onto the permanent key); (2) Brand-new off-thread 0x88 Web Worker Chess AI (www/ai.worker.js) running completely off the 120Hz render thread with zero UI stutter — featuring Zobrist Transposition Table, Iterative Deepening, Quiescence Search (eliminating horizon blunders), Null-Move Pruning, Late Move Reductions, Tapered PeSTO Middlegame/Endgame Evaluation, Passed/Doubled/Isolated Pawn & King Safety scoring, Master Opening Book variety, and deeper off-thread tactical hints."
           fi

@@ -993,12 +993,24 @@ class AetherChessApp {
     if (this.match.aiThinking || this.match.gameOver) return;
     this.match.aiThinking = true;
     const fen = this.chess.fen();
-    const delay = this.settings.animSpeed === 'instant' ? 110 : 320;
+    const minDelay = this.settings.animSpeed === 'instant' ? 90 : 240;
+
+    // Collect recent FENs so the off-thread AI detects & avoids unwanted threefold repetitions!
+    const recentFens = [];
+    if (this.moveHistory.length > 0) {
+      const replay = this.initialFen ? new Chess(this.initialFen) : new Chess();
+      recentFens.push(replay.fen());
+      const start = Math.max(0, this.moveHistory.length - 16);
+      for (let i = 0; i < this.moveHistory.length; i++) {
+        replay.move(this.moveHistory[i]);
+        if (i >= start) recentFens.push(replay.fen());
+      }
+    }
 
     try {
       const [res] = await Promise.all([
-        findBestLocalMove(Chess, fen, this.match.aiLevel),
-        new Promise((r) => setTimeout(r, delay)),
+        findBestLocalMove(Chess, fen, this.match.aiLevel, { recentFens, useBook: true }),
+        new Promise((r) => setTimeout(r, minDelay)),
       ]);
       if (this.chess.fen() !== fen || this.match.gameOver) return;
       if (res && res.move) {
@@ -1653,10 +1665,16 @@ class AetherChessApp {
       this.sound.playSelect();
       return;
     }
-    const res = await findBestLocalMove(Chess, this.getViewChess().fen(), 2);
+    const res = await findBestLocalMove(Chess, this.getViewChess().fen(), 3, {
+      timeBudgetMs: 480,
+      useBook: true,
+    });
     if (res && res.move) {
       this.scene.setHintArrow(res.move.from, res.move.to, 0x48e5c2);
       this.sound.playSelect();
+      if (res.depth) {
+        this.ui.toast(`Hint: ${res.move.san} (Depth ${res.depth}${res.book ? ' • Book' : ''})`);
+      }
     }
   }
 

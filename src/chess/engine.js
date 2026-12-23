@@ -1,4 +1,61 @@
-// Local Tactical Chess Engine (Alpha-Beta + Piece-Square Tables + MVV-LVA + Threat Radar + Material)
+// Local Tactical Chess Engine (Off-Thread 0x88 Web Worker + Fallback Alpha-Beta + Threat Radar + Material)
+
+let aiWorker = null;
+let workerFailed = false;
+let workerReqId = 0;
+const pendingWorkerReqs = new Map();
+
+function getAIWorker() {
+  if (workerFailed || typeof Worker === 'undefined') return null;
+  if (aiWorker) return aiWorker;
+  try {
+    // eslint-disable-next-line no-undef
+    const isBundled = typeof __CROWNBREAKER_BUNDLED__ !== 'undefined' && __CROWNBREAKER_BUNDLED__;
+    aiWorker = isBundled
+      ? new Worker('./ai.worker.js')
+      : new Worker('./src/chess/aiWorker.js', { type: 'module' });
+
+    aiWorker.onmessage = (e) => {
+      const { id, ok, result, error } = e.data || {};
+      const entry = pendingWorkerReqs.get(id);
+      if (!entry) return;
+      pendingWorkerReqs.delete(id);
+      clearTimeout(entry.timer);
+      if (ok) entry.resolve(result);
+      else entry.reject(new Error(error || 'AI worker error'));
+    };
+
+    aiWorker.onerror = () => {
+      workerFailed = true;
+      for (const entry of pendingWorkerReqs.values()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error('AI worker crashed'));
+      }
+      pendingWorkerReqs.clear();
+      try { aiWorker.terminate(); } catch { /* ignore */ }
+      aiWorker = null;
+    };
+
+    return aiWorker;
+  } catch {
+    workerFailed = true;
+    return null;
+  }
+}
+
+function searchInWorker(payload, timeoutMs = 4500) {
+  const w = getAIWorker();
+  if (!w) return Promise.reject(new Error('Worker unavailable'));
+  return new Promise((resolve, reject) => {
+    const id = ++workerReqId;
+    const timer = setTimeout(() => {
+      pendingWorkerReqs.delete(id);
+      reject(new Error('AI worker timeout'));
+    }, timeoutMs);
+    pendingWorkerReqs.set(id, { resolve, reject, timer });
+    w.postMessage({ id, type: 'search', ...payload });
+  });
+}
 
 const PIECE_VALUES = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 20000 };
 
@@ -146,25 +203,50 @@ function alphaBeta(chess, depth, alpha, beta, maximizing) {
   }
 }
 
-export async function findBestLocalMove(ChessCtor, fen, level = 2) {
+export async function findBestLocalMove(ChessCtor, fen, level = 2, opts = {}) {
+  const chess = new ChessCtor(fen);
+  const legalMoves = chess.moves({ verbose: true });
+  if (legalMoves.length === 0) return null;
+
+  // Primary path: Ultra-fast off-thread 0x88 Web Worker (0ms main-thread stutter at 120Hz!)
+  try {
+    const wRes = await searchInWorker({
+      fen,
+      level,
+      timeBudgetMs: opts.timeBudgetMs || null,
+      recentFens: opts.recentFens || [],
+      useBook: opts.useBook !== false,
+    });
+    if (wRes && wRes.move) {
+      const matched = legalMoves.find(
+        (m) =>
+          m.from === wRes.move.from &&
+          m.to === wRes.move.to &&
+          (!m.promotion || m.promotion === (wRes.move.promotion || 'q'))
+      );
+      if (matched) {
+        return {
+          move: matched,
+          evalCp: wRes.evalCp,
+          depth: wRes.depth,
+          nodes: wRes.nodes,
+          book: !!wRes.book,
+          offThread: true,
+        };
+      }
+    }
+  } catch {
+    // Graceful fallback to in-thread alpha-beta if Worker unavailable
+  }
+
   return new Promise((resolve) => {
     setTimeout(() => {
-      const chess = new ChessCtor(fen);
-      const moves = chess.moves({ verbose: true });
-      if (moves.length === 0) {
-        resolve(null);
-        return;
-      }
-
-      // Level 1: Casual (depth 1 + mild randomness)
-      // Level 2: Club (depth 2)
-      // Level 3: Master (depth 3)
-      // Level 4: Chaos (prefers captures/checks aggressively at depth 2)
-      const depth = level === 1 ? 1 : level === 3 ? 3 : 2;
+      const depth = level === 1 ? 1 : 2;
       const maximizing = chess.turn() === 'w';
+      const moves = legalMoves.slice();
       moves.sort((a, b) => scoreMoveOrder(b) - scoreMoveOrder(a));
 
-      let scored = [];
+      const scored = [];
       let alpha = -Infinity;
       let beta = Infinity;
 
@@ -174,7 +256,6 @@ export async function findBestLocalMove(ChessCtor, fen, level = 2) {
         chess.undo();
 
         if (level === 4) {
-          // Chaos mode loves wild captures & checks!
           const bonus = (m.captured ? 120 : 0) + (m.san.includes('+') ? 85 : 0);
           val += maximizing ? bonus : -bonus;
         } else if (level === 1) {
@@ -189,8 +270,8 @@ export async function findBestLocalMove(ChessCtor, fen, level = 2) {
       }
 
       scored.sort((a, b) => (maximizing ? b.val - a.val : a.val - b.val));
-      resolve({ move: scored[0].move, evalCp: scored[0].val });
-    }, 35);
+      resolve({ move: scored[0].move, evalCp: scored[0].val, depth, offThread: false });
+    }, 20);
   });
 }
 

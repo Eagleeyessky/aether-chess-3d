@@ -31,12 +31,25 @@ const result = await build({
   target: ['es2020', 'chrome80'],
   minify: true,
   sourcemap: false,
+  define: { __CROWNBREAKER_BUNDLED__: 'true' },
   outfile: path.join(outDir, 'app.bundle.js'),
   metafile: true,
 });
 
+// 3b. Bundle dedicated Off-Thread 0x88 AI Web Worker (classic IIFE — zero main-thread stutter at 120Hz!)
+await build({
+  entryPoints: [path.join(root, 'src', 'chess', 'aiWorker.js')],
+  bundle: true,
+  format: 'iife',
+  target: ['es2020', 'chrome80'],
+  minify: true,
+  sourcemap: false,
+  outfile: path.join(outDir, 'ai.worker.js'),
+});
+
 const outBytes = fs.statSync(path.join(outDir, 'app.bundle.js')).size;
-console.log(`Bundled universal Android WebView bundle: www/app.bundle.js (${(outBytes / 1024).toFixed(1)} KB)`);
+const workerBytes = fs.statSync(path.join(outDir, 'ai.worker.js')).size;
+console.log(`Bundled universal Android WebView bundle: www/app.bundle.js (${(outBytes / 1024).toFixed(1)} KB) + www/ai.worker.js (${(workerBytes / 1024).toFixed(1)} KB)`);
 
 // 4. Rewrite www/index.html to load ./app.bundle.js directly (no importmap, no remote CDN needed)
 const indexPath = path.join(outDir, 'index.html');
