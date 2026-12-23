@@ -236,8 +236,10 @@ export function createTileMaterialMaps(style, isLight) {
     return pack;
   }
 
-  // 1024x1024 Ultra-Sharp Procedural PBR Maps for 4K Desktop / HiDPI
-  const size = 1024;
+  // 512x512 on Android/Mobile (4x faster boot, >4x native density per square!) & 1024x1024 on Desktop
+  const isMob = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const size = isMob ? 512 : 1024;
+  const sc = size / 1024;
   const colCanvas = document.createElement('canvas');
   colCanvas.width = size;
   colCanvas.height = size;
@@ -257,41 +259,41 @@ export function createTileMaterialMaps(style, isLight) {
 
   hctx.fillStyle = '#909090';
   hctx.fillRect(0, 0, size, size);
-  rctx.fillStyle = isLight ? '#484848' : '#363636';
+  rctx.fillStyle = isLight ? '#5a5a5a' : '#3a3a3a';
   rctx.fillRect(0, 0, size, size);
 
   if (style === 'marble') {
-    ctx.fillStyle = isLight ? '#eae2d4' : '#131826';
+    ctx.fillStyle = isLight ? '#d4c8b2' : '#161e32';
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle stratified mineral marbling
-    for (let i = 0; i < 75; i++) {
+    // Rich stratified mineral marbling
+    for (let i = 0; i < 65; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 70 + rand() * 230;
-      const grad = ctx.createRadialGradient(x, y, 6, x, y, r);
+      const r = (60 + rand() * 210) * sc;
+      const grad = ctx.createRadialGradient(x, y, 4 * sc, x, y, r);
       const col = isLight
-        ? `rgba(176, 162, 140, ${0.05 + rand() * 0.08})`
-        : `rgba(52, 74, 126, ${0.06 + rand() * 0.10})`;
+        ? `rgba(148, 134, 110, ${0.07 + rand() * 0.10})`
+        : `rgba(56, 82, 138, ${0.08 + rand() * 0.11})`;
       grad.addColorStop(0, col);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
     }
 
-    // Fine crystalline stone speckles for 4K micro-texture
-    for (let i = 0; i < 1600; i++) {
+    // Fine crystalline stone grain + micro-relief speckles
+    for (let i = 0; i < 1200; i++) {
       const sx = rand() * size;
       const sy = rand() * size;
-      const a = 0.04 + rand() * 0.07;
-      ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
-      ctx.fillRect(sx, sy, 2, 2);
-      const hv = rand() > 0.5 ? 152 : 136;
+      const a = 0.05 + rand() * 0.08;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(255,250,240,${a})` : `rgba(18,14,10,${a})`;
+      ctx.fillRect(sx, sy, 2 * sc, 2 * sc);
+      const hv = rand() > 0.5 ? 160 : 128;
       hctx.fillStyle = `rgb(${hv},${hv},${hv})`;
-      hctx.fillRect(sx, sy, 2, 2);
+      hctx.fillRect(sx, sy, 2 * sc, 2 * sc);
     }
 
-    // Razor-sharp kintsugi gold / quartz mineral veins (carved into normal + gleaming in roughness!)
+    // Kintsugi gold / quartz mineral veins carved into normal + gleaming in roughness
     for (let v = 0; v < 12; v++) {
       ctx.beginPath();
       hctx.beginPath();
@@ -302,56 +304,87 @@ export function createTileMaterialMaps(style, isLight) {
       hctx.moveTo(x, y);
       rctx.moveTo(x, y);
       while (y < size) {
-        y += 24 + rand() * 38;
-        x += (rand() - 0.5) * 86;
+        y += (24 + rand() * 38) * sc;
+        x += (rand() - 0.5) * 86 * sc;
         ctx.lineTo(x, y);
         hctx.lineTo(x, y);
         rctx.lineTo(x, y);
       }
-      const w = 1.4 + rand() * 3.0;
+      const w = (1.5 + rand() * 2.8) * sc;
       ctx.strokeStyle = isLight
-        ? `rgba(198, 160, 92, ${0.24 + rand() * 0.24})`
-        : `rgba(232, 180, 74, ${0.22 + rand() * 0.26})`;
+        ? `rgba(176, 136, 68, ${0.26 + rand() * 0.24})`
+        : `rgba(232, 180, 74, ${0.24 + rand() * 0.26})`;
       ctx.lineWidth = w;
       ctx.stroke();
 
-      hctx.strokeStyle = 'rgba(42, 42, 42, 0.72)';
-      hctx.lineWidth = w + 1.5;
+      hctx.strokeStyle = 'rgba(38, 38, 38, 0.78)';
+      hctx.lineWidth = w + 1.4 * sc;
       hctx.stroke();
 
-      rctx.strokeStyle = '#202020'; // metallic gleaming kintsugi vein
+      rctx.strokeStyle = '#202020';
       rctx.lineWidth = w;
       rctx.stroke();
     }
 
-    // Precision inset brass hairline inlay + corner miter rivets
-    ctx.strokeStyle = isLight ? 'rgba(182, 146, 80, 0.42)' : 'rgba(228, 182, 86, 0.34)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(38, 38, size - 76, size - 76);
+    // Double Precision Inset Brass Filigree Frame + Carved Mitered Corner Medallions & Center Rosette!
+    const f1 = 34 * sc;
+    const f2 = 60 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(150, 114, 54, 0.52)' : 'rgba(228, 182, 86, 0.44)';
+    ctx.lineWidth = 4.5 * sc;
+    ctx.strokeRect(f1, f1, size - f1 * 2, size - f1 * 2);
+    ctx.strokeStyle = isLight ? 'rgba(128, 98, 48, 0.30)' : 'rgba(178, 148, 86, 0.26)';
+    ctx.lineWidth = 2.5 * sc;
+    ctx.strokeRect(f2, f2, size - f2 * 2, size - f2 * 2);
 
-    hctx.strokeStyle = '#282828';
-    hctx.lineWidth = 18;
-    hctx.strokeRect(10, 10, size - 20, size - 20);
-    hctx.strokeStyle = '#dcdcdc';
-    hctx.lineWidth = 7;
-    hctx.strokeRect(36, 36, size - 72, size - 72);
+    // 4 Corner Mitered Brass Rivet Diamonds
+    const cOff = 47 * sc;
+    const cRad = 12 * sc;
+    ctx.fillStyle = isLight ? 'rgba(164, 126, 60, 0.55)' : 'rgba(232, 186, 86, 0.50)';
+    for (const [cx, cy] of [[cOff, cOff], [size - cOff, cOff], [cOff, size - cOff], [size - cOff, size - cOff]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - cRad); ctx.lineTo(cx + cRad, cy);
+      ctx.lineTo(cx, cy + cRad); ctx.lineTo(cx - cRad, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
 
-    rctx.strokeStyle = '#c0c0c0'; // matte outer bevel edge
-    rctx.lineWidth = 18;
-    rctx.strokeRect(10, 10, size - 20, size - 20);
+    // Subtle Carved Central Compass Diamond Medallion
+    const mid = size * 0.5;
+    const mr = 96 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(148, 116, 62, 0.22)' : 'rgba(220, 178, 88, 0.24)';
+    ctx.lineWidth = 3 * sc;
+    ctx.beginPath();
+    ctx.moveTo(mid, mid - mr); ctx.lineTo(mid + mr, mid);
+    ctx.lineTo(mid, mid + mr); ctx.lineTo(mid - mr, mid);
+    ctx.closePath();
+    ctx.stroke();
+
+    hctx.strokeStyle = '#242424';
+    hctx.lineWidth = 20 * sc;
+    hctx.strokeRect(10 * sc, 10 * sc, size - 20 * sc, size - 20 * sc);
+    hctx.strokeStyle = '#e0e0e0';
+    hctx.lineWidth = 7 * sc;
+    hctx.strokeRect(f1, f1, size - f1 * 2, size - f1 * 2);
+    hctx.strokeStyle = '#484848';
+    hctx.lineWidth = 4 * sc;
+    hctx.strokeRect(f2, f2, size - f2 * 2, size - f2 * 2);
+
+    rctx.strokeStyle = '#c0c0c0';
+    rctx.lineWidth = 18 * sc;
+    rctx.strokeRect(10 * sc, 10 * sc, size - 20 * sc, size - 20 * sc);
   } else if (style === 'holo') {
     ctx.fillStyle = isLight ? '#141f3a' : '#070b16';
     ctx.fillRect(0, 0, size, size);
     rctx.fillStyle = isLight ? '#383838' : '#262626';
     rctx.fillRect(0, 0, size, size);
 
-    const step = 128;
-    ctx.strokeStyle = isLight ? 'rgba(0, 245, 255, 0.18)' : 'rgba(255, 42, 133, 0.16)';
-    ctx.lineWidth = 2.5;
+    const step = 128 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(0, 245, 255, 0.20)' : 'rgba(255, 42, 133, 0.18)';
+    ctx.lineWidth = 2.5 * sc;
     hctx.strokeStyle = '#484848';
-    hctx.lineWidth = 4;
+    hctx.lineWidth = 4 * sc;
     rctx.strokeStyle = '#909090';
-    rctx.lineWidth = 4;
+    rctx.lineWidth = 4 * sc;
     for (let i = step; i < size; i += step) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, size); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(size, i); ctx.stroke();
@@ -363,28 +396,29 @@ export function createTileMaterialMaps(style, isLight) {
 
     const glow = isLight ? 'rgba(0, 245, 255, 0.85)' : 'rgba(255, 42, 133, 0.68)';
     ctx.strokeStyle = glow;
-    ctx.lineWidth = 8;
-    const c = 112;
+    ctx.lineWidth = 8 * sc;
+    const c = 112 * sc;
+    const pad = 26 * sc;
     ctx.beginPath();
-    ctx.moveTo(26, c); ctx.lineTo(26, 26); ctx.lineTo(c, 26);
-    ctx.moveTo(size - c, 26); ctx.lineTo(size - 26, 26); ctx.lineTo(size - 26, c);
-    ctx.moveTo(26, size - c); ctx.lineTo(26, size - 26); ctx.lineTo(c, size - 26);
-    ctx.moveTo(size - c, size - 26); ctx.lineTo(size - 26, size - 26); ctx.lineTo(size - 26, size - c);
+    ctx.moveTo(pad, c); ctx.lineTo(pad, pad); ctx.lineTo(c, pad);
+    ctx.moveTo(size - c, pad); ctx.lineTo(size - pad, pad); ctx.lineTo(size - pad, c);
+    ctx.moveTo(pad, size - c); ctx.lineTo(pad, size - pad); ctx.lineTo(c, size - pad);
+    ctx.moveTo(size - c, size - pad); ctx.lineTo(size - pad, size - pad); ctx.lineTo(size - pad, size - c);
     ctx.stroke();
 
     hctx.strokeStyle = '#e5e5e5';
-    hctx.lineWidth = 14;
-    hctx.strokeRect(22, 22, size - 44, size - 44);
+    hctx.lineWidth = 14 * sc;
+    hctx.strokeRect(22 * sc, 22 * sc, size - 44 * sc, size - 44 * sc);
   } else if (style === 'rune') {
     ctx.fillStyle = isLight ? '#7e756a' : '#201922';
     ctx.fillRect(0, 0, size, size);
     rctx.fillStyle = '#a8a8a8';
     rctx.fillRect(0, 0, size, size);
 
-    for (let i = 0; i < 2400; i++) {
+    for (let i = 0; i < 1800; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const s = 3 + rand() * 8;
+      const s = (3 + rand() * 8) * sc;
       const bright = rand() > 0.5;
       ctx.fillStyle = bright ? `rgba(255,245,230,${0.05 + rand() * 0.09})` : `rgba(0,0,0,${0.08 + rand() * 0.14})`;
       ctx.fillRect(x, y, s, s);
@@ -394,23 +428,27 @@ export function createTileMaterialMaps(style, isLight) {
       rctx.fillRect(x, y, s, s);
     }
 
-    const runeCol = isLight ? 'rgba(114, 239, 221, 0.42)' : 'rgba(255, 112, 46, 0.45)';
+    const runeCol = isLight ? 'rgba(114, 239, 221, 0.44)' : 'rgba(255, 112, 46, 0.48)';
     ctx.strokeStyle = runeCol;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 6 * sc;
     hctx.strokeStyle = '#252525';
-    hctx.lineWidth = 12;
+    hctx.lineWidth = 12 * sc;
     rctx.strokeStyle = '#303030';
-    rctx.lineWidth = 8;
+    rctx.lineWidth = 8 * sc;
 
+    const rPad = 92 * sc;
+    const rMid = 180 * sc;
     const drawRune = (target) => {
       target.beginPath();
-      target.moveTo(size / 2, 92);
-      target.lineTo(size - 92, size / 2);
-      target.lineTo(size / 2, size - 92);
-      target.lineTo(92, size / 2);
+      target.moveTo(size / 2, rPad);
+      target.lineTo(size - rPad, size / 2);
+      target.lineTo(size / 2, size - rPad);
+      target.lineTo(rPad, size / 2);
       target.closePath();
-      target.moveTo(size / 2, 180);
-      target.lineTo(size / 2, size - 180);
+      target.moveTo(size / 2, rMid);
+      target.lineTo(size / 2, size - rMid);
+      target.moveTo(rMid, size / 2);
+      target.lineTo(size - rMid, size / 2);
       target.stroke();
     };
     drawRune(ctx);
@@ -418,21 +456,21 @@ export function createTileMaterialMaps(style, isLight) {
     drawRune(rctx);
 
     hctx.strokeStyle = '#181818';
-    hctx.lineWidth = 24;
-    hctx.strokeRect(10, 10, size - 20, size - 20);
+    hctx.lineWidth = 24 * sc;
+    hctx.strokeRect(10 * sc, 10 * sc, size - 20 * sc, size - 20 * sc);
   } else {
-    // Museum Grandmaster Inlaid Walnut / Maple
-    ctx.fillStyle = isLight ? '#ebd4ad' : '#633c22';
+    // Museum Grandmaster Inlaid Walnut / Maple with Double Marquetry Pinstripe & Corner Flourishes
+    ctx.fillStyle = isLight ? '#d8be96' : '#5e381f';
     ctx.fillRect(0, 0, size, size);
-    rctx.fillStyle = isLight ? '#666666' : '#585858';
+    rctx.fillStyle = isLight ? '#6a6a6a' : '#585858';
     rctx.fillRect(0, 0, size, size);
 
-    for (let y = 0; y < size; y += 4) {
-      const wave = Math.sin(y * 0.02 + (isLight ? 0 : 2.1)) * 28;
+    for (let y = 0; y < size; y += 4 * sc) {
+      const wave = Math.sin(y * (0.02 / sc) + (isLight ? 0 : 2.1)) * 28 * sc;
       ctx.strokeStyle = isLight
-        ? `rgba(165, 118, 64, ${0.12 + rand() * 0.16})`
-        : `rgba(28, 14, 6, ${0.18 + rand() * 0.24})`;
-      ctx.lineWidth = 2.4 + rand() * 3.6;
+        ? `rgba(148, 102, 52, ${0.14 + rand() * 0.16})`
+        : `rgba(24, 12, 5, ${0.20 + rand() * 0.24})`;
+      ctx.lineWidth = (2.4 + rand() * 3.6) * sc;
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.bezierCurveTo(size * 0.33, y + wave, size * 0.66, y - wave, size, y);
@@ -440,19 +478,24 @@ export function createTileMaterialMaps(style, isLight) {
 
       const hv = rand() > 0.5 ? 156 : 124;
       hctx.strokeStyle = `rgb(${hv},${hv},${hv})`;
-      hctx.lineWidth = 2.5;
+      hctx.lineWidth = 2.5 * sc;
       hctx.beginPath();
       hctx.moveTo(0, y);
       hctx.lineTo(size, y);
       hctx.stroke();
     }
 
-    ctx.strokeStyle = isLight ? 'rgba(130, 88, 42, 0.34)' : 'rgba(224, 182, 120, 0.28)';
-    ctx.lineWidth = 7;
-    ctx.strokeRect(20, 20, size - 40, size - 40);
+    // Double marquetry inlay border
+    ctx.strokeStyle = isLight ? 'rgba(116, 74, 34, 0.45)' : 'rgba(224, 182, 120, 0.36)';
+    ctx.lineWidth = 7 * sc;
+    ctx.strokeRect(22 * sc, 22 * sc, size - 44 * sc, size - 44 * sc);
+    ctx.strokeStyle = isLight ? 'rgba(166, 118, 60, 0.32)' : 'rgba(242, 206, 146, 0.24)';
+    ctx.lineWidth = 3 * sc;
+    ctx.strokeRect(46 * sc, 46 * sc, size - 92 * sc, size - 92 * sc);
+
     hctx.strokeStyle = '#383838';
-    hctx.lineWidth = 14;
-    hctx.strokeRect(8, 8, size - 16, size - 16);
+    hctx.lineWidth = 14 * sc;
+    hctx.strokeRect(8 * sc, 8 * sc, size - 16 * sc, size - 16 * sc);
   }
 
   const map = new THREE.CanvasTexture(colCanvas);

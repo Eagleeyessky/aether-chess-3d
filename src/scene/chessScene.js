@@ -242,15 +242,9 @@ export class ChessScene {
     this.applyTheme(this.theme.id, true);
     this.setCameraPreset('classic', true);
 
-    // Pre-warm all 6 merged warrior blueprints, 12 HD-2D 64x88 pixel sprites, 2D board & compile WebGL shaders up front!
+    // ZERO-BLOCKING FAST BOOT: only load 3D blueprints up front; 2D pixel sprites & 2D boards build lazily on-demand!
+    // Eliminates the 5-second black screen on Android tablets (Lenovo Legion Y700 / Snapdragon 870)!
     preloadAllBlueprints();
-    preloadAllPixelSprites();
-    preloadAllPixelBoardAssets();
-    try {
-      this.renderer.compile(this.scene, this.camera);
-    } catch {
-      // Safe fallback if driver defers compilation
-    }
 
     this.clock = new THREE.Clock();
     this.animate = this.animate.bind(this);
@@ -300,7 +294,7 @@ export class ChessScene {
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.0;
     this.container.appendChild(this.renderer.domElement);
 
     // Android 13 WebView WebGL context-loss recovery (prevents black screen after switching apps!)
@@ -404,12 +398,12 @@ export class ChessScene {
     );
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfff2dc, 0x22304f, this.isMobile ? 0.96 : 0.45);
+    this.hemiLight = new THREE.HemisphereLight(0xf6ecdc, 0x1d2945, this.isMobile ? 0.62 : 0.42);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(
       this.theme.keyLightColor,
-      this.theme.keyLightIntensity * (this.isMobile ? 1.18 : 1.05)
+      this.theme.keyLightIntensity * (this.isMobile ? 1.02 : 0.98)
     );
     this.keyLight.position.set(6.5, 16, 7.5);
     this.keyLight.castShadow = true;
@@ -895,11 +889,12 @@ export class ChessScene {
     const mergedTrimMesh = new THREE.Mesh(mergedTrimGeo, this.trimMat);
     this.boardGroup.add(mergedTrimMesh);
 
-    // DEDICATED HAND-CRAFTED 2D PIXEL-ART BATTLEFIELD BOARD & TWILIGHT COURTYARD (2 draw calls, all 5 realms!)
+    // DEDICATED HAND-CRAFTED 2D PIXEL-ART BATTLEFIELD BOARD & TWILIGHT COURTYARD (LAZY-INIT on first HD-2D/Lichess switch!)
     this.pixelBoardGroup = new THREE.Group();
+    this._pixelBoardLoadedTheme = null;
     const courtyardPlane = new THREE.PlaneGeometry(24, 24);
     courtyardPlane.rotateX(-Math.PI / 2);
-    this.pixelCourtyardMat = new THREE.MeshBasicMaterial({ map: createPixelCourtyardTexture(this.theme.id) });
+    this.pixelCourtyardMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const courtyardMesh = new THREE.Mesh(courtyardPlane, this.pixelCourtyardMat);
     courtyardMesh.position.y = -0.045;
     this.pixelBoardGroup.add(courtyardMesh);
@@ -907,7 +902,7 @@ export class ChessScene {
     // Exact 640x640 (64px per square + 64px carved stone rim with A-H/1-8 plaques) -> 10.0 x 10.0 world plane!
     const pxBoardPlane = new THREE.PlaneGeometry(10, 10);
     pxBoardPlane.rotateX(-Math.PI / 2);
-    this.pixelBoardMat = new THREE.MeshBasicMaterial({ map: createPixel2DBoardTexture(this.theme.id) });
+    this.pixelBoardMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const pxBoardMesh = new THREE.Mesh(pxBoardPlane, this.pixelBoardMat);
     pxBoardMesh.position.y = -0.012;
     this.pixelBoardGroup.add(pxBoardMesh);
@@ -1325,9 +1320,9 @@ export class ChessScene {
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
 
     this.ambientLight.color.setHex(theme.ambientColor);
-    this.ambientLight.intensity = theme.ambientIntensity * (this.isMobile ? 0.92 : 0.72);
+    this.ambientLight.intensity = theme.ambientIntensity * (this.isMobile ? 0.72 : 0.66);
     this.keyLight.color.setHex(theme.keyLightColor);
-    this.keyLight.intensity = theme.keyLightIntensity * (this.isMobile ? 1.18 : 1.05);
+    this.keyLight.intensity = theme.keyLightIntensity * (this.isMobile ? 1.02 : 0.98);
     this.rimLight1.color.setHex(theme.rimLight1Color);
     this.rimLight1.intensity = theme.rimLight1Intensity;
     this.rimLight2.color.setHex(theme.rimLight2Color);
@@ -1413,12 +1408,20 @@ export class ChessScene {
     if (this.pixelBlitMat) {
       this.pixelBlitMat.uniforms.uConquestGrade.value = theme.id === 'conquest' ? 1.0 : 0.35;
     }
+    if (this.settings.pixelMode) {
+      this.ensurePixelBoardTextures(theme.id);
+    }
+  }
+
+  ensurePixelBoardTextures(themeId) {
+    if (this._pixelBoardLoadedTheme === themeId) return;
+    this._pixelBoardLoadedTheme = themeId;
     if (this.pixelBoardMat) {
-      this.pixelBoardMat.map = createPixel2DBoardTexture(theme.id);
+      this.pixelBoardMat.map = createPixel2DBoardTexture(themeId);
       this.pixelBoardMat.needsUpdate = true;
     }
     if (this.pixelCourtyardMat) {
-      this.pixelCourtyardMat.map = createPixelCourtyardTexture(theme.id);
+      this.pixelCourtyardMat.map = createPixelCourtyardTexture(themeId);
       this.pixelCourtyardMat.needsUpdate = true;
     }
   }
@@ -1464,6 +1467,9 @@ export class ChessScene {
   // Hot-swap every piece, tile material & environment layer between 4K 3D Miniatures and Lightweight HD-2D Sprites!
   applyVisualMode(isPixel) {
     this._activePixelVisuals = isPixel;
+    if (isPixel) {
+      this.ensurePixelBoardTextures(this.theme.id);
+    }
 
     // 1. Swap all standing board pieces cleanly in place
     const entries = Array.from(this.pieceMeshes.entries());
@@ -1570,7 +1576,7 @@ export class ChessScene {
     } else {
       targetDpr = Math.min(nativeDpr, flagshipCap);
       this.keyLight.castShadow = true;
-      this.scene.environmentIntensity = this.isMobile ? 0.96 : 0.72;
+      this.scene.environmentIntensity = this.isMobile ? 0.62 : 0.60;
     }
     targetDpr = Math.max(0.85, targetDpr * this.thermalScale);
 

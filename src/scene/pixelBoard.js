@@ -49,7 +49,7 @@ const REALM_2D_PALETTES = {
     hasMoss: true,
   },
   celestial: {
-    light: ['#ede6d8', '#ddd3c0', '#faf5eb', '#bfb29c', '#8c7e6a', '#595047'],
+    light: ['#d8ceb8', '#c7baa0', '#e8dec8', '#ab9d84', '#7a6e5b', '#4d443b'],
     dark:  ['#222c47', '#192138', '#314066', '#121829', '#0c101c', '#070a12'],
     mossL: ['#e8c66b', '#bfa04d', '#fff0b3', '#8c7030'],
     mossD: ['#5787d9', '#385ea3', '#8cb5ff', '#223a6b'],
@@ -159,7 +159,13 @@ function paintBoardTile(ctx, ox, oy, isLight, variant, seed, realm) {
         col = mossPal[Math.floor(rand() * mossPal.length)];
       }
 
-      // Corner brass/arcane inset studs
+      // Inset carved double-hairline filigree frame + corner L-brackets!
+      const inFrame = ((x === 9 || x === 54) && y >= 9 && y <= 54) || ((y === 9 || y === 54) && x >= 9 && x <= 54);
+      if (inFrame && ((x + y) & 1) === 0) {
+        col = isLight ? pal[3] : pal[2];
+      }
+
+      // Corner brass/arcane inset studs + mitered L-brackets
       const sx = x === 6 || x === 7 || x === 56 || x === 57;
       const sy = y === 6 || y === 7 || y === 56 || y === 57;
       if (sx && sy) {
@@ -170,6 +176,18 @@ function paintBoardTile(ctx, ox, oy, isLight, variant, seed, realm) {
       ctx.fillStyle = col;
       ctx.fillRect(ox + x, oy + y, 1, 1);
     }
+  }
+
+  // Subtle Engraved Stone Rosette Center Inlay on Light Tiles (rich relief without competing with pieces!)
+  if (isLight && (variant === 0 || variant === 2)) {
+    for (let i = -7; i <= 7; i++) {
+      const d = 7 - Math.abs(i);
+      ctx.fillStyle = pal[3];
+      ctx.fillRect(ox + 32 + i, oy + 32 - d, 1, 1);
+      ctx.fillRect(ox + 32 + i, oy + 32 + d, 1, 1);
+    }
+    ctx.fillStyle = goldHi;
+    ctx.fillRect(ox + 31, oy + 31, 2, 2);
   }
 
   // Tiny wildflower bloom pixel nestled in mossy corner on occasional light conquest tiles
@@ -281,14 +299,24 @@ export function createPixel2DBoardTexture(themeId = 'conquest') {
     }
   }
 
-  // 3. Paint all 64 Individually Varied Hand-Crafted 64x64 Flagstones!
+  // 3. Pre-bake the 8 rich tile variants (4 Light + 4 Dark) once and stamp across all 64 squares (8x faster on Android!)
+  const tileVariants = { L: [], D: [] };
+  for (let v = 0; v < 4; v++) {
+    const lc = makeCanvas(64, 64);
+    paintBoardTile(lc.ctx, 0, 0, true, v, 1100 + v * 313, realm);
+    tileVariants.L.push(lc.c);
+
+    const dc = makeCanvas(64, 64);
+    paintBoardTile(dc.ctx, 0, 0, false, v, 2200 + v * 419, realm);
+    tileVariants.D.push(dc.c);
+  }
   for (let rankIdx = 0; rankIdx < 8; rankIdx++) {
     for (let fileIdx = 0; fileIdx < 8; fileIdx++) {
       const chessRank = 7 - rankIdx;
       const isLight = (fileIdx + chessRank) % 2 === 1;
       const variant = (fileIdx * 3 + chessRank * 5 + (isLight ? 1 : 2)) % 4;
-      const tileSeed = 1000 + fileIdx * 97 + chessRank * 313;
-      paintBoardTile(ctx, B + fileIdx * 64, B + rankIdx * 64, isLight, variant, tileSeed, realm);
+      const stamp = isLight ? tileVariants.L[variant] : tileVariants.D[variant];
+      ctx.drawImage(stamp, B + fileIdx * 64, B + rankIdx * 64);
     }
   }
 

@@ -2,21 +2,28 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createArmorMaps, createContactShadowTexture } from './textures.js';
 
-// Museum-Grade Sculpted Dark-Fantasy Warrior Chess Miniatures
-// Every piece uses high-resolution turned Staunton profiles + custom bezier-extruded armor,
-// shields, curved weapons, feathered Valkyrie wings, gothic arches, and barded warhorse anatomy.
-// All geometries are built once and cached globally for 4K clarity & locked 60-144 FPS performance.
+// CROWNBREAKER v2.4 — Asymmetrical Historical 3D Warrior Miniatures
+// WHITE (Western European Kingdom):
+//   Pawn: Western European Infantry Soldier | Rook: European Stone Fortress Tower
+//   Knight: Mounted Western Knight on Horse | Bishop: Western Priest / Cleric
+//   Queen: Western Sovereign Queen          | King: Western Sovereign King
+// BLACK (Ottoman / Steppe / Corsair Empire):
+//   Pawn: Corsair Pirate                    | Rook: Scythed Armored War Chariot
+//   Knight: Steppe Cossack Horseman         | Bishop: Hooded Dark Inquisitor
+//   Queen: Steppe Empress Khatun (Boqta)    | King: Ottoman Sultan (Kavuk & Kilij)
+// All 12 blueprints merge cleanly into <= 5 draw calls per piece (zero FPS loss at 120Hz!).
 
 const blueprintCache = new Map();
+const mergedBlueprintCache = new Map();
 
-function smoothLathe(points, segments = 32) {
+function smoothLathe(points, segments = 28) {
   const vecs = points.map(([x, y]) => new THREE.Vector2(x, y));
   const geo = new THREE.LatheGeometry(vecs, segments);
   geo.computeVertexNormals();
   return geo;
 }
 
-function extrudeCentered(shape, depth, bevelThickness = 0.018, bevelSize = 0.015, bevelSegments = 3, curveSegments = 18) {
+function extrudeCentered(shape, depth, bevelThickness = 0.015, bevelSize = 0.012, bevelSegments = 2, curveSegments = 14) {
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: true,
@@ -30,861 +37,971 @@ function extrudeCentered(shape, depth, bevelThickness = 0.018, bevelSize = 0.015
   return geo;
 }
 
-// Reusable curved domed shoulder pauldron (smooth hemisphere shell)
 function getPauldronGeo() {
   if (blueprintCache.has('_pauldron')) return blueprintCache.get('_pauldron');
-  const geo = new THREE.SphereGeometry(0.115, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  const geo = new THREE.SphereGeometry(0.11, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
   geo.computeVertexNormals();
   blueprintCache.set('_pauldron', geo);
   return geo;
 }
 
-// ==================== PAWN: IRONCLAD HALBERDIER VANGUARD ====================
-function getPawnBlueprint() {
-  if (blueprintCache.has('p')) return blueprintCache.get('p');
+function getCurvedBladeGeo(length = 0.72, curve = 0.14, width = 0.042) {
+  const key = `_blade_${length}_${curve}_${width}`;
+  if (blueprintCache.has(key)) return blueprintCache.get(key);
+  const s = new THREE.Shape();
+  s.moveTo(-width * 0.45, 0);
+  s.quadraticCurveTo(curve * 0.45 + width * 0.55, length * 0.52, curve + width * 0.12, length);
+  s.quadraticCurveTo(curve * 0.25 - width * 0.48, length * 0.58, -width * 0.45, 0);
+  const geo = extrudeCentered(s, 0.014, 0.004, 0.004, 1, 14);
+  blueprintCache.set(key, geo);
+  return geo;
+}
 
-  // Sculpted Staunton sentinel with stepped plinth, fluted greaves, articulated cuirass & sallet helm
-  const body = smoothLathe([
+// Reusable base plinth for mounted/chariot units
+function getPlinthGeo(radius = 0.37) {
+  const key = `_plinth_${radius}`;
+  if (blueprintCache.has(key)) return blueprintCache.get(key);
+  const geo = smoothLathe([
     [0.0, 0.0],
-    [0.335, 0.0],
-    [0.34, 0.038],
-    [0.305, 0.068],
-    [0.318, 0.09],
-    [0.265, 0.14],
-    [0.25, 0.17],
-    [0.215, 0.27], // layered armored tassets
-    [0.148, 0.41], // cinched waist
-    [0.172, 0.44], // armored belt ring
-    [0.155, 0.47],
-    [0.208, 0.59], // fluted breastplate
-    [0.192, 0.66],
-    [0.122, 0.70], // gorget collar
-    [0.152, 0.735],
-    [0.112, 0.76],
-    [0.172, 0.85], // knightly sallet helm
-    [0.168, 0.95],
-    [0.115, 1.03],
-    [0.045, 1.07],
-    [0.0, 1.08],
-  ], 32);
+    [radius, 0.0],
+    [radius + 0.006, 0.042],
+    [radius - 0.03, 0.072],
+    [radius - 0.018, 0.10],
+    [radius - 0.055, 0.135],
+    [0.0, 0.138],
+  ], 28);
+  blueprintCache.set(key, geo);
+  return geo;
+}
 
-  // Curved heraldic heater shield with beveled rim
+// ============================================================================
+// 1A. WHITE PAWN: WESTERN EUROPEAN INFANTRY SOLDIER (Kettle Helm, Shield & Halberd)
+// ============================================================================
+function getWhitePawnBlueprint() {
+  if (blueprintCache.has('p_w')) return blueprintCache.get('p_w');
+
+  const body = smoothLathe([
+    [0.0, 0.0], [0.33, 0.0], [0.335, 0.04], [0.295, 0.07], [0.305, 0.095],
+    [0.24, 0.15], [0.22, 0.26], [0.15, 0.40], [0.175, 0.44], [0.16, 0.47],
+    [0.205, 0.60], [0.185, 0.67], [0.115, 0.72], [0.118, 0.84], [0.095, 0.90], [0.0, 0.91],
+  ], 26);
+
+  // Iconic wide-brimmed European kettle / morion infantry helmet!
+  const helmDome = new THREE.SphereGeometry(0.155, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  const helmBrim = new THREE.CylinderGeometry(0.16, 0.245, 0.055, 22, 1, false);
+  const helmCrest = new THREE.BoxGeometry(0.026, 0.09, 0.26);
+
+  // Heraldic heater shield + embossed gold cross
   const shieldShape = new THREE.Shape();
-  shieldShape.moveTo(0, -0.26);
-  shieldShape.bezierCurveTo(0.13, -0.17, 0.18, -0.02, 0.175, 0.17);
-  shieldShape.quadraticCurveTo(0.085, 0.22, 0, 0.23);
-  shieldShape.quadraticCurveTo(-0.085, 0.22, -0.175, 0.17);
-  shieldShape.bezierCurveTo(-0.18, -0.02, -0.13, -0.17, 0, -0.26);
-  const shieldGeo = extrudeCentered(shieldShape, 0.038, 0.016, 0.012, 3, 18);
+  shieldShape.moveTo(0, -0.24);
+  shieldShape.bezierCurveTo(0.13, -0.15, 0.17, -0.02, 0.165, 0.16);
+  shieldShape.quadraticCurveTo(0.08, 0.21, 0, 0.22);
+  shieldShape.quadraticCurveTo(-0.08, 0.21, -0.165, 0.16);
+  shieldShape.bezierCurveTo(-0.17, -0.02, -0.13, -0.15, 0, -0.24);
+  const shieldGeo = extrudeCentered(shieldShape, 0.036, 0.012, 0.010, 2, 14);
+  const crossV = new THREE.BoxGeometry(0.036, 0.28, 0.024);
+  const crossH = new THREE.BoxGeometry(0.19, 0.036, 0.024);
 
-  // Embossed heraldic cross + central diamond boss on shield face
-  const crossVGeo = new THREE.BoxGeometry(0.036, 0.30, 0.024);
-  const crossHGeo = new THREE.BoxGeometry(0.19, 0.036, 0.024);
-  const shieldBossGeo = new THREE.OctahedronGeometry(0.042, 0);
+  // Royal blue infantry tabard front & back skirt
+  const tabardGeo = new THREE.BoxGeometry(0.22, 0.34, 0.26);
 
-  // Swept curved helmet crest plume + sallet rear neck-tail guard
-  const plumeShape = new THREE.Shape();
-  plumeShape.moveTo(-0.02, 0.0);
-  plumeShape.quadraticCurveTo(0.12, 0.07, 0.10, 0.19);
-  plumeShape.quadraticCurveTo(-0.03, 0.25, -0.18, 0.14);
-  plumeShape.quadraticCurveTo(-0.13, 0.04, -0.02, 0.0);
-  const plumeGeo = extrudeCentered(plumeShape, 0.026, 0.008, 0.008, 2, 16);
-  plumeGeo.rotateY(Math.PI / 2);
-
-  const neckTailShape = new THREE.Shape();
-  neckTailShape.moveTo(-0.12, 0.0);
-  neckTailShape.lineTo(0.12, 0.0);
-  neckTailShape.quadraticCurveTo(0.14, -0.08, 0.09, -0.14);
-  neckTailShape.quadraticCurveTo(0, -0.16, -0.09, -0.14);
-  neckTailShape.quadraticCurveTo(-0.14, -0.08, -0.12, 0.0);
-  const neckTailGeo = extrudeCentered(neckTailShape, 0.026, 0.006, 0.006, 2, 12);
-
-  const visorGeo = new THREE.TorusGeometry(0.164, 0.016, 8, 20, Math.PI * 0.64);
-
-  // Ornate Halberd Polearm + Curved Crescent Axe-Head, Spear Spike, Rear Fluke & Shaft Tassel
-  const shaftGeo = new THREE.CylinderGeometry(0.016, 0.020, 1.24, 12);
-  const gauntletGeo = new THREE.CylinderGeometry(0.036, 0.032, 0.11, 10);
+  // European Halberd polearm
+  const shaftGeo = new THREE.CylinderGeometry(0.015, 0.019, 1.24, 10);
   const axeShape = new THREE.Shape();
-  axeShape.moveTo(0, -0.13);
-  axeShape.quadraticCurveTo(0.15, -0.09, 0.17, 0.02);
-  axeShape.quadraticCurveTo(0.14, 0.12, 0, 0.15);
-  axeShape.lineTo(0.022, 0.31); // tall spear spike
-  axeShape.lineTo(-0.028, 0.14);
-  axeShape.lineTo(-0.11, 0.04); // rear armor-piercing fluke
-  axeShape.lineTo(-0.022, -0.02);
+  axeShape.moveTo(0, -0.11);
+  axeShape.quadraticCurveTo(0.14, -0.07, 0.15, 0.02);
+  axeShape.quadraticCurveTo(0.12, 0.10, 0, 0.13);
+  axeShape.lineTo(0.02, 0.29);
+  axeShape.lineTo(-0.025, 0.12);
+  axeShape.lineTo(-0.10, 0.03);
+  axeShape.lineTo(-0.02, -0.02);
   axeShape.closePath();
-  const halberdHeadGeo = extrudeCentered(axeShape, 0.015, 0.005, 0.005, 2, 14);
-  halberdHeadGeo.rotateY(Math.PI / 2);
-  const tasselGeo = new THREE.ConeGeometry(0.036, 0.12, 8);
+  const halberdGeo = extrudeCentered(axeShape, 0.014, 0.004, 0.004, 1, 10);
+  halberdGeo.rotateY(Math.PI / 2);
 
   const pauldron = getPauldronGeo();
-  const beltRingGeo = new THREE.TorusGeometry(0.172, 0.018, 8, 24);
-  const gorgetRingGeo = new THREE.TorusGeometry(0.148, 0.016, 8, 24);
-  const rivetGeo = new THREE.SphereGeometry(0.022, 8, 8);
+  const belt = new THREE.TorusGeometry(0.17, 0.018, 8, 22);
+  const boss = new THREE.OctahedronGeometry(0.038, 0);
 
   const res = {
-    height: 1.40,
+    height: 1.38,
     parts: [
       { geo: body, mat: 'body' },
-      { geo: beltRingGeo, pos: [0, 0.44, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      { geo: gorgetRingGeo, pos: [0, 0.72, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      // Embossed heater shield with cross, center gem & 4 corner rivets
-      { geo: shieldGeo, pos: [0, 0.46, 0.23], rot: [-0.14, 0, 0], mat: 'armor' },
-      { geo: crossVGeo, pos: [0, 0.47, 0.256], rot: [-0.14, 0, 0], mat: 'accent' },
-      { geo: crossHGeo, pos: [0, 0.50, 0.252], rot: [-0.14, 0, 0], mat: 'accent' },
-      { geo: shieldBossGeo, pos: [0, 0.50, 0.268], scale: [1.0, 1.2, 0.7], mat: 'core' },
-      { geo: rivetGeo, pos: [-0.115, 0.58, 0.238], mat: 'accent' },
-      { geo: rivetGeo, pos: [0.115, 0.58, 0.238], mat: 'accent' },
-      { geo: rivetGeo, pos: [-0.085, 0.35, 0.262], mat: 'accent' },
-      { geo: rivetGeo, pos: [0.085, 0.35, 0.262], mat: 'accent' },
-      // Layered twin shoulder pauldrons
-      { geo: pauldron, pos: [-0.18, 0.62, 0], rot: [0, 0, 0.52], scale: [1.05, 0.92, 1.08], mat: 'armor' },
-      { geo: pauldron, pos: [0.18, 0.62, 0], rot: [0, 0, -0.52], scale: [1.05, 0.92, 1.08], mat: 'armor' },
-      { geo: pauldron, pos: [-0.20, 0.56, 0], rot: [0, 0, 0.72], scale: [0.82, 0.72, 0.88], mat: 'accent' },
-      { geo: pauldron, pos: [0.20, 0.56, 0], rot: [0, 0, -0.72], scale: [0.82, 0.72, 0.88], mat: 'accent' },
-      // Armored gauntlet gripping polearm
-      { geo: gauntletGeo, pos: [0.225, 0.53, -0.01], rot: [0.12, 0, -0.25], mat: 'armor' },
-      // Sallet helmet visor, rear neck-tail guard & swept plume
-      { geo: visorGeo, pos: [0, 0.88, 0.012], rot: [Math.PI / 2, 0, Math.PI * 0.18], mat: 'core' },
-      { geo: neckTailGeo, pos: [0, 0.84, -0.15], rot: [0.42, 0, 0], mat: 'armor' },
-      { geo: plumeGeo, pos: [0, 0.99, -0.01], mat: 'accent' },
-      // Halberd polearm, ferrule, tassel & crescent head
-      { geo: shaftGeo, pos: [0.24, 0.64, -0.02], rot: [0.05, 0, -0.05], mat: 'accent' },
-      { geo: rivetGeo, pos: [0.262, 1.07, 0.0], scale: [1.35, 0.9, 1.35], mat: 'accent' },
-      { geo: tasselGeo, pos: [0.262, 0.99, 0.03], rot: [0.25, 0, 0], mat: 'accent' },
-      { geo: halberdHeadGeo, pos: [0.27, 1.20, 0.01], rot: [0.05, 0, -0.05], mat: 'armor' },
+      { geo: tabardGeo, pos: [0, 0.31, 0], mat: 'cloth' },
+      { geo: belt, pos: [0, 0.44, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      // Kettle helmet dome + wide sloped brim + ridge comb
+      { geo: helmDome, pos: [0, 0.85, 0], mat: 'armor' },
+      { geo: helmBrim, pos: [0, 0.86, 0], mat: 'armor' },
+      { geo: helmCrest, pos: [0, 0.99, 0], mat: 'accent' },
+      // Layered pauldrons
+      { geo: pauldron, pos: [-0.18, 0.62, 0], rot: [0, 0, 0.52], mat: 'armor' },
+      { geo: pauldron, pos: [0.18, 0.62, 0], rot: [0, 0, -0.52], mat: 'armor' },
+      // Embossed cross heater shield
+      { geo: shieldGeo, pos: [-0.05, 0.46, 0.22], rot: [-0.12, -0.22, 0], mat: 'armor' },
+      { geo: crossV, pos: [-0.055, 0.47, 0.244], rot: [-0.12, -0.22, 0], mat: 'accent' },
+      { geo: crossH, pos: [-0.055, 0.50, 0.242], rot: [-0.12, -0.22, 0], mat: 'accent' },
+      { geo: boss, pos: [-0.055, 0.50, 0.256], mat: 'core' },
+      // Upright halberd
+      { geo: shaftGeo, pos: [0.23, 0.64, 0.02], rot: [0.04, 0, -0.05], mat: 'accent' },
+      { geo: halberdGeo, pos: [0.26, 1.18, 0.04], rot: [0.04, 0, -0.05], mat: 'armor' },
     ],
   };
-  blueprintCache.set('p', res);
+  blueprintCache.set('p_w', res);
   return res;
 }
 
-// ==================== ROOK: GOTHIC SIEGE CITADEL KEEP ====================
-function getRookBlueprint() {
-  if (blueprintCache.has('r')) return blueprintCache.get('r');
+// ============================================================================
+// 1B. BLACK PAWN: CORSAIR PIRATE (Tricorne Hat, Crimson Sash, Buckler & Cutlass!)
+// ============================================================================
+function getBlackPawnBlueprint() {
+  if (blueprintCache.has('p_b')) return blueprintCache.get('p_b');
 
   const body = smoothLathe([
-    [0.0, 0.0],
-    [0.38, 0.0],
-    [0.385, 0.042],
-    [0.345, 0.078],
-    [0.358, 0.105],
-    [0.30, 0.165],
-    [0.28, 0.22],
-    [0.248, 0.36],
-    [0.218, 0.64],
-    [0.238, 0.74], // machicolation corbel flare
-    [0.302, 0.84],
-    [0.322, 0.88],
-    [0.322, 1.03], // parapet wall
-    [0.24, 1.03],
-    [0.225, 0.92],
-    [0.0, 0.92],
-  ], 32);
+    [0.0, 0.0], [0.33, 0.0], [0.335, 0.04], [0.295, 0.07], [0.305, 0.095],
+    [0.24, 0.15], [0.22, 0.28], [0.155, 0.42], [0.185, 0.46], [0.165, 0.49],
+    [0.21, 0.62], [0.175, 0.69], [0.11, 0.74], [0.128, 0.84], [0.095, 0.91], [0.0, 0.92],
+  ], 26);
 
-  const parts = [{ geo: body, mat: 'body' }];
+  // Iconic 3-cornered Tricorne Pirate Hat!
+  const hatCrown = new THREE.CylinderGeometry(0.115, 0.14, 0.15, 16);
+  const brimFlap = new THREE.BoxGeometry(0.32, 0.11, 0.032);
+  const hatTrim = new THREE.TorusGeometry(0.15, 0.015, 8, 18);
+  const hatBadge = new THREE.OctahedronGeometry(0.042, 0);
+  const hatFeather = new THREE.ConeGeometry(0.038, 0.24, 8);
 
-  // 4 Sculpted Corner Watch-Turret Pilasters with Conical Spire Caps!
-  const turretShaftGeo = new THREE.CylinderGeometry(0.058, 0.072, 0.74, 10);
-  const turretCapGeo = new THREE.ConeGeometry(0.072, 0.15, 10);
+  // Crimson waist sash + trailing sash tail + open pirate coat lapels
+  const sashRing = new THREE.TorusGeometry(0.18, 0.034, 10, 22);
+  const sashTail = new THREE.BoxGeometry(0.075, 0.26, 0.032);
+  const coatSkirt = new THREE.CylinderGeometry(0.19, 0.26, 0.30, 16, 1, false, -Math.PI * 0.8, Math.PI * 1.6);
+  const bandana = new THREE.TorusGeometry(0.125, 0.022, 8, 18);
+
+  // Studded pirate buckler shield
+  const buckler = new THREE.CylinderGeometry(0.16, 0.16, 0.035, 18);
+  const bucklerBoss = new THREE.SphereGeometry(0.055, 10, 8);
+
+  // Raised curved Corsair Cutlass Saber + hand-guard basket
+  const cutlass = getCurvedBladeGeo(0.62, 0.15, 0.052);
+  const grip = new THREE.CylinderGeometry(0.018, 0.020, 0.15, 8);
+  const guard = new THREE.TorusGeometry(0.052, 0.013, 8, 14, Math.PI * 1.25);
+
+  const res = {
+    height: 1.36,
+    parts: [
+      { geo: body, mat: 'body' },
+      { geo: coatSkirt, pos: [0, 0.29, 0], rot: [0, Math.PI, 0], mat: 'cloth' },
+      { geo: sashRing, pos: [0, 0.45, 0], rot: [Math.PI / 2, 0, 0], mat: 'cloth' },
+      { geo: sashTail, pos: [-0.15, 0.31, 0.08], rot: [0.1, 0.3, -0.25], mat: 'cloth' },
+      { geo: bandana, pos: [0, 0.86, 0], rot: [Math.PI / 2 + 0.12, 0, 0], mat: 'cloth' },
+      // Tricorne pirate hat (3 upturned flaps at 120 deg intervals + plume + emblem)
+      { geo: hatCrown, pos: [0, 0.94, 0], mat: 'body' },
+      { geo: brimFlap, pos: [0, 0.92, 0.145], rot: [0.22, 0, 0], mat: 'armor' },
+      { geo: brimFlap, pos: [-0.135, 0.92, -0.075], rot: [0.22, -Math.PI * 2 / 3, 0], mat: 'armor' },
+      { geo: brimFlap, pos: [0.135, 0.92, -0.075], rot: [0.22, Math.PI * 2 / 3, 0], mat: 'armor' },
+      { geo: hatTrim, pos: [0, 0.90, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      { geo: hatBadge, pos: [0, 0.95, 0.17], mat: 'core' },
+      { geo: hatFeather, pos: [0.14, 1.07, -0.04], rot: [-0.25, 0, -0.45], mat: 'cloth' },
+      // Round studded pirate buckler
+      { geo: buckler, pos: [-0.21, 0.50, 0.10], rot: [Math.PI / 2, 0, 0.45], mat: 'armor' },
+      { geo: bucklerBoss, pos: [-0.23, 0.50, 0.12], mat: 'accent' },
+      // Raised curved cutlass saber
+      { geo: grip, pos: [0.22, 0.55, 0.08], rot: [0.35, 0, -0.32], mat: 'accent' },
+      { geo: guard, pos: [0.23, 0.58, 0.11], rot: [0.35, 0.4, -0.32], mat: 'accent' },
+      { geo: cutlass, pos: [0.24, 0.62, 0.10], rot: [0.25, 0.25, -0.36], mat: 'armor' },
+    ],
+  };
+  blueprintCache.set('p_b', res);
+  return res;
+}
+
+// ============================================================================
+// 2A. WHITE ROOK: EUROPEAN STONE FORTRESS TOWER (Corner Turrets, Portcullis & Merlons)
+// ============================================================================
+function getWhiteRookBlueprint() {
+  if (blueprintCache.has('r_w')) return blueprintCache.get('r_w');
+
+  const body = smoothLathe([
+    [0.0, 0.0], [0.375, 0.0], [0.38, 0.042], [0.34, 0.078], [0.35, 0.105],
+    [0.31, 0.17], [0.265, 0.24], [0.245, 0.52], [0.235, 0.80],
+    [0.275, 0.87], [0.318, 0.93], [0.33, 1.02], [0.318, 1.09],
+    [0.23, 1.09], [0.22, 0.97], [0.0, 0.97],
+  ], 28);
+
   const buttressShape = new THREE.Shape();
-  buttressShape.moveTo(0, 0.08);
-  buttressShape.lineTo(0.145, 0.08);
-  buttressShape.quadraticCurveTo(0.115, 0.35, 0.055, 0.58);
-  buttressShape.quadraticCurveTo(0.095, 0.74, 0.115, 0.80);
-  buttressShape.lineTo(0, 0.80);
+  buttressShape.moveTo(0, 0);
+  buttressShape.lineTo(0.11, 0);
+  buttressShape.quadraticCurveTo(0.085, 0.34, 0.035, 0.68);
+  buttressShape.lineTo(0, 0.68);
   buttressShape.closePath();
-  const buttressGeo = extrudeCentered(buttressShape, 0.048, 0.010, 0.010, 2, 14);
+  const buttressGeo = extrudeCentered(buttressShape, 0.058, 0.01, 0.01, 2, 10);
 
+  const merlonGeo = new THREE.BoxGeometry(0.125, 0.16, 0.088);
+  const merlonCap = new THREE.BoxGeometry(0.145, 0.032, 0.102);
+  const turretShaft = new THREE.CylinderGeometry(0.068, 0.078, 0.86, 12);
+  const turretRoof = new THREE.ConeGeometry(0.086, 0.20, 12);
+  const portcullisArch = new THREE.TorusGeometry(0.105, 0.022, 8, 14, Math.PI);
+  const gateBar = new THREE.CylinderGeometry(0.010, 0.010, 0.24, 6);
+  const slitGeo = new THREE.BoxGeometry(0.04, 0.20, 0.05);
+  const ringGeo = new THREE.TorusGeometry(0.28, 0.018, 8, 28);
+  const bannerPole = new THREE.CylinderGeometry(0.012, 0.014, 0.42, 8);
+  const bannerFlag = new THREE.BoxGeometry(0.22, 0.14, 0.018);
+
+  const parts = [
+    { geo: body, mat: 'body' },
+    { geo: ringGeo, pos: [0, 0.88, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: ringGeo, pos: [0, 0.24, 0], rot: [Math.PI / 2, 0, 0], scale: [1.05, 1.05, 1], mat: 'accent' },
+    // Front Gothic portcullis gate
+    { geo: portcullisArch, pos: [0, 0.28, 0.25], mat: 'accent' },
+    { geo: gateBar, pos: [-0.06, 0.22, 0.252], mat: 'armor' },
+    { geo: gateBar, pos: [0.0, 0.23, 0.254], mat: 'armor' },
+    { geo: gateBar, pos: [0.06, 0.22, 0.252], mat: 'armor' },
+    // Royal blue tower pennant atop keep
+    { geo: bannerPole, pos: [0, 1.24, 0], mat: 'accent' },
+    { geo: bannerFlag, pos: [0.11, 1.36, 0], rot: [0, 0.18, 0], mat: 'cloth' },
+  ];
+
+  // 4 corner watch-turrets with royal blue conical spires!
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    parts.push({
-      geo: buttressGeo,
-      pos: [Math.cos(a) * 0.215, 0.02, Math.sin(a) * 0.215],
-      rot: [0, -a, 0],
-      mat: 'armor',
-    });
-    parts.push({
-      geo: turretShaftGeo,
-      pos: [Math.cos(a) * 0.265, 0.50, Math.sin(a) * 0.265],
-      mat: 'armor',
-    });
-    parts.push({
-      geo: turretCapGeo,
-      pos: [Math.cos(a) * 0.265, 0.945, Math.sin(a) * 0.265],
-      mat: 'accent',
-    });
+    const tx = Math.cos(a) * 0.255;
+    const tz = Math.sin(a) * 0.255;
+    parts.push({ geo: turretShaft, pos: [tx, 0.56, tz], mat: 'armor' });
+    parts.push({ geo: turretRoof, pos: [tx, 1.09, tz], mat: 'cloth' });
   }
-
-  // Sculpted Gothic Pointed Portcullis Archway & Iron Grate Bars on Front Face!
-  const gateArchShape = new THREE.Shape();
-  gateArchShape.moveTo(-0.105, 0);
-  gateArchShape.lineTo(-0.105, 0.16);
-  gateArchShape.quadraticCurveTo(-0.08, 0.26, 0, 0.31);
-  gateArchShape.quadraticCurveTo(0.08, 0.26, 0.105, 0.16);
-  gateArchShape.lineTo(0.105, 0);
-  gateArchShape.closePath();
-  const gateArchGeo = extrudeCentered(gateArchShape, 0.055, 0.008, 0.008, 2, 12);
-  const grateBarGeo = new THREE.CylinderGeometry(0.009, 0.009, 0.22, 6);
-  parts.push({ geo: gateArchGeo, pos: [0, 0.12, 0.245], mat: 'accent' });
-  for (const gx of [-0.052, -0.018, 0.018, 0.052]) {
-    parts.push({ geo: grateBarGeo, pos: [gx, 0.23, 0.278], mat: 'body' });
-  }
-
-  // 8 Beveled Stepped Gothic Crenellation Merlons
-  const merlonShape = new THREE.Shape();
-  merlonShape.moveTo(-0.062, 0);
-  merlonShape.lineTo(0.062, 0);
-  merlonShape.lineTo(0.052, 0.13);
-  merlonShape.lineTo(0.022, 0.185);
-  merlonShape.lineTo(-0.022, 0.185);
-  merlonShape.lineTo(-0.052, 0.13);
-  merlonShape.closePath();
-  const merlonGeo = extrudeCentered(merlonShape, 0.066, 0.010, 0.009, 2, 8);
-
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    parts.push({
-      geo: merlonGeo,
-      pos: [Math.cos(a) * 0.282, 1.02, Math.sin(a) * 0.282],
-      rot: [0, -a + Math.PI / 2, 0],
-      mat: i % 2 === 0 ? 'accent' : 'body',
-    });
-  }
-
-  // Ornate Corbel Ring + Upper Parapet Fillet + Glowing Siege-Lantern inside 4 arched gothic ribs
-  const midBandGeo = new THREE.TorusGeometry(0.242, 0.018, 8, 28);
-  const ringGeo = new THREE.TorusGeometry(0.292, 0.024, 10, 32);
-  const topRingGeo = new THREE.TorusGeometry(0.320, 0.018, 8, 32);
-  parts.push({ geo: midBandGeo, pos: [0, 0.44, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: ringGeo, pos: [0, 0.86, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: topRingGeo, pos: [0, 1.01, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-
-  const brazierCore = new THREE.OctahedronGeometry(0.112, 0);
-  parts.push({ geo: brazierCore, pos: [0, 1.10, 0], scale: [0.95, 1.5, 0.95], mat: 'core' });
-
-  // 4 delicate curved cage arches crowning the citadel lantern + finial spire
-  const cageCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.22, 0.98, 0),
-    new THREE.Vector3(0.20, 1.18, 0),
-    new THREE.Vector3(0.06, 1.28, 0),
-    new THREE.Vector3(0, 1.31, 0),
-  ]);
-  const cageGeo = new THREE.TubeGeometry(cageCurve, 10, 0.015, 6, false);
-  for (let i = 0; i < 4; i++) {
-    parts.push({ geo: cageGeo, rot: [0, (i / 4) * Math.PI * 2 + Math.PI / 4, 0], mat: 'accent' });
-  }
-  const lanternTipGeo = new THREE.ConeGeometry(0.036, 0.11, 8);
-  parts.push({ geo: lanternTipGeo, pos: [0, 1.35, 0], mat: 'accent' });
-
-  // Glowing recessed gothic lancet arrow-slits on 4 cardinal faces
-  const slitGeo = new THREE.BoxGeometry(0.028, 0.21, 0.028);
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
-    parts.push({
-      geo: slitGeo,
-      pos: [Math.cos(a) * 0.232, 0.62, Math.sin(a) * 0.232],
-      rot: [0, -a, 0],
-      mat: 'core',
-    });
+    parts.push({ geo: buttressGeo, pos: [Math.cos(a) * 0.225, 0.16, Math.sin(a) * 0.225], rot: [0, -a, 0], mat: 'armor' });
+    parts.push({ geo: slitGeo, pos: [Math.cos(a) * 0.24, 0.58, Math.sin(a) * 0.24], rot: [0, -a + Math.PI / 2, 0], mat: 'core' });
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    parts.push({ geo: merlonGeo, pos: [Math.cos(a) * 0.275, 1.15, Math.sin(a) * 0.275], rot: [0, -a + Math.PI / 2, 0], mat: 'body' });
+    parts.push({ geo: merlonCap, pos: [Math.cos(a) * 0.275, 1.24, Math.sin(a) * 0.275], rot: [0, -a + Math.PI / 2, 0], mat: 'accent' });
   }
 
-  const res = { height: 1.38, parts };
-  blueprintCache.set('r', res);
+  const res = { height: 1.50, parts };
+  blueprintCache.set('r_w', res);
   return res;
 }
 
-// ==================== KNIGHT: IMPERIAL BARDED DESTRIER WAR-CHARGER ====================
-function getKnightBlueprint() {
-  if (blueprintCache.has('n')) return blueprintCache.get('n');
+// ============================================================================
+// 2B. BLACK ROOK: ARMORED WAR CHARIOT (Spoked Scythed Wheels, Curved Cab & War Banners!)
+// ============================================================================
+function getBlackRookBlueprint() {
+  if (blueprintCache.has('r_b')) return blueprintCache.get('r_b');
 
-  const pedestal = smoothLathe([
-    [0.0, 0.0],
-    [0.365, 0.0],
-    [0.37, 0.042],
-    [0.33, 0.078],
-    [0.34, 0.105],
-    [0.28, 0.165],
-    [0.26, 0.225],
-    [0.225, 0.305],
-    [0.245, 0.335],
-    [0.0, 0.335],
-  ], 32);
+  const plinth = getPlinthGeo(0.375);
 
-  // Noble anatomical warhorse torso, arched stallion neck & sculpted muzzle (poll ready for twin separate ears!)
-  const horseShape = new THREE.Shape();
-  horseShape.moveTo(-0.20, 0.31);
-  horseShape.lineTo(0.20, 0.31);
-  horseShape.bezierCurveTo(0.255, 0.46, 0.245, 0.64, 0.15, 0.76);
-  horseShape.bezierCurveTo(0.21, 0.80, 0.28, 0.77, 0.335, 0.80);
-  horseShape.bezierCurveTo(0.40, 0.82, 0.42, 0.90, 0.36, 0.96);
-  horseShape.bezierCurveTo(0.27, 1.05, 0.19, 1.13, 0.11, 1.22);
-  horseShape.quadraticCurveTo(0.04, 1.27, -0.03, 1.24);
-  horseShape.bezierCurveTo(-0.17, 1.18, -0.26, 1.04, -0.285, 0.82);
-  horseShape.bezierCurveTo(-0.295, 0.61, -0.25, 0.43, -0.20, 0.31);
+  // Twin large spoked bronze-rimmed chariot wheels (left & right!)
+  const wheelRim = new THREE.TorusGeometry(0.28, 0.034, 10, 24);
+  const wheelHub = new THREE.CylinderGeometry(0.065, 0.065, 0.14, 12);
+  wheelHub.rotateZ(Math.PI / 2);
+  const spoke = new THREE.CylinderGeometry(0.015, 0.015, 0.54, 6);
+  const scythe = new THREE.ConeGeometry(0.036, 0.18, 6);
+  const axle = new THREE.CylinderGeometry(0.038, 0.038, 0.72, 10);
+  axle.rotateZ(Math.PI / 2);
 
-  const horseGeo = extrudeCentered(horseShape, 0.18, 0.048, 0.036, 5, 24);
-  horseGeo.rotateY(-Math.PI / 2);
+  // Curved U-shaped armored War-Chariot breastwork cab + floor deck
+  const deck = new THREE.BoxGeometry(0.46, 0.06, 0.56);
+  const cabWall = new THREE.CylinderGeometry(0.24, 0.22, 0.56, 18, 1, false, -Math.PI * 0.62, Math.PI * 1.24);
+  const cabTrim = new THREE.TorusGeometry(0.245, 0.024, 8, 22, Math.PI * 1.24);
+  const cabCloth = new THREE.BoxGeometry(0.48, 0.34, 0.06);
 
-  // Twin Sculpted Independently-Angled Alert Warhorse Ears (left & right!)
-  const earGeo = new THREE.ConeGeometry(0.038, 0.21, 8);
+  // Front armored chariot prow emblem & twin draft-pole lances
+  const draftPole = new THREE.CylinderGeometry(0.018, 0.022, 0.42, 8);
+  const yokeBar = new THREE.BoxGeometry(0.36, 0.035, 0.04);
+  const prowGem = new THREE.OctahedronGeometry(0.065, 0);
 
-  // Fitted Curved Chamfron Forehead Armor Plate + Cheek Guards
-  const chamfronShape = new THREE.Shape();
-  chamfronShape.moveTo(0.07, 1.21);
-  chamfronShape.bezierCurveTo(0.17, 1.12, 0.27, 1.04, 0.36, 0.95);
-  chamfronShape.lineTo(0.38, 0.98);
-  chamfronShape.bezierCurveTo(0.28, 1.08, 0.18, 1.18, 0.08, 1.28);
-  chamfronShape.closePath();
-  const chamfronGeo = extrudeCentered(chamfronShape, 0.12, 0.016, 0.012, 3, 18);
-  chamfronGeo.rotateY(-Math.PI / 2);
+  // Twin tall imperial crimson war-banners + armored charioteer shield-post
+  const spearShaft = new THREE.CylinderGeometry(0.015, 0.018, 1.05, 8);
+  const spearTip = new THREE.ConeGeometry(0.042, 0.16, 6);
+  const pennant = new THREE.BoxGeometry(0.024, 0.34, 0.22);
 
-  // Articulated Steel Neck Crinet Armor Lames (4 overlapping curved rings down the stallion's neck!)
-  const crinetGeo = new THREE.TorusGeometry(0.165, 0.022, 8, 20, Math.PI * 1.15);
+  const parts = [
+    { geo: plinth, mat: 'body' },
+    { geo: axle, pos: [0, 0.42, -0.02], mat: 'armor' },
+    { geo: deck, pos: [0, 0.46, 0.0], mat: 'body' },
+    // Curved front & side chariot breastwork facing +Z (toward enemy)
+    { geo: cabWall, pos: [0, 0.74, 0.02], rot: [0, 0, 0], mat: 'armor' },
+    { geo: cabTrim, pos: [0, 1.02, 0.02], rot: [Math.PI / 2, 0, -Math.PI * 0.12], mat: 'accent' },
+    { geo: cabCloth, pos: [0, 0.68, 0.24], mat: 'cloth' },
+    { geo: prowGem, pos: [0, 0.78, 0.28], mat: 'core' },
+    // Twin forward war-poles & yoke
+    { geo: draftPole, pos: [-0.12, 0.44, 0.34], rot: [Math.PI / 2 - 0.15, 0, 0], mat: 'accent' },
+    { geo: draftPole, pos: [0.12, 0.44, 0.34], rot: [Math.PI / 2 - 0.15, 0, 0], mat: 'accent' },
+    { geo: yokeBar, pos: [0, 0.48, 0.50], mat: 'accent' },
+    // Twin tall crimson war-standard lances rising behind chariot cab
+    { geo: spearShaft, pos: [-0.21, 0.96, -0.18], rot: [-0.14, 0, 0.08], mat: 'accent' },
+    { geo: spearTip, pos: [-0.24, 1.52, -0.25], rot: [-0.14, 0, 0.08], mat: 'armor' },
+    { geo: pennant, pos: [-0.24, 1.24, -0.32], rot: [-0.14, 0, 0.08], mat: 'cloth' },
+    { geo: spearShaft, pos: [0.21, 0.96, -0.18], rot: [-0.14, 0, -0.08], mat: 'accent' },
+    { geo: spearTip, pos: [0.24, 1.52, -0.25], rot: [-0.14, 0, -0.08], mat: 'armor' },
+    { geo: pennant, pos: [0.24, 1.24, -0.32], rot: [-0.14, 0, -0.08], mat: 'cloth' },
+  ];
 
-  // Flowing Sculpted Serrated Mane Crest Fin
-  const maneShape = new THREE.Shape();
-  maneShape.moveTo(-0.04, 1.24);
-  maneShape.bezierCurveTo(-0.19, 1.19, -0.31, 1.02, -0.34, 0.74);
-  maneShape.quadraticCurveTo(-0.35, 0.52, -0.24, 0.36);
-  maneShape.lineTo(-0.19, 0.44);
-  maneShape.quadraticCurveTo(-0.26, 0.72, -0.20, 0.98);
-  maneShape.quadraticCurveTo(-0.12, 1.14, -0.02, 1.20);
-  maneShape.closePath();
-  const maneGeo = extrudeCentered(maneShape, 0.048, 0.014, 0.012, 3, 20);
-  maneGeo.rotateY(-Math.PI / 2);
+  // Left & right spoked wheels with lethal bronze axle scythes!
+  for (const sx of [-1, 1]) {
+    const wx = sx * 0.30;
+    parts.push({ geo: wheelRim, pos: [wx, 0.42, -0.02], rot: [0, Math.PI / 2, 0], mat: 'accent' });
+    parts.push({ geo: wheelHub, pos: [wx, 0.42, -0.02], mat: 'armor' });
+    parts.push({ geo: scythe, pos: [wx + sx * 0.11, 0.42, -0.02], rot: [0, 0, -sx * Math.PI / 2], mat: 'armor' });
+    for (let k = 0; k < 4; k++) {
+      parts.push({ geo: spoke, pos: [wx, 0.42, -0.02], rot: [(k / 4) * Math.PI, 0, 0], mat: 'accent' });
+    }
+  }
 
-  // Scalloped Peytral Armored Breastplate + Embossed Heraldic Chest Medallion
-  const peytralGeo = new THREE.SphereGeometry(0.185, 16, 12, 0, Math.PI, 0, Math.PI * 0.68);
-  peytralGeo.rotateX(0.35);
-  const chestGemGeo = new THREE.OctahedronGeometry(0.052, 0);
-
-  // Sweeping Bridle Reins (left & right curved gold-trimmed reins from muzzle bit to collar!)
-  const reinCurveL = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.13, 0.85, 0.25),
-    new THREE.Vector3(-0.16, 0.72, 0.14),
-    new THREE.Vector3(-0.17, 0.56, 0.02),
-    new THREE.Vector3(-0.18, 0.38, -0.08),
-  ]);
-  const reinCurveR = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.13, 0.85, 0.25),
-    new THREE.Vector3(0.16, 0.72, 0.14),
-    new THREE.Vector3(0.17, 0.56, 0.02),
-    new THREE.Vector3(0.18, 0.38, -0.08),
-  ]);
-  const reinGeoL = new THREE.TubeGeometry(reinCurveL, 12, 0.014, 6, false);
-  const reinGeoR = new THREE.TubeGeometry(reinCurveR, 12, 0.014, 6, false);
-
-  const eyeGeo = new THREE.SphereGeometry(0.034, 10, 10);
-  const browGeo = new THREE.BoxGeometry(0.045, 0.022, 0.11);
-  const bossGeo = new THREE.CylinderGeometry(0.038, 0.046, 0.024, 12);
-  bossGeo.rotateZ(Math.PI / 2);
-  const hornGeo = new THREE.ConeGeometry(0.036, 0.24, 8);
-  const collarGeo = new THREE.TorusGeometry(0.242, 0.028, 10, 28);
-
-  const res = {
-    height: 1.48,
-    parts: [
-      { geo: pedestal, mat: 'body' },
-      { geo: horseGeo, mat: 'body' },
-      { geo: chamfronGeo, mat: 'armor' },
-      { geo: maneGeo, mat: 'accent' },
-      // Twin alert ears
-      { geo: earGeo, pos: [-0.068, 1.32, 0.02], rot: [0.18, 0, 0.20], mat: 'body' },
-      { geo: earGeo, pos: [0.068, 1.32, 0.02], rot: [0.18, 0, -0.20], mat: 'body' },
-      // 4 Articulated neck crinet armor plates
-      { geo: crinetGeo, pos: [0, 0.96, -0.08], rot: [1.15, 0, Math.PI * 0.92], mat: 'armor' },
-      { geo: crinetGeo, pos: [0, 0.80, -0.10], rot: [1.32, 0, Math.PI * 0.92], mat: 'armor' },
-      { geo: crinetGeo, pos: [0, 0.64, -0.08], rot: [1.45, 0, Math.PI * 0.92], mat: 'armor' },
-      { geo: crinetGeo, pos: [0, 0.48, -0.04], rot: [1.55, 0, Math.PI * 0.92], mat: 'accent' },
-      // Peytral chest armor & emblem
-      { geo: collarGeo, pos: [0, 0.325, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      { geo: peytralGeo, pos: [0, 0.50, 0.135], scale: [1.08, 1.18, 0.88], mat: 'armor' },
-      { geo: chestGemGeo, pos: [0, 0.52, 0.285], scale: [0.9, 1.25, 0.6], mat: 'core' },
-      // Forehead war-spire, armored brows, glowing eyes, cheek bosses & sweeping reins
-      { geo: hornGeo, pos: [0, 1.22, 0.20], rot: [0.85, 0, 0], mat: 'accent' },
-      { geo: browGeo, pos: [-0.118, 1.07, 0.16], rot: [0.22, 0.15, -0.22], mat: 'accent' },
-      { geo: browGeo, pos: [0.118, 1.07, 0.16], rot: [0.22, -0.15, 0.22], mat: 'accent' },
-      { geo: eyeGeo, pos: [-0.122, 1.03, 0.16], scale: [0.7, 0.85, 1.3], mat: 'core' },
-      { geo: eyeGeo, pos: [0.122, 1.03, 0.16], scale: [0.7, 0.85, 1.3], mat: 'core' },
-      { geo: bossGeo, pos: [-0.132, 0.85, 0.25], mat: 'accent' },
-      { geo: bossGeo, pos: [0.132, 0.85, 0.25], mat: 'accent' },
-      { geo: reinGeoL, mat: 'accent' },
-      { geo: reinGeoR, mat: 'accent' },
-    ],
-  };
-  blueprintCache.set('n', res);
+  const res = { height: 1.56, parts };
+  blueprintCache.set('r_b', res);
   return res;
 }
 
-// ==================== BISHOP: HIGH INQUISITOR / BATTLE-ARCANIST ====================
-function getBishopBlueprint() {
-  if (blueprintCache.has('b')) return blueprintCache.get('b');
+// Shared helper: sculpted warhorse body + legs + arched neck + head for BOTH mounted riders!
+function buildHorseParts({ caparison = true } = {}) {
+  const plinth = getPlinthGeo(0.37);
+  const barrel = new THREE.CapsuleGeometry(0.15, 0.34, 8, 14);
+  barrel.rotateX(Math.PI / 2);
+  const leg = new THREE.CylinderGeometry(0.042, 0.032, 0.36, 8);
+  const neck = new THREE.CylinderGeometry(0.085, 0.125, 0.38, 12);
+  const head = new THREE.BoxGeometry(0.13, 0.15, 0.29);
+  const ear = new THREE.ConeGeometry(0.026, 0.095, 6);
+  const tail = new THREE.ConeGeometry(0.055, 0.30, 8);
+  const caparisonCloth = new THREE.BoxGeometry(0.33, 0.25, 0.56);
+  const saddle = new THREE.BoxGeometry(0.22, 0.08, 0.22);
 
+  const parts = [
+    { geo: plinth, mat: 'body' },
+    // 4 legs planted on plinth (front leg slightly raised/charging!)
+    { geo: leg, pos: [-0.095, 0.30, 0.18], rot: [-0.28, 0, 0], mat: 'body' },
+    { geo: leg, pos: [0.095, 0.31, 0.16], rot: [0.18, 0, 0], mat: 'body' },
+    { geo: leg, pos: [-0.095, 0.29, -0.18], rot: [0.16, 0, 0], mat: 'body' },
+    { geo: leg, pos: [0.095, 0.29, -0.18], rot: [0.16, 0, 0], mat: 'body' },
+    // Horse torso, arched neck, head, ears & tail
+    { geo: barrel, pos: [0, 0.50, 0.0], mat: 'body' },
+    { geo: neck, pos: [0, 0.72, 0.21], rot: [0.42, 0, 0], mat: 'body' },
+    { geo: head, pos: [0, 0.88, 0.33], rot: [0.38, 0, 0], mat: caparison ? 'armor' : 'body' },
+    { geo: ear, pos: [-0.045, 0.99, 0.25], rot: [0.15, 0, 0.18], mat: 'body' },
+    { geo: ear, pos: [0.045, 0.99, 0.25], rot: [0.15, 0, -0.18], mat: 'body' },
+    { geo: tail, pos: [0, 0.42, -0.32], rot: [0.45, 0, 0], mat: 'armor' },
+    { geo: saddle, pos: [0, 0.65, -0.02], mat: 'accent' },
+  ];
+  if (caparison) {
+    parts.push({ geo: caparisonCloth, pos: [0, 0.48, 0.02], mat: 'cloth' });
+  }
+  return parts;
+}
+
+// ============================================================================
+// 3A. WHITE KNIGHT: WESTERN MOUNTED KNIGHT (Man on Horse with Lance, Shield & Greathelm!)
+// ============================================================================
+function getWhiteKnightBlueprint() {
+  if (blueprintCache.has('n_w')) return blueprintCache.get('n_w');
+
+  const parts = buildHorseParts({ caparison: true });
+
+  // Armored Western Knight Rider seated firmly in the saddle!
+  const riderTorso = new THREE.CylinderGeometry(0.115, 0.10, 0.34, 14);
+  const riderHead = new THREE.CylinderGeometry(0.088, 0.096, 0.17, 14);
+  const helmCrown = new THREE.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const visorBar = new THREE.BoxGeometry(0.14, 0.025, 0.04);
+  const plume = new THREE.ConeGeometry(0.045, 0.22, 8);
+  const pauldron = getPauldronGeo();
+
+  // Couched jousting lance with pennon flag + heater shield
+  const lance = new THREE.CylinderGeometry(0.010, 0.028, 1.32, 10);
+  const lanceGuard = new THREE.ConeGeometry(0.068, 0.14, 10);
+  const lanceFlag = new THREE.BoxGeometry(0.016, 0.14, 0.24);
+  const shield = new THREE.BoxGeometry(0.036, 0.32, 0.22);
+  const shieldCross = new THREE.BoxGeometry(0.044, 0.22, 0.04);
+
+  parts.push(
+    { geo: riderTorso, pos: [0, 0.85, -0.02], mat: 'armor' },
+    { geo: pauldron, pos: [-0.125, 0.98, -0.02], rot: [0, 0, 0.48], scale: [0.75, 0.72, 0.78], mat: 'armor' },
+    { geo: pauldron, pos: [0.125, 0.98, -0.02], rot: [0, 0, -0.48], scale: [0.75, 0.72, 0.78], mat: 'armor' },
+    // Greathelm + visor slit + flowing royal plume
+    { geo: riderHead, pos: [0, 1.11, -0.01], mat: 'armor' },
+    { geo: helmCrown, pos: [0, 1.19, -0.01], mat: 'accent' },
+    { geo: visorBar, pos: [0, 1.12, 0.075], mat: 'core' },
+    { geo: plume, pos: [0, 1.24, -0.10], rot: [-0.95, 0, 0], mat: 'cloth' },
+    // Left heater shield with gold cross
+    { geo: shield, pos: [-0.16, 0.86, 0.05], rot: [0, 0.22, 0], mat: 'cloth' },
+    { geo: shieldCross, pos: [-0.17, 0.86, 0.05], rot: [0, 0.22, 0], mat: 'accent' },
+    // Right upright/angled tournament lance + royal pennon!
+    { geo: lance, pos: [0.19, 1.05, 0.16], rot: [0.42, 0, -0.05], mat: 'accent' },
+    { geo: lanceGuard, pos: [0.18, 0.78, 0.03], rot: [0.42, 0, -0.05], mat: 'armor' },
+    { geo: lanceFlag, pos: [0.20, 1.44, 0.34], rot: [0.42, 0, -0.05], mat: 'cloth' },
+  );
+
+  const res = { height: 1.56, parts };
+  blueprintCache.set('n_w', res);
+  return res;
+}
+
+// ============================================================================
+// 3B. BLACK KNIGHT: STEPPE COSSACK HORSEMAN (Fur Papakha Hat, Chokha & Raised Shashka Saber!)
+// ============================================================================
+function getBlackKnightBlueprint() {
+  if (blueprintCache.has('n_b')) return blueprintCache.get('n_b');
+
+  const parts = buildHorseParts({ caparison: false });
+
+  // Crimson steppe saddlecloth
+  const saddleCloth = new THREE.BoxGeometry(0.32, 0.18, 0.36);
+
+  // Cossack Rider in belted Chokha coat + chest bandolier cartridge bars
+  const riderTorso = new THREE.CylinderGeometry(0.11, 0.115, 0.35, 14);
+  const riderBelt = new THREE.TorusGeometry(0.112, 0.018, 8, 18);
+  const bandolier = new THREE.BoxGeometry(0.18, 0.075, 0.035);
+  const riderHead = new THREE.SphereGeometry(0.088, 12, 10);
+  const mustache = new THREE.BoxGeometry(0.11, 0.022, 0.035);
+
+  // Iconic tall cylindrical Cossack Fur Papakha Hat + drooping crimson cloth tail!
+  const papakha = new THREE.CylinderGeometry(0.105, 0.098, 0.20, 16);
+  const papakhaTop = new THREE.ConeGeometry(0.088, 0.16, 12);
+  const cloak = new THREE.BoxGeometry(0.24, 0.36, 0.045);
+
+  // Raised curved Cossack Shashka Saber held high for a cavalry charge!
+  const saber = getCurvedBladeGeo(0.68, 0.16, 0.046);
+  const hilt = new THREE.CylinderGeometry(0.018, 0.020, 0.14, 8);
+  const arm = new THREE.CylinderGeometry(0.036, 0.032, 0.24, 8);
+
+  parts.push(
+    { geo: saddleCloth, pos: [0, 0.56, -0.02], mat: 'cloth' },
+    { geo: riderTorso, pos: [0, 0.85, -0.03], mat: 'cloth' },
+    { geo: riderBelt, pos: [0, 0.74, -0.03], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: bandolier, pos: [0, 0.90, 0.085], mat: 'accent' },
+    { geo: cloak, pos: [0, 0.82, -0.16], rot: [0.28, 0, 0], mat: 'armor' },
+    // Cossack head, mustache & tall Fur Papakha with drooping crimson crown!
+    { geo: riderHead, pos: [0, 1.09, -0.02], mat: 'body' },
+    { geo: mustache, pos: [0, 1.06, 0.068], mat: 'accent' },
+    { geo: papakha, pos: [0, 1.22, -0.02], mat: 'armor' },
+    { geo: papakhaTop, pos: [0.04, 1.32, -0.06], rot: [-0.55, 0, -0.42], mat: 'cloth' },
+    // Raised arm & gleaming curved Shashka saber!
+    { geo: arm, pos: [0.16, 1.02, 0.02], rot: [0.25, 0, -0.65], mat: 'cloth' },
+    { geo: hilt, pos: [0.24, 1.12, 0.05], rot: [0.15, 0, -0.35], mat: 'accent' },
+    { geo: saber, pos: [0.26, 1.17, 0.06], rot: [0.12, 0.2, -0.30], mat: 'armor' },
+  );
+
+  const res = { height: 1.62, parts };
+  blueprintCache.set('n_b', res);
+  return res;
+}
+
+// ============================================================================
+// 4A. WHITE BISHOP: WESTERN PRIEST / CLERIC (Mitre, Stole Cross, Book & Pastoral Crozier!)
+// ============================================================================
+function getWhiteBishopBlueprint() {
+  if (blueprintCache.has('b_w')) return blueprintCache.get('b_w');
+
+  // Tall flowing priestly alb & chasuble robe
   const body = smoothLathe([
-    [0.0, 0.0],
-    [0.365, 0.0],
-    [0.37, 0.042],
-    [0.335, 0.078],
-    [0.345, 0.105],
-    [0.28, 0.175],
-    [0.245, 0.27],
-    [0.17, 0.49],
-    [0.14, 0.73],
-    [0.175, 0.78],
-    [0.24, 0.845], // grand sculpted mantle collar
-    [0.145, 0.905],
-    [0.135, 0.955],
-    [0.188, 1.02], // mitre headband
-    [0.0, 1.02],
-  ], 32);
+    [0.0, 0.0], [0.355, 0.0], [0.36, 0.04], [0.32, 0.07], [0.33, 0.095],
+    [0.275, 0.16], [0.24, 0.34], [0.195, 0.56], [0.215, 0.74], [0.175, 0.84],
+    [0.115, 0.90], [0.125, 1.02], [0.09, 1.09], [0.0, 1.10],
+  ], 28);
 
-  // Twin-Peaked Curved Gothic Mitre with open center cleft
-  const mitreHalfShape = new THREE.Shape();
-  mitreHalfShape.moveTo(-0.16, 0.0);
-  mitreHalfShape.bezierCurveTo(-0.20, 0.15, -0.16, 0.32, 0.0, 0.47);
-  mitreHalfShape.bezierCurveTo(0.16, 0.32, 0.20, 0.15, 0.16, 0.0);
-  mitreHalfShape.closePath();
-  const mitreLeafGeo = extrudeCentered(mitreHalfShape, 0.048, 0.015, 0.012, 3, 20);
+  // Iconic tall cleft Episcopal/Papal Mitre (front & back peak!)
+  const mitreShape = new THREE.Shape();
+  mitreShape.moveTo(-0.15, 0);
+  mitreShape.quadraticCurveTo(-0.17, 0.22, 0, 0.44);
+  mitreShape.quadraticCurveTo(0.17, 0.22, 0.15, 0);
+  mitreShape.closePath();
+  const mitrePeak = extrudeCentered(mitreShape, 0.068, 0.012, 0.010, 2, 14);
+  const mitreBand = new THREE.TorusGeometry(0.145, 0.020, 8, 22);
 
-  // Flowing Liturgical Front Stole Sash + Sculpted Shoulder Shawl Mantle Wings
-  const stoleGeo = new THREE.BoxGeometry(0.085, 0.66, 0.042);
-  const shawlShape = new THREE.Shape();
-  shawlShape.moveTo(0, 0.09);
-  shawlShape.bezierCurveTo(0.15, 0.12, 0.25, 0.02, 0.26, -0.18);
-  shawlShape.quadraticCurveTo(0.14, -0.11, 0.05, -0.24);
-  shawlShape.lineTo(0, -0.05);
-  shawlShape.closePath();
-  const shawlGeo = extrudeCentered(shawlShape, 0.038, 0.012, 0.010, 3, 18);
+  // Royal blue & gold liturgical stole sash + golden chest cross
+  const stole = new THREE.BoxGeometry(0.14, 0.66, 0.036);
+  const crossV = new THREE.BoxGeometry(0.034, 0.22, 0.03);
+  const crossH = new THREE.BoxGeometry(0.14, 0.034, 0.03);
+  const book = new THREE.BoxGeometry(0.15, 0.19, 0.055);
+  const collar = new THREE.TorusGeometry(0.175, 0.026, 8, 22);
 
-  // Floating Arcane Teardrop Relic + Twin Orbital Halo Rings inside Mitre Cleft
-  const relicGeo = new THREE.OctahedronGeometry(0.092, 1);
-  const haloRingGeo = new THREE.TorusGeometry(0.115, 0.012, 8, 24);
-  const chestGemGeo = new THREE.OctahedronGeometry(0.046, 0);
-
-  // Grand Battle-Crosier Crescent Staff + Floating Mana Orb cradled inside!
-  const staffShaft = new THREE.CylinderGeometry(0.016, 0.020, 1.38, 12);
-  const staffCollar = new THREE.TorusGeometry(0.032, 0.012, 8, 16);
-  const crosierShape = new THREE.Shape();
-  crosierShape.absarc(0, 0, 0.125, -Math.PI * 0.38, Math.PI * 1.18, false);
-  crosierShape.absarc(0.018, 0, 0.076, Math.PI * 1.18, -Math.PI * 0.38, true);
-  crosierShape.closePath();
-  const crosierHeadGeo = extrudeCentered(crosierShape, 0.024, 0.007, 0.007, 2, 20);
-  const staffOrbGeo = new THREE.OctahedronGeometry(0.042, 0);
-
-  const headbandGeo = new THREE.TorusGeometry(0.192, 0.024, 10, 28);
-  const collarRingGeo = new THREE.TorusGeometry(0.235, 0.020, 10, 28);
+  // Grand golden shepherd's Pastoral Crozier (curved spiral hook staff!)
+  const staff = new THREE.CylinderGeometry(0.015, 0.019, 1.48, 10);
+  const hook = new THREE.TorusGeometry(0.095, 0.020, 8, 18, Math.PI * 1.45);
+  const gem = new THREE.OctahedronGeometry(0.048, 0);
 
   const res = {
-    height: 1.60,
+    height: 1.66,
     parts: [
       { geo: body, mat: 'body' },
-      { geo: collarRingGeo, pos: [0, 0.84, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      { geo: headbandGeo, pos: [0, 1.01, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      // Front liturgical stole & chest reliquary jewel
-      { geo: stoleGeo, pos: [0, 0.49, 0.16], rot: [-0.14, 0, 0], mat: 'accent' },
-      { geo: chestGemGeo, pos: [0, 0.78, 0.215], scale: [1.0, 1.35, 0.65], mat: 'core' },
-      // Twin-peaked gothic mitre + floating relic + orbital arcane halo
-      { geo: mitreLeafGeo, pos: [0, 1.01, 0.078], rot: [0.16, 0, 0], mat: 'body' },
-      { geo: mitreLeafGeo, pos: [0, 1.01, -0.078], rot: [-0.16, 0, 0], mat: 'armor' },
-      { geo: relicGeo, pos: [0, 1.27, 0], scale: [0.78, 1.52, 0.78], mat: 'core' },
-      { geo: haloRingGeo, pos: [0, 1.27, 0], rot: [0.45, 0.35, 0], mat: 'accent' },
-      // Sweeping shoulder shawl mantle wings
-      { geo: shawlGeo, pos: [0.115, 0.81, -0.02], rot: [0, -0.28, 0], mat: 'armor' },
-      { geo: shawlGeo, pos: [-0.115, 0.81, -0.02], rot: [0, Math.PI + 0.28, 0], mat: 'armor' },
-      // Grand battle-crosier staff + collar + crescent head + floating mana crystal
-      { geo: staffShaft, pos: [0.245, 0.70, 0.05], rot: [0.04, 0, -0.07], mat: 'accent' },
-      { geo: staffCollar, pos: [0.278, 1.26, 0.07], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-      { geo: crosierHeadGeo, pos: [0.305, 1.44, 0.075], rot: [0, 0.4, -0.07], mat: 'accent' },
-      { geo: staffOrbGeo, pos: [0.305, 1.44, 0.075], scale: [0.9, 1.25, 0.9], mat: 'core' },
+      { geo: collar, pos: [0, 0.85, 0], rot: [Math.PI / 2, 0, 0], mat: 'cloth' },
+      { geo: stole, pos: [0, 0.48, 0.19], rot: [-0.08, 0, 0], mat: 'cloth' },
+      { geo: crossV, pos: [0, 0.68, 0.215], mat: 'accent' },
+      { geo: crossH, pos: [0, 0.72, 0.215], mat: 'accent' },
+      // Sacred Scripture book held on left
+      { geo: book, pos: [-0.18, 0.62, 0.14], rot: [0.22, 0.45, 0.12], mat: 'accent' },
+      // Tall cleft Mitre (front & rear peaks with clear cleft!)
+      { geo: mitreBand, pos: [0, 1.07, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      { geo: mitrePeak, pos: [0, 1.08, 0.055], rot: [0.14, 0, 0], mat: 'body' },
+      { geo: mitrePeak, pos: [0, 1.08, -0.055], rot: [-0.14, 0, 0], mat: 'cloth' },
+      { geo: gem, pos: [0, 1.24, 0.11], mat: 'core' },
+      // Shepherd's golden Pastoral Crozier staff
+      { geo: staff, pos: [0.24, 0.78, 0.02], rot: [0.04, 0, -0.05], mat: 'accent' },
+      { geo: hook, pos: [0.27, 1.56, 0.04], rot: [0, 0.35, -0.25], mat: 'accent' },
+      { geo: gem, pos: [0.27, 1.56, 0.04], scale: [0.85, 0.85, 0.85], mat: 'core' },
     ],
   };
-  blueprintCache.set('b', res);
+  blueprintCache.set('b_w', res);
   return res;
 }
 
-// ==================== QUEEN: SOVEREIGN VALKYRIE EMPRESS ====================
-function getQueenBlueprint() {
-  if (blueprintCache.has('q')) return blueprintCache.get('q');
+// ============================================================================
+// 4B. BLACK BISHOP: DARK INQUISITOR (Pointed Hooded Cowl, High Collar & Spiked Staff!)
+// ============================================================================
+function getBlackBishopBlueprint() {
+  if (blueprintCache.has('b_b')) return blueprintCache.get('b_b');
 
+  // Tall austere hooded inquisitor robe
   const body = smoothLathe([
-    [0.0, 0.0],
-    [0.395, 0.0],
-    [0.40, 0.048],
-    [0.36, 0.088],
-    [0.37, 0.115],
-    [0.305, 0.185],
-    [0.275, 0.29],
-    [0.198, 0.52], // graceful armored waist
-    [0.148, 0.78],
-    [0.17, 0.88],
-    [0.252, 0.98], // sculpted corset gorget
-    [0.158, 1.07],
-    [0.18, 1.20],
-    [0.268, 1.36], // crown circlet flare
-    [0.225, 1.40],
-    [0.142, 1.32],
-    [0.0, 1.33],
-  ], 36);
+    [0.0, 0.0], [0.355, 0.0], [0.36, 0.04], [0.32, 0.07], [0.33, 0.095],
+    [0.275, 0.16], [0.24, 0.38], [0.19, 0.60], [0.23, 0.80], [0.19, 0.90],
+    [0.12, 0.96], [0.125, 1.06], [0.08, 1.13], [0.0, 1.14],
+  ], 26);
 
-  const parts = [{ geo: body, mat: 'body' }];
+  // Iconic menacing deep Pointed Inquisitor Hood & wide high collar mantle!
+  const hoodCone = new THREE.ConeGeometry(0.21, 0.48, 16);
+  const hoodBrim = new THREE.CylinderGeometry(0.21, 0.25, 0.05, 18);
+  const highCollar = new THREE.CylinderGeometry(0.25, 0.18, 0.22, 16, 1, false, Math.PI * 0.3, Math.PI * 1.4);
+  const eyeGlow = new THREE.SphereGeometry(0.026, 8, 8);
+  const maskPlate = new THREE.BoxGeometry(0.11, 0.14, 0.04);
 
-  // Sweeping DOUBLE-TIERED Multi-Feathered Valkyrie Wings (upper primary + lower secondary pinions!)
-  const wingShape = new THREE.Shape();
-  wingShape.moveTo(0, 0);
-  wingShape.bezierCurveTo(0.11, 0.20, 0.26, 0.40, 0.38, 0.49);
-  wingShape.quadraticCurveTo(0.27, 0.29, 0.31, 0.24);
-  wingShape.quadraticCurveTo(0.20, 0.13, 0.24, 0.08);
-  wingShape.quadraticCurveTo(0.13, 0.01, 0.16, -0.07);
-  wingShape.quadraticCurveTo(0.06, -0.10, 0, -0.06);
-  wingShape.closePath();
-  const wingGeo = extrudeCentered(wingShape, 0.026, 0.008, 0.008, 2, 20);
+  // Crimson inquisitor mantle & iron chain sash
+  const mantle = new THREE.BoxGeometry(0.32, 0.62, 0.06);
+  const ironCrossV = new THREE.BoxGeometry(0.036, 0.26, 0.032);
+  const ironCrossH = new THREE.BoxGeometry(0.18, 0.036, 0.032);
 
-  // Upper primary Valkyrie wings
-  parts.push({ geo: wingGeo, pos: [0.125, 1.00, -0.105], rot: [-0.14, -0.45, 0.05], mat: 'armor' });
-  parts.push({ geo: wingGeo, pos: [-0.125, 1.00, -0.105], rot: [-0.14, Math.PI + 0.45, -0.05], mat: 'armor' });
-  // Lower secondary gilded feathered pinions
-  parts.push({ geo: wingGeo, pos: [0.11, 0.84, -0.12], rot: [-0.18, -0.58, -0.32], scale: [0.76, 0.72, 0.85], mat: 'accent' });
-  parts.push({ geo: wingGeo, pos: [-0.11, 0.84, -0.12], rot: [-0.18, Math.PI + 0.58, 0.32], scale: [0.76, 0.72, 0.85], mat: 'accent' });
+  // Tall iron-spiked Inquisitorial Censer-Staff topped with glowing ruby flame!
+  const staff = new THREE.CylinderGeometry(0.017, 0.020, 1.54, 10);
+  const staffCrown = new THREE.TorusGeometry(0.09, 0.018, 8, 14);
+  const staffSpike = new THREE.ConeGeometry(0.032, 0.18, 6);
+  const ruby = new THREE.OctahedronGeometry(0.056, 0);
 
-  // Radiant Sovereign Runeblade / Scepter planted beside her flank!
-  const bladeShape = new THREE.Shape();
-  bladeShape.moveTo(0, -0.42);
-  bladeShape.lineTo(0.036, -0.34);
-  bladeShape.lineTo(0.028, 0.32);
-  bladeShape.lineTo(0, 0.46);
-  bladeShape.lineTo(-0.028, 0.32);
-  bladeShape.lineTo(-0.036, -0.34);
-  bladeShape.closePath();
-  const runebladeGeo = extrudeCentered(bladeShape, 0.016, 0.005, 0.005, 2, 8);
-  const guardGeo = new THREE.BoxGeometry(0.18, 0.028, 0.032);
-  const hiltGeo = new THREE.CylinderGeometry(0.016, 0.018, 0.16, 8);
-  const pommelGeo = new THREE.OctahedronGeometry(0.032, 0);
-  parts.push({ geo: runebladeGeo, pos: [0.27, 0.62, 0.11], rot: [0.06, -0.3, -0.06], mat: 'core' });
-  parts.push({ geo: guardGeo, pos: [0.29, 1.04, 0.12], rot: [0.06, -0.3, -0.06], mat: 'accent' });
-  parts.push({ geo: hiltGeo, pos: [0.296, 1.13, 0.125], rot: [0.06, -0.3, -0.06], mat: 'armor' });
-  parts.push({ geo: pommelGeo, pos: [0.302, 1.22, 0.13], mat: 'accent' });
+  const res = {
+    height: 1.70,
+    parts: [
+      { geo: body, mat: 'body' },
+      { geo: mantle, pos: [0, 0.50, -0.17], rot: [0.14, 0, 0], mat: 'cloth' },
+      { geo: highCollar, pos: [0, 0.94, -0.02], mat: 'cloth' },
+      // Iron inquisitor cross across chest
+      { geo: ironCrossV, pos: [0, 0.66, 0.20], mat: 'accent' },
+      { geo: ironCrossH, pos: [0, 0.70, 0.20], mat: 'accent' },
+      // Deep hooded cowl + wide inquisitor brim + eerie mask with glowing eyes!
+      { geo: hoodBrim, pos: [0, 1.07, 0], mat: 'armor' },
+      { geo: hoodCone, pos: [0, 1.32, -0.03], rot: [-0.14, 0, 0], mat: 'cloth' },
+      { geo: maskPlate, pos: [0, 1.00, 0.105], mat: 'armor' },
+      { geo: eyeGlow, pos: [-0.036, 1.02, 0.128], mat: 'core' },
+      { geo: eyeGlow, pos: [0.036, 1.02, 0.128], mat: 'core' },
+      // Spiked Inquisitorial Staff + glowing brazier core
+      { geo: staff, pos: [0.24, 0.80, 0.02], rot: [0.04, 0, -0.05], mat: 'armor' },
+      { geo: staffCrown, pos: [0.28, 1.54, 0.05], mat: 'accent' },
+      { geo: staffSpike, pos: [0.28, 1.69, 0.05], mat: 'armor' },
+      { geo: ruby, pos: [0.28, 1.54, 0.05], mat: 'core' },
+    ],
+  };
+  blueprintCache.set('b_b', res);
+  return res;
+}
 
-  // Sculpted 8-Petal Curved Fleur-de-Lis Coronet Spires + 8 Jeweled Pearl-Orbs on Spire Tips!
-  const petalShape = new THREE.Shape();
-  petalShape.moveTo(-0.042, 0);
-  petalShape.quadraticCurveTo(-0.028, 0.12, 0, 0.26);
-  petalShape.quadraticCurveTo(0.028, 0.12, 0.042, 0);
-  petalShape.closePath();
-  const petalGeo = extrudeCentered(petalShape, 0.022, 0.006, 0.006, 2, 12);
-  const pearlGeo = new THREE.SphereGeometry(0.026, 8, 8);
+// ============================================================================
+// 5A. WHITE QUEEN: WESTERN EUROPEAN QUEEN (Fleur-de-Lis Crown, Royal Gown, Scepter & Orb!)
+// ============================================================================
+function getWhiteQueenBlueprint() {
+  if (blueprintCache.has('q_w')) return blueprintCache.get('q_w');
+
+  // Elegant sculpted royal European gown silhouette
+  const body = smoothLathe([
+    [0.0, 0.0], [0.39, 0.0], [0.395, 0.045], [0.35, 0.08], [0.36, 0.11],
+    [0.32, 0.22], [0.27, 0.45], [0.16, 0.72], [0.185, 0.77], [0.165, 0.80],
+    [0.215, 0.96], [0.19, 1.05], [0.11, 1.12], [0.135, 1.24], [0.11, 1.32], [0.0, 1.34],
+  ], 30);
+
+  // Sweeping royal cobalt velvet mantle cape & corseted bodice panel
+  const cape = new THREE.CylinderGeometry(0.20, 0.37, 0.92, 16, 1, false, Math.PI * 0.45, Math.PI * 1.1);
+  const ruff = new THREE.TorusGeometry(0.155, 0.028, 8, 22);
+  const waistBand = new THREE.TorusGeometry(0.175, 0.022, 8, 24);
+  const crownBand = new THREE.TorusGeometry(0.145, 0.022, 8, 24);
+  const spire = new THREE.ConeGeometry(0.036, 0.22, 6);
+  const pearl = new THREE.SphereGeometry(0.028, 10, 8);
+  const brooch = new THREE.OctahedronGeometry(0.052, 0);
+
+  // Sovereign Scepter (right) & Royal Globus Cruciger Orb (left)
+  const scepter = new THREE.CylinderGeometry(0.015, 0.019, 1.28, 10);
+  const scepterGem = new THREE.OctahedronGeometry(0.056, 0);
+  const orb = new THREE.SphereGeometry(0.072, 12, 10);
+  const orbCross = new THREE.BoxGeometry(0.022, 0.09, 0.022);
+
+  const parts = [
+    { geo: body, mat: 'body' },
+    { geo: cape, pos: [0, 0.56, -0.02], mat: 'cloth' },
+    { geo: waistBand, pos: [0, 0.77, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: ruff, pos: [0, 1.11, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: brooch, pos: [0, 0.96, 0.215], mat: 'core' },
+    // Crown band + 8-point Fleur-de-Lis spires topped with pearls
+    { geo: crownBand, pos: [0, 1.33, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: brooch, pos: [0, 1.54, 0], scale: [1.1, 1.4, 1.1], mat: 'core' },
+    // Sovereign Scepter & Royal Orb
+    { geo: scepter, pos: [0.27, 0.72, 0.05], rot: [0.05, 0, -0.08], mat: 'accent' },
+    { geo: scepterGem, pos: [0.32, 1.40, 0.08], mat: 'core' },
+    { geo: orb, pos: [-0.22, 0.86, 0.14], mat: 'accent' },
+    { geo: orbCross, pos: [-0.22, 0.96, 0.14], mat: 'accent' },
+  ];
 
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     parts.push({
-      geo: petalGeo,
-      pos: [Math.cos(a) * 0.23, 1.37, Math.sin(a) * 0.23],
-      rot: [Math.sin(a) * 0.26, -a + Math.PI / 2, -Math.cos(a) * 0.26],
-      mat: i % 2 === 0 ? 'accent' : 'armor',
+      geo: spire,
+      pos: [Math.cos(a) * 0.145, 1.44, Math.sin(a) * 0.145],
+      rot: [Math.sin(a) * 0.28, 0, -Math.cos(a) * 0.28],
+      mat: 'accent',
     });
     parts.push({
-      geo: pearlGeo,
-      pos: [Math.cos(a) * 0.285, 1.62, Math.sin(a) * 0.285],
-      mat: i % 2 === 0 ? 'core' : 'accent',
+      geo: pearl,
+      pos: [Math.cos(a) * 0.175, 1.55, Math.sin(a) * 0.175],
+      mat: 'body',
     });
   }
 
-  // Ornate Girdle, Gorget Brooch Gem, Crown Circlet + Sovereign Star-Diamond Halo!
-  const crownBand = new THREE.TorusGeometry(0.252, 0.025, 10, 32);
-  const waistBand = new THREE.TorusGeometry(0.175, 0.022, 10, 28);
-  const gorgetBand = new THREE.TorusGeometry(0.235, 0.018, 8, 28);
-  const starCore = new THREE.OctahedronGeometry(0.118, 0);
-  const broochGem = new THREE.OctahedronGeometry(0.048, 0);
-  const haloGeo = new THREE.TorusGeometry(0.155, 0.014, 8, 24);
-
-  parts.push({ geo: crownBand, pos: [0, 1.37, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: waistBand, pos: [0, 0.77, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: gorgetBand, pos: [0, 0.98, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: broochGem, pos: [0, 0.94, 0.245], scale: [0.95, 1.35, 0.6], mat: 'core' });
-  parts.push({ geo: starCore, pos: [0, 1.60, 0], scale: [0.9, 1.52, 0.9], mat: 'core' });
-  parts.push({ geo: haloGeo, pos: [0, 1.60, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-
-  const res = { height: 1.80, parts };
-  blueprintCache.set('q', res);
+  const res = { height: 1.72, parts };
+  blueprintCache.set('q_w', res);
   return res;
 }
 
-// ==================== KING: IMPERATOR SOVEREIGN WARLORD ====================
-function getKingBlueprint() {
-  if (blueprintCache.has('k')) return blueprintCache.get('k');
+// ============================================================================
+// 5B. BLACK QUEEN: KHATUN (Steppe Empress — Tall Boqta Headdress, Deel Robe & Saber!)
+// ============================================================================
+function getBlackQueenBlueprint() {
+  if (blueprintCache.has('q_b')) return blueprintCache.get('q_b');
+
+  // Sweeping imperial Steppe Deel brocade robe
+  const body = smoothLathe([
+    [0.0, 0.0], [0.39, 0.0], [0.395, 0.045], [0.35, 0.08], [0.36, 0.11],
+    [0.32, 0.22], [0.27, 0.48], [0.18, 0.74], [0.20, 0.79], [0.185, 0.83],
+    [0.24, 0.98], [0.20, 1.07], [0.115, 1.13], [0.132, 1.24], [0.10, 1.31], [0.0, 1.32],
+  ], 30);
+
+  // Broad fur-trimmed crimson imperial Deel coat & gold-embossed shoulder mantle
+  const deelMantle = new THREE.CylinderGeometry(0.24, 0.36, 0.84, 16, 1, false, Math.PI * 0.35, Math.PI * 1.3);
+  const sash = new THREE.TorusGeometry(0.20, 0.028, 8, 22);
+  const shoulderPlaque = getPauldronGeo();
+
+  // UNMISTAKABLE TALL STEPPE EMPRESS BOQTA (BOGTAG) HEADDRESS!
+  // Base crown ring -> tall flared column -> wide ornate winged fan capital -> peacock feather plume!
+  const boqtaBase = new THREE.TorusGeometry(0.135, 0.024, 8, 20);
+  const boqtaShaft = new THREE.CylinderGeometry(0.115, 0.072, 0.34, 16);
+  const boqtaCap = new THREE.BoxGeometry(0.28, 0.095, 0.14);
+  const boqtaPlume = new THREE.ConeGeometry(0.055, 0.26, 8);
+  const pearlStrand = new THREE.CylinderGeometry(0.014, 0.014, 0.24, 6);
+  const gem = new THREE.OctahedronGeometry(0.055, 0);
+
+  // Curved Imperial Steppe Saber-Scepter
+  const saber = getCurvedBladeGeo(0.76, 0.16, 0.048);
+  const hilt = new THREE.CylinderGeometry(0.018, 0.022, 0.18, 8);
+
+  const res = {
+    height: 1.92,
+    parts: [
+      { geo: body, mat: 'body' },
+      { geo: deelMantle, pos: [0, 0.56, 0], mat: 'cloth' },
+      { geo: sash, pos: [0, 0.78, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      { geo: shoulderPlaque, pos: [-0.21, 0.98, 0], rot: [0, 0, 0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
+      { geo: shoulderPlaque, pos: [0.21, 0.98, 0], rot: [0, 0, -0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
+      { geo: gem, pos: [0, 0.95, 0.22], mat: 'core' },
+      // Iconic Tall Boqta Imperial Headdress + hanging pearl tassels + plume!
+      { geo: boqtaBase, pos: [0, 1.30, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      { geo: boqtaShaft, pos: [0, 1.48, 0], mat: 'cloth' },
+      { geo: boqtaCap, pos: [0, 1.66, 0], mat: 'accent' },
+      { geo: gem, pos: [0, 1.66, 0.08], mat: 'core' },
+      { geo: boqtaPlume, pos: [0, 1.82, -0.02], rot: [-0.18, 0, 0], mat: 'core' },
+      { geo: pearlStrand, pos: [-0.13, 1.18, 0.04], mat: 'accent' },
+      { geo: pearlStrand, pos: [0.13, 1.18, 0.04], mat: 'accent' },
+      // Imperial Curved Saber held at her flank
+      { geo: hilt, pos: [0.26, 0.72, 0.08], rot: [0.12, 0, -0.14], mat: 'accent' },
+      { geo: saber, pos: [0.28, 0.80, 0.09], rot: [0.10, 0.22, -0.14], mat: 'armor' },
+    ],
+  };
+  blueprintCache.set('q_b', res);
+  return res;
+}
+
+// ============================================================================
+// 6A. WHITE KING: WESTERN EUROPEAN KING (Closed Arched Crown, Cross Pattée & Broadsword!)
+// ============================================================================
+function getWhiteKingBlueprint() {
+  if (blueprintCache.has('k_w')) return blueprintCache.get('k_w');
 
   const body = smoothLathe([
-    [0.0, 0.0],
-    [0.425, 0.0],
-    [0.43, 0.052],
-    [0.39, 0.098],
-    [0.402, 0.125],
-    [0.33, 0.205],
-    [0.295, 0.31],
-    [0.22, 0.58],
-    [0.178, 0.90],
-    [0.295, 1.02], // grand imperial collar
-    [0.195, 1.12],
-    [0.222, 1.28],
-    [0.302, 1.46], // imperial diadem base
-    [0.258, 1.54],
-    [0.155, 1.59],
-    [0.0, 1.61],
-  ], 36);
+    [0.0, 0.0], [0.415, 0.0], [0.42, 0.048], [0.375, 0.085], [0.388, 0.12],
+    [0.325, 0.20], [0.275, 0.44], [0.215, 0.70], [0.245, 0.76], [0.225, 0.80],
+    [0.29, 1.02], [0.265, 1.14], [0.16, 1.22], [0.165, 1.38], [0.145, 1.46], [0.0, 1.48],
+  ], 30);
 
-  const parts = [{ geo: body, mat: 'body' }];
-
-  // Curved Royal Armored Shoulder Pauldrons (4 cardinal contoured domes + embossed lion-boss studs!)
+  // Billowing royal cobalt mantle cape
+  const cape = new THREE.CylinderGeometry(0.26, 0.40, 1.06, 16, 1, false, Math.PI * 0.42, Math.PI * 1.16);
   const pauldron = getPauldronGeo();
-  const studBoss = new THREE.OctahedronGeometry(0.042, 0);
-  parts.push({ geo: pauldron, pos: [-0.255, 1.00, 0], rot: [0, 0, 0.62], scale: [1.4, 1.2, 1.3], mat: 'armor' });
-  parts.push({ geo: pauldron, pos: [0.255, 1.00, 0], rot: [0, 0, -0.62], scale: [1.4, 1.2, 1.3], mat: 'armor' });
-  parts.push({ geo: pauldron, pos: [0, 1.00, 0.225], rot: [0.58, 0, 0], scale: [1.18, 1.08, 1.12], mat: 'armor' });
-  parts.push({ geo: pauldron, pos: [0, 1.00, -0.225], rot: [-0.58, 0, 0], scale: [1.18, 1.08, 1.12], mat: 'armor' });
-  parts.push({ geo: studBoss, pos: [-0.355, 1.02, 0], scale: [0.7, 1.0, 1.0], mat: 'accent' });
-  parts.push({ geo: studBoss, pos: [0.355, 1.02, 0], scale: [0.7, 1.0, 1.0], mat: 'accent' });
+  const belt = new THREE.TorusGeometry(0.24, 0.025, 8, 24);
+  const crownBand = new THREE.TorusGeometry(0.185, 0.028, 10, 26);
+  const arch = new THREE.TorusGeometry(0.175, 0.020, 8, 18, Math.PI);
+  const orb = new THREE.SphereGeometry(0.068, 12, 10);
+  const crossV = new THREE.BoxGeometry(0.056, 0.26, 0.044);
+  const crossH = new THREE.BoxGeometry(0.22, 0.056, 0.044);
+  const visor = new THREE.TorusGeometry(0.162, 0.018, 8, 18, Math.PI * 0.62);
 
-  // MAJESTIC TWO-HANDED IMPERIAL GREATSWORD PLANTED UPRIGHT BEFORE THE WARLORD!
-  const gsBladeShape = new THREE.Shape();
-  gsBladeShape.moveTo(0, 0.0);
-  gsBladeShape.lineTo(0.056, 0.12);
-  gsBladeShape.lineTo(0.064, 0.72);
-  gsBladeShape.lineTo(-0.064, 0.72);
-  gsBladeShape.lineTo(-0.056, 0.12);
-  gsBladeShape.closePath();
-  const gsBladeGeo = extrudeCentered(gsBladeShape, 0.022, 0.006, 0.006, 2, 8);
-  const gsGuardShape = new THREE.Shape();
-  gsGuardShape.moveTo(-0.22, -0.02);
-  gsGuardShape.quadraticCurveTo(0, -0.055, 0.22, -0.02);
-  gsGuardShape.lineTo(0.24, 0.045);
-  gsGuardShape.quadraticCurveTo(0, 0.015, -0.24, 0.045);
-  gsGuardShape.closePath();
-  const gsGuardGeo = extrudeCentered(gsGuardShape, 0.036, 0.008, 0.008, 2, 12);
-  const gsGripGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.22, 10);
-  const gsPommelGeo = new THREE.OctahedronGeometry(0.048, 0);
-  const gsFullerGeo = new THREE.BoxGeometry(0.020, 0.56, 0.036);
+  // Two-handed European Broadsword planted upright in front!
+  const blade = new THREE.BoxGeometry(0.072, 0.82, 0.024);
+  const fuller = new THREE.BoxGeometry(0.024, 0.68, 0.032);
+  const guard = new THREE.BoxGeometry(0.32, 0.042, 0.045);
+  const grip = new THREE.CylinderGeometry(0.022, 0.024, 0.20, 8);
+  const pommel = new THREE.OctahedronGeometry(0.048, 0);
 
-  parts.push({ geo: gsBladeGeo, pos: [0, 0.08, 0.30], mat: 'armor' });
-  parts.push({ geo: gsFullerGeo, pos: [0, 0.46, 0.30], mat: 'core' });
-  parts.push({ geo: gsGuardGeo, pos: [0, 0.81, 0.30], mat: 'accent' });
-  parts.push({ geo: gsGripGeo, pos: [0, 0.94, 0.30], mat: 'body' });
-  parts.push({ geo: gsPommelGeo, pos: [0, 1.07, 0.30], scale: [1.0, 1.25, 0.85], mat: 'core' });
+  const parts = [
+    { geo: body, mat: 'body' },
+    { geo: cape, pos: [0, 0.62, -0.02], mat: 'cloth' },
+    { geo: belt, pos: [0, 0.76, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: visor, pos: [0, 1.32, 0.012], rot: [Math.PI / 2, 0, Math.PI * 0.19], mat: 'core' },
+    // Armored royal pauldrons
+    { geo: pauldron, pos: [-0.27, 1.10, 0], rot: [0, 0, 0.42], scale: [1.3, 1.05, 1.25], mat: 'armor' },
+    { geo: pauldron, pos: [0.27, 1.10, 0], rot: [0, 0, -0.42], scale: [1.3, 1.05, 1.25], mat: 'armor' },
+    // Closed Imperial Crown + Orb + Cross Pattée
+    { geo: crownBand, pos: [0, 1.46, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: arch, pos: [0, 1.47, 0], rot: [0, 0, 0], mat: 'accent' },
+    { geo: arch, pos: [0, 1.47, 0], rot: [0, Math.PI / 2, 0], mat: 'accent' },
+    { geo: orb, pos: [0, 1.66, 0], mat: 'core' },
+    { geo: crossV, pos: [0, 1.84, 0], mat: 'accent' },
+    { geo: crossH, pos: [0, 1.87, 0], mat: 'accent' },
+    // Majestic Planted Broadsword
+    { geo: blade, pos: [0, 0.50, 0.30], mat: 'armor' },
+    { geo: fuller, pos: [0, 0.54, 0.304], mat: 'core' },
+    { geo: guard, pos: [0, 0.92, 0.30], mat: 'accent' },
+    { geo: grip, pos: [0, 1.03, 0.30], mat: 'cloth' },
+    { geo: pommel, pos: [0, 1.15, 0.30], mat: 'accent' },
+  ];
 
-  // Glowing Greathelm Visor Eyes beneath Imperial Crown Diadem
-  const kingVisorGeo = new THREE.TorusGeometry(0.215, 0.018, 8, 22, Math.PI * 0.58);
-  parts.push({ geo: kingVisorGeo, pos: [0, 1.25, 0.015], rot: [Math.PI / 2, 0, Math.PI * 0.21], mat: 'core' });
-
-  // Closed Imperial Arched Crown Ribs (4 sweeping curves meeting at the imperial orb!)
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2;
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(Math.cos(a) * 0.27, 1.47, Math.sin(a) * 0.27),
-      new THREE.Vector3(Math.cos(a) * 0.25, 1.65, Math.sin(a) * 0.25),
-      new THREE.Vector3(Math.cos(a) * 0.08, 1.74, Math.sin(a) * 0.08),
-      new THREE.Vector3(0, 1.75, 0),
-    ]);
-    const archGeo = new THREE.TubeGeometry(curve, 14, 0.024, 8, false);
-    parts.push({ geo: archGeo, mat: 'accent' });
-  }
-
-  // Imperial Orb + Sculpted Flared Gothic Cross Pattée Finial
-  const orbGeo = new THREE.SphereGeometry(0.086, 16, 16);
-  const crossShape = new THREE.Shape();
-  crossShape.moveTo(-0.034, -0.16);
-  crossShape.lineTo(0.034, -0.16);
-  crossShape.lineTo(0.024, -0.026);
-  crossShape.lineTo(0.145, -0.046);
-  crossShape.lineTo(0.145, 0.046);
-  crossShape.lineTo(0.024, 0.026);
-  crossShape.lineTo(0.048, 0.175);
-  crossShape.lineTo(-0.048, 0.175);
-  crossShape.lineTo(-0.024, 0.026);
-  crossShape.lineTo(-0.145, 0.046);
-  crossShape.lineTo(-0.145, -0.046);
-  crossShape.lineTo(-0.024, -0.026);
-  crossShape.closePath();
-  const crossGeo = extrudeCentered(crossShape, 0.044, 0.010, 0.008, 2, 8);
-
-  const heartGem = new THREE.OctahedronGeometry(0.058, 0);
-  const collarRing = new THREE.TorusGeometry(0.285, 0.028, 10, 32);
-  const crownCirclet = new THREE.TorusGeometry(0.29, 0.030, 10, 32);
-
-  // Flowing Broad Royal Mantle War-Cape draped down the Imperator's back + 8 Jeweled Crown Studs
-  const cloakShape = new THREE.Shape();
-  cloakShape.moveTo(-0.21, 0.99);
-  cloakShape.lineTo(0.21, 0.99);
-  cloakShape.bezierCurveTo(0.30, 0.64, 0.34, 0.32, 0.36, 0.12);
-  cloakShape.quadraticCurveTo(0, 0.04, -0.36, 0.12);
-  cloakShape.bezierCurveTo(-0.34, 0.32, -0.30, 0.64, -0.21, 0.99);
-  const cloakGeo = extrudeCentered(cloakShape, 0.036, 0.010, 0.008, 2, 16);
-  parts.push({ geo: cloakGeo, pos: [0, 0, -0.24], rot: [0.18, 0, 0], mat: 'armor' });
-
-  const crownStudGeo = new THREE.OctahedronGeometry(0.028, 0);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    parts.push({
-      geo: crownStudGeo,
-      pos: [Math.cos(a) * 0.305, 1.46, Math.sin(a) * 0.305],
-      mat: i % 2 === 0 ? 'core' : 'accent',
-    });
-  }
-
-  parts.push({ geo: collarRing, pos: [0, 1.02, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: crownCirclet, pos: [0, 1.46, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' });
-  parts.push({ geo: orbGeo, pos: [0, 1.75, 0], mat: 'accent' });
-  parts.push({ geo: crossGeo, pos: [0, 1.98, 0], mat: 'accent' });
-  parts.push({ geo: heartGem, pos: [0, 1.98, 0], scale: [1.0, 1.0, 1.38], mat: 'core' });
-
-  const res = { height: 2.18, parts };
-  blueprintCache.set('k', res);
+  const res = { height: 2.02, parts };
+  blueprintCache.set('k_w', res);
   return res;
 }
 
-export function getPieceBlueprint(type) {
+// ============================================================================
+// 6B. BLACK KING: OTTOMAN SULTAN (Grand Layered Kavuk Turban, Sorguç Plume, Kaftan & Kilij!)
+// ============================================================================
+function getBlackKingBlueprint() {
+  if (blueprintCache.has('k_b')) return blueprintCache.get('k_b');
+
+  // Broad majestic imperial Ottoman Kaftan silhouette
+  const body = smoothLathe([
+    [0.0, 0.0], [0.415, 0.0], [0.42, 0.048], [0.375, 0.085], [0.388, 0.12],
+    [0.34, 0.22], [0.295, 0.48], [0.255, 0.74], [0.275, 0.80], [0.255, 0.85],
+    [0.305, 1.05], [0.27, 1.16], [0.155, 1.22], [0.145, 1.34], [0.12, 1.40], [0.0, 1.41],
+  ], 30);
+
+  // Wide crimson Ottoman imperial Kaftan robe + fur shawl collar + horizontal gold frog-clasp bars!
+  const kaftan = new THREE.CylinderGeometry(0.28, 0.41, 1.04, 18, 1, false, -Math.PI * 0.65, Math.PI * 1.3);
+  const furCollar = new THREE.TorusGeometry(0.22, 0.052, 10, 24);
+  const frogBar = new THREE.BoxGeometry(0.22, 0.030, 0.04);
+  const sash = new THREE.TorusGeometry(0.27, 0.036, 10, 24);
+  const beard = new THREE.ConeGeometry(0.088, 0.15, 10);
+
+  // MASSIVE ICONIC LAYERED OTTOMAN KAVUK TURBAN + GOLD BANDS + JEWELED SORGUÇ PLUME & CRESCENT!
+  const turbanLower = new THREE.SphereGeometry(0.245, 20, 14);
+  const turbanUpper = new THREE.SphereGeometry(0.215, 20, 14);
+  const turbanWrap = new THREE.TorusGeometry(0.225, 0.032, 10, 24);
+  const turbanCap = new THREE.ConeGeometry(0.11, 0.18, 14);
+  const aigretteGem = new THREE.OctahedronGeometry(0.068, 0);
+  const aigrettePlume = new THREE.ConeGeometry(0.062, 0.34, 8);
+  const crescent = new THREE.TorusGeometry(0.078, 0.018, 8, 16, Math.PI * 1.35);
+
+  // Curved Jeweled Ottoman Kilij Scimitar angled across his right flank!
+  const kilij = getCurvedBladeGeo(0.92, 0.22, 0.058);
+  const hilt = new THREE.CylinderGeometry(0.022, 0.024, 0.18, 8);
+  const guard = new THREE.BoxGeometry(0.24, 0.036, 0.04);
+
+  const parts = [
+    { geo: body, mat: 'body' },
+    { geo: kaftan, pos: [0, 0.60, 0], rot: [0, Math.PI, 0], mat: 'cloth' },
+    { geo: sash, pos: [0, 0.78, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: furCollar, pos: [0, 1.15, 0], rot: [Math.PI / 2, 0, 0], mat: 'armor' },
+    // 4 horizontal Ottoman gold frog-clasp braid bars on chest!
+    { geo: frogBar, pos: [0, 1.06, 0.27], mat: 'accent' },
+    { geo: frogBar, pos: [0, 0.98, 0.28], mat: 'accent' },
+    { geo: frogBar, pos: [0, 0.90, 0.27], mat: 'accent' },
+    { geo: frogBar, pos: [0, 0.82, 0.26], mat: 'accent' },
+    // Royal Sultan beard
+    { geo: beard, pos: [0, 1.24, 0.11], rot: [Math.PI, 0, 0], mat: 'armor' },
+    // Grand Layered Ottoman Kavuk Turban (unmistakable silhouette!)
+    { geo: turbanLower, pos: [0, 1.50, 0], scale: [1.14, 0.86, 1.14], mat: 'body' },
+    { geo: turbanUpper, pos: [0, 1.66, 0], scale: [1.05, 0.82, 1.05], mat: 'cloth' },
+    { geo: turbanWrap, pos: [0, 1.52, 0], rot: [Math.PI / 2 + 0.24, 0, 0.12], mat: 'accent' },
+    { geo: turbanWrap, pos: [0, 1.58, 0], rot: [Math.PI / 2 - 0.24, 0, -0.12], mat: 'accent' },
+    { geo: turbanCap, pos: [0, 1.82, 0], mat: 'accent' },
+    // Blazing Sorguç Imperial Jewel, Crescent & Tall Sweeping Plume!
+    { geo: aigretteGem, pos: [0, 1.58, 0.27], mat: 'core' },
+    { geo: crescent, pos: [0, 1.72, 0.24], rot: [0, 0, -0.45], mat: 'accent' },
+    { geo: aigrettePlume, pos: [0, 1.88, 0.20], rot: [-0.24, 0, 0], mat: 'core' },
+    // Curved Ottoman Kilij Scimitar
+    { geo: hilt, pos: [0.30, 0.72, 0.14], rot: [0.18, 0, -0.22], mat: 'accent' },
+    { geo: guard, pos: [0.32, 0.82, 0.16], rot: [0.18, 0.3, -0.22], mat: 'accent' },
+    { geo: kilij, pos: [0.32, 0.84, 0.16], rot: [0.15, 0.28, -0.22], mat: 'armor' },
+  ];
+
+  const res = { height: 2.06, parts };
+  blueprintCache.set('k_b', res);
+  return res;
+}
+
+function getPieceBlueprint(type, color = 'w') {
+  const isW = color === 'w';
   switch (type) {
-    case 'p': return getPawnBlueprint();
-    case 'r': return getRookBlueprint();
-    case 'n': return getKnightBlueprint();
-    case 'b': return getBishopBlueprint();
-    case 'q': return getQueenBlueprint();
-    case 'k': return getKingBlueprint();
-    default: return getPawnBlueprint();
+    case 'p': return isW ? getWhitePawnBlueprint() : getBlackPawnBlueprint();
+    case 'r': return isW ? getWhiteRookBlueprint() : getBlackRookBlueprint();
+    case 'n': return isW ? getWhiteKnightBlueprint() : getBlackKnightBlueprint();
+    case 'b': return isW ? getWhiteBishopBlueprint() : getBlackBishopBlueprint();
+    case 'q': return isW ? getWhiteQueenBlueprint() : getBlackQueenBlueprint();
+    case 'k': return isW ? getWhiteKingBlueprint() : getBlackKingBlueprint();
+    default:  return isW ? getWhitePawnBlueprint() : getBlackPawnBlueprint();
   }
 }
 
+// Create high-contrast 5-slot material sets (Body, Forged Armor, Faction Cloth, Antique Gold, Core Gem)
+// Tuned so White pieces have rich museum sculptural relief with ZERO whiteout glare!
 export function createPieceMaterials(theme, { isMobile = false } = {}) {
-  const { normalMap, roughnessMap } = createArmorMaps();
-
-  // On mobile (Snapdragon 870 / Adreno 650), use fast MeshStandardMaterial (cuts PBR fragment ALU ~45% vs clearcoat!)
-  // while keeping identical normalMap + roughnessMap forged-steel warrior detail!
+  const armorMaps = createArmorMaps();
   const MatCtor = isMobile ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
-  const coat = (cc, ccr) => (isMobile ? {} : { clearcoat: cc, clearcoatRoughness: ccr });
+  const stdOnly = (extra) => (isMobile ? {} : extra);
 
   const whiteBody = new MatCtor({
     color: theme.whitePieceColor,
     emissive: theme.whitePieceEmissive,
-    emissiveIntensity: 0.26,
-    metalness: Math.min(0.72, theme.whitePieceMetalness + 0.12),
-    roughness: Math.max(0.18, theme.whitePieceRoughness + 0.04),
-    ...coat(0.55, 0.14),
-    normalMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughnessMap,
-  });
-
-  const whiteArmor = new MatCtor({
-    color: new THREE.Color(theme.whitePieceColor).lerp(new THREE.Color(theme.whitePieceAccent), 0.34),
-    emissive: theme.whitePieceEmissive,
-    emissiveIntensity: 0.30,
-    metalness: 0.82,
-    roughness: 0.22,
-    ...coat(0.42, 0.16),
-    normalMap,
+    emissiveIntensity: 0.12,
+    metalness: theme.whitePieceMetalness,
+    roughness: Math.max(0.36, theme.whitePieceRoughness),
+    normalMap: armorMaps.normalMap,
     normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap,
+    roughnessMap: armorMaps.roughnessMap,
+    ...stdOnly({ clearcoat: 0.18, clearcoatRoughness: 0.34 }),
   });
 
-  const whiteAccent = new MatCtor({
+  // Brushed steel plate for Western European helmets, shields, swords & armor (creates crisp contrast against ivory!)
+  const whiteArmor = new MatCtor({
+    color: 0x9aa6b8,
+    emissive: 0x090c12,
+    emissiveIntensity: 0.14,
+    metalness: 0.72,
+    roughness: 0.28,
+    normalMap: armorMaps.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    ...stdOnly({ clearcoat: 0.25, clearcoatRoughness: 0.24 }),
+  });
+
+  // Royal Western Cobalt cloth/velvet for tabards, capes, priestly stoles & horse caparisons!
+  const whiteCloth = new THREE.MeshStandardMaterial({
+    color: theme.whiteClothColor || 0x264e91,
+    emissive: 0x071226,
+    emissiveIntensity: 0.18,
+    metalness: 0.06,
+    roughness: 0.80,
+  });
+
+  const whiteAccent = new THREE.MeshStandardMaterial({
     color: theme.whitePieceAccent,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 0.45,
-    metalness: 0.94,
-    roughness: 0.16,
-    ...coat(0.35, 0.12),
+    emissiveIntensity: 0.14,
+    metalness: 0.86,
+    roughness: 0.24,
   });
 
   const whiteCore = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0x45d4e0,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 1.85,
-    metalness: 0.2,
-    roughness: 0.08,
+    emissiveIntensity: 0.72,
+    metalness: 0.18,
+    roughness: 0.16,
   });
 
   const blackBody = new MatCtor({
     color: theme.blackPieceColor,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.34,
-    metalness: Math.min(0.86, theme.blackPieceMetalness + 0.12),
-    roughness: Math.max(0.16, theme.blackPieceRoughness + 0.04),
-    ...coat(0.62, 0.12),
-    normalMap,
-    normalScale: new THREE.Vector2(0.48, 0.48),
-    roughnessMap,
+    emissiveIntensity: 0.28,
+    metalness: theme.blackPieceMetalness,
+    roughness: Math.max(0.28, theme.blackPieceRoughness),
+    normalMap: armorMaps.normalMap,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: armorMaps.roughnessMap,
+    ...stdOnly({ clearcoat: 0.28, clearcoatRoughness: 0.24 }),
   });
 
+  // Dark gunmetal Damascus steel for Corsair blades, Inquisitor iron, Chariot armor & Cossack fur/steel
   const blackArmor = new MatCtor({
-    color: new THREE.Color(theme.blackPieceColor).lerp(new THREE.Color(theme.blackPieceAccent), 0.28),
+    color: 0x4b5469,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.42,
-    metalness: 0.88,
-    roughness: 0.20,
-    ...coat(0.45, 0.15),
-    normalMap,
-    normalScale: new THREE.Vector2(0.58, 0.58),
-    roughnessMap,
+    emissiveIntensity: 0.22,
+    metalness: 0.76,
+    roughness: 0.24,
+    normalMap: armorMaps.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    ...stdOnly({ clearcoat: 0.32, clearcoatRoughness: 0.20 }),
   });
 
-  const blackAccent = new MatCtor({
-    color: theme.blackPieceAccent,
-    emissive: theme.blackPieceAccent,
-    emissiveIntensity: 0.65,
-    metalness: 0.94,
-    roughness: 0.15,
-    ...coat(0.35, 0.12),
+  // Imperial Ottoman/Corsair Crimson velvet for Kaftans, Khatun Boqta, Cossack Chokha & Inquisitor Cloak!
+  const blackCloth = new THREE.MeshStandardMaterial({
+    color: theme.blackClothColor || 0x8e1e33,
+    emissive: 0x1e060b,
+    emissiveIntensity: 0.26,
+    metalness: 0.08,
+    roughness: 0.78,
+  });
+
+  const blackAccent = new THREE.MeshStandardMaterial({
+    color: 0xd9963b,
+    emissive: 0x6b3f10,
+    emissiveIntensity: 0.24,
+    metalness: 0.88,
+    roughness: 0.24,
   });
 
   const blackCore = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: 0xff4d6d,
     emissive: theme.blackPieceAccent,
-    emissiveIntensity: 1.95,
-    metalness: 0.2,
-    roughness: 0.08,
+    emissiveIntensity: 0.85,
+    metalness: 0.18,
+    roughness: 0.16,
   });
 
   return {
-    whiteBody, whiteArmor, whiteAccent, whiteCore,
-    blackBody, blackArmor, blackAccent, blackCore,
+    whiteBody, whiteArmor, whiteCloth, whiteAccent, whiteCore,
+    blackBody, blackArmor, blackCloth, blackAccent, blackCore,
   };
 }
 
 export function updatePieceMaterialsForTheme(mats, theme) {
   mats.whiteBody.color.setHex(theme.whitePieceColor);
   mats.whiteBody.emissive.setHex(theme.whitePieceEmissive);
-  mats.whiteBody.metalness = Math.min(0.75, theme.whitePieceMetalness + 0.14);
-  mats.whiteBody.roughness = Math.max(0.14, theme.whitePieceRoughness);
+  mats.whiteBody.metalness = theme.whitePieceMetalness;
+  mats.whiteBody.roughness = Math.max(0.36, theme.whitePieceRoughness);
 
-  mats.whiteArmor.color.setHex(theme.whitePieceColor).lerp(new THREE.Color(theme.whitePieceAccent), 0.32);
-  mats.whiteArmor.emissive.setHex(theme.whitePieceEmissive);
-
+  mats.whiteCloth.color.setHex(theme.whiteClothColor || 0x264e91);
   mats.whiteAccent.color.setHex(theme.whitePieceAccent);
   mats.whiteAccent.emissive.setHex(theme.whitePieceAccent);
   mats.whiteCore.emissive.setHex(theme.whitePieceAccent);
 
   mats.blackBody.color.setHex(theme.blackPieceColor);
   mats.blackBody.emissive.setHex(theme.blackPieceEmissive);
-  mats.blackBody.metalness = Math.min(0.85, theme.blackPieceMetalness + 0.12);
-  mats.blackBody.roughness = Math.max(0.14, theme.blackPieceRoughness);
+  mats.blackBody.metalness = theme.blackPieceMetalness;
+  mats.blackBody.roughness = Math.max(0.28, theme.blackPieceRoughness);
 
-  mats.blackArmor.color.setHex(theme.blackPieceColor).lerp(new THREE.Color(theme.blackPieceAccent), 0.26);
   mats.blackArmor.emissive.setHex(theme.blackPieceEmissive);
-
-  mats.blackAccent.color.setHex(theme.blackPieceAccent);
-  mats.blackAccent.emissive.setHex(theme.blackPieceAccent);
+  mats.blackCloth.color.setHex(theme.blackClothColor || 0x8e1e33);
   mats.blackCore.emissive.setHex(theme.blackPieceAccent);
 }
 
 let sharedBaseRingGeo = null;
 let sharedShadowGeo = null;
 let sharedShadowMat = null;
-const mergedBlueprintCache = new Map();
 
-// Normalize attributes and merge all sub-part geometries that share the same material slot.
-// Cuts per-warrior draw calls from 10-18 down to at most 4 (huge 120Hz win on Snapdragon 870 / Adreno 650!).
-function getMergedBlueprint(type) {
-  if (mergedBlueprintCache.has(type)) return mergedBlueprintCache.get(type);
-  const raw = getPieceBlueprint(type);
-  const buckets = { body: [], armor: [], accent: [], core: [] };
+// Merge sub-parts per material slot -> at most 5 draw calls per asymmetrical historical miniature!
+function getMergedBlueprint(type, color = 'w') {
+  const key = `${type}_${color}`;
+  if (mergedBlueprintCache.has(key)) return mergedBlueprintCache.get(key);
+  const raw = getPieceBlueprint(type, color);
+  const buckets = { body: [], armor: [], cloth: [], accent: [], core: [] };
   const mat4 = new THREE.Matrix4();
   const euler = new THREE.Euler();
   const quat = new THREE.Quaternion();
@@ -892,14 +1009,11 @@ function getMergedBlueprint(type) {
   const scale = new THREE.Vector3();
 
   for (const part of raw.parts) {
-    let g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+    const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
     if (!g.attributes.normal) g.computeVertexNormals();
-    // Ensure consistent UV attribute so mergeGeometries succeeds across every Lathe/Extrude/Tube/Sphere part
     if (!g.attributes.uv) {
-      const count = g.attributes.position.count;
-      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     }
-    // Strip any extraneous attributes beyond position, normal, uv
     for (const attrName of Object.keys(g.attributes)) {
       if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
         g.deleteAttribute(attrName);
@@ -917,9 +1031,9 @@ function getMergedBlueprint(type) {
     buckets[slot].push(g);
   }
 
-  // Merge base filigree ring straight into the 'accent' slot too!
+  // Merge base filigree ring straight into the 'accent' slot
   if (!sharedBaseRingGeo) {
-    sharedBaseRingGeo = new THREE.TorusGeometry(0.355, 0.018, 10, 32);
+    sharedBaseRingGeo = new THREE.TorusGeometry(0.355, 0.018, 10, 30);
     sharedBaseRingGeo.rotateX(Math.PI / 2);
   }
   const ringScale = type === 'p' ? 0.93 : type === 'k' ? 1.15 : type === 'q' ? 1.09 : 1.02;
@@ -942,35 +1056,38 @@ function getMergedBlueprint(type) {
     }
   }
 
-  // Also pre-merge a single 1-draw-call unified geometry for translucent Knight ghost afterimages!
   const allForGhost = mergedParts.map((p) => p.geo.clone());
   const ghostGeo = mergeGeometries(allForGhost, false);
   allForGhost.forEach((g) => g.dispose());
 
   const packed = { height: raw.height, ringScale, parts: mergedParts, ghostGeo };
-  mergedBlueprintCache.set(type, packed);
+  mergedBlueprintCache.set(key, packed);
   return packed;
 }
 
 export function preloadAllBlueprints() {
-  for (const t of ['p', 'r', 'n', 'b', 'q', 'k']) {
-    getMergedBlueprint(t);
+  for (const c of ['w', 'b']) {
+    for (const t of ['p', 'r', 'n', 'b', 'q', 'k']) {
+      getMergedBlueprint(t, c);
+    }
   }
 }
 
 export function buildPieceMesh(type, color, materials, { includeShadow = true, castShadow = true, receiveShadow = true } = {}) {
   const group = new THREE.Group();
-  const blueprint = getMergedBlueprint(type);
+  const blueprint = getMergedBlueprint(type, color);
 
   const pickMat = (slot) => {
     if (color === 'w') {
       if (slot === 'core') return materials.whiteCore;
       if (slot === 'accent') return materials.whiteAccent;
+      if (slot === 'cloth') return materials.whiteCloth;
       if (slot === 'armor') return materials.whiteArmor;
       return materials.whiteBody;
     } else {
       if (slot === 'core') return materials.blackCore;
       if (slot === 'accent') return materials.blackAccent;
+      if (slot === 'cloth') return materials.blackCloth;
       if (slot === 'armor') return materials.blackArmor;
       return materials.blackBody;
     }
@@ -984,7 +1101,6 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true, c
     group.add(mesh);
   }
 
-  // Grounded Ambient-Occlusion Contact Shadow Disk so warriors sit with physical weight!
   if (includeShadow) {
     if (!sharedShadowGeo) {
       sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
@@ -1017,7 +1133,7 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true, c
 
 export function buildGhostSilhouette(type, color, tintHex) {
   const group = new THREE.Group();
-  const blueprint = getMergedBlueprint(type);
+  const blueprint = getMergedBlueprint(type, color);
   const ghostMat = new THREE.MeshBasicMaterial({
     color: tintHex,
     transparent: true,

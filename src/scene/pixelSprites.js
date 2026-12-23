@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 
-// Museum-Grade 64x88 Hand-Shaded Songs of Conquest HD-2D Pixel-Art Sprite Engine!
-// Features hue-shifted 5-tone palettes, ordered 2x2 pixel dithering, embossed heraldry,
-// individual masonry & ivy, layered Valkyrie feathers, 2-frame live idle animation (gem twinkle,
-// blade glint, fluttering cloth/fire), and crisp automatic 1px pixel ink outlines.
-// Still just 2 triangles per warrior (0 shadows, 0 MSAA, 0 Bloom -> locked 120 FPS!).
+// CROWNBREAKER v2.4 — Lively Asymmetrical Historical 64x88 HD-2D Pixel-Art Sprite Engine!
+// WHITE (Western European Kingdom):
+//   Pawn: Western Infantry Soldier | Rook: European Stone Fortress Tower
+//   Knight: Mounted Western Knight | Bishop: Western Priest / Cleric
+//   Queen: Western European Queen  | King: Western Sovereign King
+// BLACK (Ottoman / Steppe / Corsair Empire):
+//   Pawn: Corsair Pirate           | Rook: Scythed Armored War Chariot
+//   Knight: Steppe Cossack         | Bishop: Hooded Dark Inquisitor
+//   Queen: Steppe Empress Khatun   | King: Ottoman Sultan (Kavuk & Kilij)
 
 const spriteTexCache = new Map();
 const spriteMatCache = new Map();
@@ -18,55 +22,73 @@ let slashExplosionFrames = null;
 let lightningFrames = null;
 let promoFrames = null;
 
-// Hue-shifted painterly pixel palettes (warm sunlit highlights -> cool deep shadow crevices!)
+// Rich, lively painterly palettes (zero blown-out white glare — warm ivory, steel, royal cobalt vs obsidian, crimson, gold!)
 const PALETTES = {
   w: {
-    spec:   '#ffffff', // pure blade/armor specular dot
-    hi:     '#fff6df', // warm sunlit ivory-silver highlight
-    midHi:  '#e8dcc2', // lit parchment steel
-    mid:    '#c9ba9e', // core steel armor body
-    shade:  '#8c8278', // cool slate-taupe shadow
-    deep:   '#4d4952', // cool violet-charcoal crevice
-    clothH: '#5d95e8', // bright royal cobalt fabric highlight
-    cloth:  '#3462b5', // Arleon cobalt tabard/cape
-    clothD: '#1d3770', // deep navy fold shadow
-    goldS:  '#fff6b8', // gold glint specular
-    goldHi: '#f7c954', // warm sunlit burnished gold
-    gold:   '#c98c2b', // antique gold
-    goldD:  '#784b18', // deep warm bronze shadow
-    steelH: '#f0f8ff', // weapon edge bright glint
-    steel:  '#a5b9d1', // forged weapon blade
-    steelD: '#5f708a', // weapon fuller shadow
-    gemHi:  '#e0fffb', // radiant arcane spark
-    gem:    '#3cf2de', // turquoise essence glow
-    gemD:   '#17948f', // deep teal crystal core
-    moss:   '#5b9448', // citadel stone moss
-    mossH:  '#89c462', // sunlit moss tip
-    outline:'#12141f', // crisp dark indigo-umber ink
+    spec:   '#fffdf5',
+    hi:     '#ede1c8', // warm parchment ivory (never blinding white!)
+    midHi:  '#d4c3a3',
+    mid:    '#b09f82',
+    shade:  '#7a6e60',
+    deep:   '#464147',
+    clothH: '#5d96eb', // lively royal cobalt
+    cloth:  '#2e5cb0',
+    clothD: '#1a366e',
+    goldS:  '#fff2a6',
+    goldHi: '#f0be46',
+    gold:   '#c28624',
+    goldD:  '#754a14',
+    steelH: '#e6f0fa',
+    steel:  '#9eb2c9',
+    steelD: '#586880',
+    skinH:  '#f7cfb0',
+    skin:   '#dfa883',
+    skinD:  '#a87354',
+    woodH:  '#b8824d',
+    wood:   '#855730',
+    woodD:  '#523319',
+    furH:   '#f2e8d5',
+    fur:    '#cbbba2',
+    furD:   '#8a7c69',
+    gemHi:  '#d6fffb',
+    gem:    '#32e0cf',
+    gemD:   '#14827e',
+    moss:   '#5b9448',
+    mossH:  '#89c462',
+    outline:'#11131d',
   },
   b: {
-    spec:   '#dce6ff', // cold moonlight steel specular
-    hi:     '#8492b5', // pale moonlight plate rim
-    midHi:  '#5c6682', // burnished dark iron
-    mid:    '#3b4257', // forged obsidian armor body
-    shade:  '#222636', // deep midnight slate shadow
-    deep:   '#11131d', // recessed armor crevice
-    clothH: '#e84863', // bright scarlet velvet highlight
-    cloth:  '#a8203c', // Loth crimson warlord cloak
-    clothD: '#590f22', // dark wine cloak shadow
-    goldS:  '#ffe29e', // ember bronze specular
-    goldHi: '#e89d48', // burnished copper-gold
-    gold:   '#ad6226', // weathered dark bronze
-    goldD:  '#5e2e14', // deep oxidized bronze
-    steelH: '#e6eeff', // razor steel edge
-    steel:  '#7c89a6', // dark steel blade
-    steelD: '#3e465c', // dark blade fuller
-    gemHi:  '#ffe0e8', // blazing ember core
-    gem:    '#ff3d68', // crimson arcane rune fire
-    gemD:   '#a3173a', // deep blood-ruby glow
-    moss:   '#38785e', // haunted teal-moss
-    mossH:  '#59b58b', // pale eerie moss highlight
-    outline:'#080a10', // obsidian ink outline
+    spec:   '#e6eeff',
+    hi:     '#7c89ab',
+    midHi:  '#545e78',
+    mid:    '#363d52',
+    shade:  '#202433',
+    deep:   '#10121c',
+    clothH: '#eb4d68', // vibrant imperial crimson
+    cloth:  '#ad1f3c',
+    clothD: '#611024',
+    goldS:  '#ffe69e',
+    goldHi: '#eba242',
+    gold:   '#b56a24',
+    goldD:  '#633312',
+    steelH: '#e0ebff',
+    steel:  '#8694b0',
+    steelD: '#444d63',
+    skinH:  '#e8ba96',
+    skin:   '#c48e68',
+    skinD:  '#8a5a3c',
+    woodH:  '#9c683c',
+    wood:   '#6b4222',
+    woodD:  '#3d2412',
+    furH:   '#6e5242',
+    fur:    '#4a342a',
+    furD:   '#291c17',
+    gemHi:  '#ffe0ea',
+    gem:    '#ff3d68',
+    gemD:   '#9e1637',
+    moss:   '#38785e',
+    mossH:  '#59b58b',
+    outline:'#070910',
   },
 };
 
@@ -92,7 +114,6 @@ function makePainter(ctx) {
   const hline = (x, y, len, col) => rect(x, y, len, 1, col);
   const vline = (x, y, len, col) => rect(x, y, 1, len, col);
 
-  // 5-step hue-shifted metallic cylinder bar with authentic ordered 2x2 pixel-art dithering!
   const cylBar = (x, y, w, hi, midHi, mid, shade, deep) => {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
@@ -102,20 +123,19 @@ function makePainter(ctx) {
       const t = iw > 1 ? i / (iw - 1) : 0.5;
       const dither = ((ix + i + iy) & 1) === 0;
       let col;
-      if (t < 0.14) col = hi;
-      else if (t < 0.24) col = dither ? hi : midHi;
-      else if (t < 0.44) col = midHi;
-      else if (t < 0.56) col = dither ? midHi : mid;
-      else if (t < 0.74) col = mid;
-      else if (t < 0.84) col = dither ? mid : shade;
-      else if (t < 0.94) col = shade;
+      if (t < 0.16) col = hi;
+      else if (t < 0.28) col = dither ? hi : midHi;
+      else if (t < 0.48) col = midHi;
+      else if (t < 0.60) col = dither ? midHi : mid;
+      else if (t < 0.78) col = mid;
+      else if (t < 0.88) col = dither ? mid : shade;
+      else if (t < 0.95) col = shade;
       else col = deep;
       ctx.fillStyle = col;
       ctx.fillRect(ix + i, iy, 1, 1);
     }
   };
 
-  // 3-tone cloth bar with vertical drapery fold shading & subtle dither
   const clothBar = (x, y, w, hi, mid, dark, foldPhase = 0) => {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
@@ -133,25 +153,43 @@ function makePainter(ctx) {
     }
   };
 
-  // Shaded faceted jewel with specular twinkle on frame 1
   const drawGem = (cx, cy, r, pal, frame = 0) => {
     rect(cx - r, cy - r, r * 2 + 1, r * 2 + 1, pal.gemD);
-    if (r >= 1) {
-      rect(cx - r + 1, cy - r + 1, Math.max(1, r * 2 - 1), Math.max(1, r * 2 - 1), pal.gem);
-    }
+    if (r >= 1) rect(cx - r + 1, cy - r + 1, Math.max(1, r * 2 - 1), Math.max(1, r * 2 - 1), pal.gem);
     px(cx - Math.max(0, r - 1), cy - Math.max(0, r - 1), pal.gemHi);
     if (frame === 1) {
       px(cx, cy - r - 1, pal.spec);
       px(cx - r - 1, cy, pal.gemHi);
       px(cx + r + 1, cy, pal.gemHi);
-      px(cx, cy + r + 1, pal.gemHi);
     }
   };
 
-  return { px, rect, hline, vline, cylBar, clothBar, drawGem };
+  const drawFace = (cx, yTop, pal, { beard = false, mustache = false, eyePatch = false } = {}) => {
+    rect(cx - 5, yTop, 10, 9, pal.skin);
+    rect(cx - 5, yTop, 3, 8, pal.skinH);
+    rect(cx + 3, yTop, 2, 9, pal.skinD);
+    // Expressive eyes
+    px(cx - 2, yTop + 3, '#17151c');
+    px(cx + 2, yTop + 3, '#17151c');
+    if (eyePatch) {
+      rect(cx + 1, yTop + 2, 3, 3, '#111118');
+      hline(cx - 5, yTop + 2, 10, '#181822');
+    }
+    if (mustache) {
+      rect(cx - 4, yTop + 6, 8, 2, pal.furD);
+      px(cx - 5, yTop + 7, pal.fur);
+      px(cx + 4, yTop + 7, pal.fur);
+    }
+    if (beard) {
+      rect(cx - 5, yTop + 6, 10, 4, pal.fur);
+      rect(cx - 3, yTop + 9, 6, 3, pal.furD);
+      hline(cx - 2, yTop + 6, 4, pal.furH);
+    }
+  };
+
+  return { px, rect, hline, vline, cylBar, clothBar, drawGem, drawFace };
 }
 
-// Wrap every opaque silhouette in a crisp 1px dark ink outline (classic Songs of Conquest look!)
 function applyPixelOutline(canvas, outlineHex) {
   const w = canvas.width;
   const h = canvas.height;
@@ -184,592 +222,666 @@ function applyPixelOutline(canvas, outlineHex) {
   ctx.putImageData(img, 0, 0);
 }
 
-// Ornate Multi-Tiered Sculpted Plinth Base with Beveled Molding & Gold Filigree Collar
 function drawPlinth(P, pal, cx, baseY, halfW) {
   P.cylBar(cx - halfW,     baseY,     halfW * 2,     pal.mid, pal.shade, pal.shade, pal.deep, pal.deep);
   P.cylBar(cx - halfW,     baseY - 1, halfW * 2,     pal.hi,  pal.midHi, pal.mid,   pal.shade, pal.deep);
-  P.cylBar(cx - halfW,     baseY - 2, halfW * 2,     pal.hi,  pal.midHi, pal.mid,   pal.shade, pal.deep);
-  // Engraved gold filigree ring
-  P.cylBar(cx - halfW + 1, baseY - 3, halfW * 2 - 2, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.goldD);
-  P.cylBar(cx - halfW + 1, baseY - 4, halfW * 2 - 2, pal.goldHi, pal.gold,  pal.gold, pal.goldD, pal.deep);
-  // Stepped bevel risers
-  P.cylBar(cx - halfW + 3, baseY - 5, halfW * 2 - 6, pal.hi,  pal.midHi, pal.mid,   pal.shade, pal.deep);
-  P.cylBar(cx - halfW + 4, baseY - 6, halfW * 2 - 8, pal.hi,  pal.mid,   pal.shade, pal.deep,  pal.deep);
-  // Brass rivets along plinth
-  for (let rx = -halfW + 4; rx <= halfW - 4; rx += 6) {
-    P.px(cx + rx, baseY - 2, pal.goldS);
-  }
+  P.cylBar(cx - halfW + 1, baseY - 2, halfW * 2 - 2, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.cylBar(cx - halfW + 2, baseY - 3, halfW * 2 - 4, pal.hi,  pal.midHi, pal.mid,   pal.shade, pal.deep);
+  P.cylBar(cx - halfW + 4, baseY - 4, halfW * 2 - 8, pal.midHi, pal.mid, pal.shade, pal.deep,  pal.deep);
 }
 
-// ==================== 1. PAWN: IRONCLAD HALBERDIER SENTINEL (64x88) ====================
-function drawPawn(P, pal, frame) {
+// ==================== 1A. WHITE PAWN: WESTERN EUROPEAN INFANTRY SOLDIER ====================
+function drawWhitePawn(P, pal, frame) {
   const cx = 31;
-  drawPlinth(P, pal, cx, 83, 16);
+  drawPlinth(P, pal, cx, 84, 16);
 
-  // Layered Armored Greaves & Surcoat Tasset Skirt
-  for (let y = 70; y <= 76; y++) {
-    const hw = 10 + Math.floor((y - 70) * 0.45);
-    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.4);
-    // Gold vertical hem embroidery
-    P.px(cx - hw + 1, y, pal.gold);
-    P.px(cx + hw - 2, y, pal.goldD);
-  }
-  P.cylBar(cx - 12, 75, 24, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.goldD); // skirt gold trim
-  // Armored waist belt & central buckle
-  for (let y = 66; y <= 69; y++) {
-    P.cylBar(cx - 9, y, 18, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  }
-  P.rect(cx - 2, 66, 4, 4, pal.goldS);
-  P.rect(cx - 1, 67, 2, 2, pal.gem);
-
-  // Fluted Gothic Cuirass Breastplate
-  for (let y = 51; y <= 65; y++) {
-    const hw = y < 56 ? 11 : y < 61 ? 10 : 9;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    if (y === 55 || y === 60) {
-      P.hline(cx - hw + 2, y, hw * 2 - 4, pal.deep); // articulated breastplate lames
-    }
-  }
-  // Ornate Gorget Neck Collar
-  P.cylBar(cx - 8, 48, 16, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 7, 47, 14, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-
-  // Curved Layered Domed Shoulder Pauldrons with brass edge trim
-  for (let y = 49; y <= 58; y++) {
-    const pw = y < 52 ? 5 : y < 56 ? 6 : 4;
-    P.cylBar(cx - 14, y, pw, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    P.cylBar(cx + 14 - pw, y, pw, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
-  }
-  P.hline(cx - 14, 50, 5, pal.goldHi);
-  P.hline(cx + 9,  50, 5, pal.gold);
-  P.px(cx - 12, 53, pal.goldS);
-  P.px(cx + 11, 53, pal.goldHi);
-
-  // Sculpted Sallet Knight Helmet with Brow Ridge & Cheek Guards
-  for (let y = 32; y <= 46; y++) {
-    const hw = y < 34 ? 5 : y < 36 ? 7 : y < 39 ? 9 : y < 44 ? 10 : 8;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-  // Helmet crown ridge & glowing visor slit
-  P.vline(cx - 1, 32, 8, pal.spec);
-  P.vline(cx,     32, 8, pal.goldHi);
-  P.rect(cx - 7, 39, 14, 3, pal.deep);
-  P.hline(cx - 5, 40, 10, pal.gemD);
-  P.hline(cx - 4, 40, 8,  pal.gem);
-  P.hline(cx - 2, 40, 4,  frame === 1 ? pal.spec : pal.gemHi);
-
-  // Swept Plumed Crest Feather atop Sallet (gently flutters on frame 1!)
-  const flutter = frame === 1 ? 1 : 0;
-  P.rect(cx - 2, 26, 4, 6, pal.gold);
-  P.vline(cx - 2, 26, 5, pal.goldS);
-  for (let i = 0; i < 9; i++) {
-    const fx = cx - 3 - i;
-    const fy = 24 + Math.floor(i * 0.45) + (i > 4 ? flutter : 0);
-    P.rect(fx, fy, 3, 4 - Math.floor(i * 0.25), i < 3 ? pal.clothH : i < 6 ? pal.cloth : pal.clothD);
-    if (i < 4) P.px(fx, fy, pal.goldHi);
-  }
-
-  // Embossed Heraldic Heater Shield on Left Front
-  for (let y = 54; y <= 73; y++) {
-    const t = (y - 54) / 19;
-    const sw = t < 0.45 ? 14 : Math.max(2, Math.round(14 * (1 - (t - 0.45) / 0.6)));
-    const sx = cx - 16 + Math.floor((14 - sw) / 2);
-    // Gold outer border + Cobalt/Crimson interior field
-    P.cylBar(sx, y, sw, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.goldD);
-    if (sw > 4 && y > 55 && y < 71) {
-      P.clothBar(sx + 2, y, sw - 4, pal.clothH, pal.cloth, pal.clothD, 0);
-    }
-  }
-  // Heraldic golden cross & shining gem boss on shield face
-  P.rect(cx - 10, 57, 2, 12, pal.goldHi);
-  P.rect(cx - 13, 61, 8, 2,  pal.goldHi);
-  P.px(cx - 10, 57, pal.goldS);
-  P.drawGem(cx - 10, 61, 1, pal, frame);
-
-  // Tall Two-Handed Engraved Halberd Polearm on Right Side!
-  const hx = cx + 15;
-  P.vline(hx - 1, 20, 57, pal.goldHi);
-  P.vline(hx,     20, 57, pal.gold);
-  P.vline(hx + 1, 20, 57, pal.goldD);
-  // Fluttering silk polearm tassel beneath axe head
-  P.rect(hx - 3, 30, 3, 2, pal.goldS);
-  P.rect(hx - 5 - flutter, 32, 3, 5, pal.cloth);
-  P.px(hx - 5 - flutter, 32, pal.clothH);
-  // Top razor spear spike
-  for (let y = 10; y <= 21; y++) {
-    const spw = y < 14 ? 1 : y < 18 ? 2 : 3;
-    P.rect(hx - Math.floor(spw / 2), y, spw, 1, pal.steel);
-    P.px(hx - Math.floor(spw / 2), y, pal.steelH);
-  }
-  if (frame === 1) P.px(hx, 10, pal.spec);
-  // Curved crescent battle-axe blade + rear armor-piercing fluke
-  for (let y = 19; y <= 31; y++) {
-    const curve = Math.round(Math.sin(((y - 19) / 12) * Math.PI) * 7);
-    if (curve > 0) {
-      P.rect(hx + 2, y, curve, 1, pal.steel);
-      P.px(hx + 1 + curve, y, pal.steelH);
-      P.px(hx + 2, y, pal.steelD);
-    }
-  }
-  // Rear fluke hook
-  P.rect(hx - 5, 24, 4, 2, pal.steel);
-  P.px(hx - 6, 25, pal.steelH);
-}
-
-// ==================== 2. ROOK: GOTHIC CITADEL KEEP (64x88) ====================
-function drawRook(P, pal, frame) {
-  const cx = 32;
-  drawPlinth(P, pal, cx, 83, 19);
-
-  // Main Tapered Ashlar Stone Citadel Tower + Individual Dressed Stone Bricks!
-  for (let y = 32; y <= 76; y++) {
-    const hw = y > 68 ? 16 : y < 37 ? 16 : 14;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    // Horizontal ashlar stone courses & staggered vertical brick joints
-    if (y % 5 === 0) {
-      P.hline(cx - hw + 1, y, hw * 2 - 2, pal.deep);
-      if (y + 1 <= 76) P.hline(cx - hw + 1, y + 1, hw * 2 - 2, pal.hi);
-    } else {
-      const rowShift = (Math.floor(y / 5) % 2) * 4;
-      for (let bx = cx - hw + 4 + rowShift; bx < cx + hw - 2; bx += 8) {
-        P.px(bx, y, pal.deep);
-      }
-    }
-  }
-
-  // Twin Sculpted Side Flying Buttress Wings
-  for (let y = 42; y <= 76; y++) {
-    const bw = y > 66 ? 5 : y > 54 ? 4 : 3;
-    P.cylBar(cx - 14 - bw, y, bw, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    P.cylBar(cx + 14,      y, bw, pal.mid, pal.shade, pal.shade, pal.deep, pal.deep);
-    if (y === 42 || y === 55 || y === 67) {
-      P.hline(cx - 14 - bw, y, bw, pal.goldHi);
-      P.hline(cx + 14,      y, bw, pal.gold);
-    }
-  }
-
-  // Climbing Emerald Moss & Ivy Vines clinging to fortress stonework!
-  const mossSpots = [
-    [cx - 13, 38, 4, 6], [cx - 15, 44, 3, 9], [cx - 12, 62, 3, 7],
-    [cx + 10, 48, 4, 8], [cx + 13, 66, 3, 6], [cx - 6, 35, 5, 3],
-  ];
-  for (const [mx, my, mw, mh] of mossSpots) {
-    for (let dy = 0; dy < mh; dy++) {
-      for (let dx = 0; dx < mw; dx++) {
-        if (((dx * 3 + dy * 5) % 4) !== 0) {
-          P.px(mx + dx, my + dy, dy === 0 ? pal.mossH : pal.moss);
-        }
-      }
-    }
-  }
-
-  // Ornate Machicolation Corbel Gallery & Gold Parapet Trim
-  P.cylBar(cx - 18, 30, 36, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 18, 29, 36, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  for (let mx = cx - 16; mx <= cx + 14; mx += 4) {
-    P.rect(mx, 31, 2, 3, pal.deep); // corbel machicolation arches
-  }
-  for (let y = 24; y <= 28; y++) {
-    P.cylBar(cx - 18, y, 36, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-
-  // 4 Stepped Crenellation Merlons with Gold Coping Caps
-  const merlons = [cx - 18, cx - 8, cx + 2, cx + 12];
-  for (const mx of merlons) {
-    for (let y = 17; y <= 23; y++) {
-      P.cylBar(mx, y, 6, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    }
-    P.hline(mx, 17, 6, pal.goldS);
-    P.hline(mx, 18, 6, pal.gold);
-  }
-
-  // Crackling Glowing Siege-Lantern Brazier atop Rampart Center (2-frame animated flame!)
-  P.cylBar(cx - 5, 22, 10, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  const fSway = frame === 1 ? 1 : -1;
-  P.rect(cx - 4, 16, 8, 6, pal.gemD);
-  P.rect(cx - 3, 13, 6, 8, pal.gem);
-  P.rect(cx - 2 + Math.max(0, fSway), 10, 4, 8, pal.gemHi);
-  P.rect(cx - 1 + fSway, 7, 2, 5, pal.spec);
-  P.px(cx - 4 + fSway, 11, pal.goldS);
-  P.px(cx + 4 - fSway, 9,  pal.gemHi);
-
-  // Recessed Pointed Gothic Portcullis Iron Gate at Base
-  for (let y = 59; y <= 76; y++) {
-    const gw = y < 64 ? 3 + (y - 59) : 8;
-    P.rect(cx - gw, y, gw * 2, 1, pal.deep);
-    // Stone arch surround
-    P.px(cx - gw - 1, y, pal.goldHi);
-    P.px(cx + gw,     y, pal.goldD);
-  }
-  // Iron portcullis lattice bars
-  for (let gx = cx - 5; gx <= cx + 5; gx += 3) P.vline(gx, 62, 14, pal.steel);
-  for (let gy = 65; gy <= 73; gy += 4) P.hline(cx - 7, gy, 14, pal.steelD);
-
-  // Twin Glowing Gothic Arrow-Slit Windows with Stone Sills
-  for (const wx of [cx - 7, cx + 6]) {
-    P.rect(wx - 1, 41, 4, 11, pal.deep);
-    P.rect(wx,     43, 2, 7,  pal.gem);
-    P.px(wx, 44, frame === 1 ? pal.spec : pal.gemHi);
-    P.hline(wx - 1, 52, 4, pal.gold);
-  }
-}
-
-// ==================== 3. KNIGHT: BARDED DESTRIER WAR-CHARGER (64x88) ====================
-function drawKnight(P, pal, frame) {
-  const cx = 31;
-  drawPlinth(P, pal, cx, 83, 18);
-
-  // Sweeping Anatomically Noble Warhorse Profile (64x88 contour rows: [y, leftDx, width])
-  const contour = [
-    [76, -14, 28], [75, -14, 28], [74, -14, 27], [73, -14, 27],
-    [72, -14, 26], [71, -13, 25], [70, -13, 25], [69, -13, 24],
-    [68, -13, 24], [67, -13, 23], [66, -13, 23], [65, -13, 23],
-    [64, -12, 22], [63, -12, 22], [62, -12, 22], [61, -12, 22],
-    [60, -12, 22], [59, -11, 22], [58, -11, 22], [57, -11, 23],
-    [56, -11, 23], [55, -11, 24], [54, -11, 24], [53, -10, 24],
-    [52, -10, 25], [51, -10, 26], [50, -10, 27], [49, -9,  27],
-    [48, -9,  28], [47, -9,  29], [46, -8,  29], [45, -8,  30],
-    [44, -8,  31], [43, -7,  31], // Noble tapered muzzle & flared nostril
-    [42, -7,  30], [41, -8,  30], [40, -8,  29], [39, -9,  29],
-    [38, -9,  28], [37, -10, 27], [36, -10, 26], [35, -10, 25],
-    [34, -10, 23], [33, -10, 22], [32, -9,  19], [31, -9,  18],
-    [30, -8,  16], [29, -8,  14], [28, -7,  12], [27, -6,  10],
-    [26, -5,   8],
-  ];
-  for (const [y, dx, w] of contour) {
-    P.cylBar(cx + dx, y, w, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-
-  // Alert Swept Sculpted Warhorse Ears
-  for (let y = 17; y <= 26; y++) {
-    const ew = Math.min(4, 1 + Math.floor((y - 17) * 0.45));
-    P.cylBar(cx - 5, y, ew, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    P.cylBar(cx + 1, y + 2, ew, pal.mid, pal.shade, pal.shade, pal.deep, pal.deep);
-  }
-
-  // Layered Flowing Braided Golden Mane Crest cascading down arched neck (left)
-  const maneFlutter = frame === 1 ? -1 : 0;
-  for (let y = 24; y <= 67; y++) {
-    const curveX = y < 38 ? cx - 12 : y < 52 ? cx - 15 : cx - 17;
-    const lockWave = Math.round(Math.sin(y * 0.45) * 2) + (y > 46 ? maneFlutter : 0);
-    P.cylBar(curveX + lockWave, y, 6, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-    if (y % 4 === 0) P.hline(curveX + lockWave, y, 5, pal.goldD); // individual mane strands
-  }
-
-  // Sculpted Steel Chamfron Forehead Armor Plate + Golden Nasal Ridge + Curved War-Spire Horn!
-  for (let i = 0; i < 16; i++) {
-    const fx = cx + 6 + Math.floor(i * 0.85);
-    const fy = 28 + i;
-    P.rect(fx, fy, 4, 2, pal.gold);
-    P.px(fx + 3, fy, pal.goldS);
-    P.px(fx, fy + 1, pal.goldD);
-  }
-  // Curved steel forehead war-spire horn projecting forward-upward
-  for (let i = 0; i < 10; i++) {
-    const hx = cx + 9 + i;
-    const hy = 29 - Math.floor(i * 0.9);
-    P.rect(hx, hy, 2, 2, i > 6 ? pal.steelH : pal.goldHi);
-    if (i === 9 && frame === 1) P.px(hx + 1, hy - 1, pal.spec);
-  }
-
-  // Fierce Glowing Visor Eye under Armored Brow Plate + Ornate Bridle Bit & Cheek Bosses
-  P.rect(cx + 2, 33, 7, 2, pal.goldHi); // armored eye brow
-  P.rect(cx + 3, 35, 5, 3, pal.deep);
-  P.rect(cx + 4, 35, 3, 2, pal.gem);
-  P.px(cx + 4, 35, frame === 1 ? pal.spec : pal.gemHi);
-  // Leather & brass bridle straps across jaw + circular cheek rosette boss
-  P.hline(cx + 6, 45, 13, pal.goldD);
-  P.hline(cx + 6, 44, 13, pal.gold);
-  P.rect(cx + 7, 42, 5, 5, pal.gold);
-  P.rect(cx + 8, 43, 3, 3, pal.goldS);
-  P.px(cx + 9, 44, pal.gem);
-  // Flared nostril shadow
-  P.rect(cx + 18, 43, 3, 2, pal.deep);
-
-  // Scalloped Armored Peytral Breastplate & Embroidered Heraldic Caparison Drapery
-  for (let y = 55; y <= 75; y++) {
-    const cw = y < 60 ? 15 : 17;
-    P.clothBar(cx - 6, y, cw, pal.clothH, pal.cloth, pal.clothD, 0.8);
-  }
-  // Gilded scallop trim along top & bottom of caparison + embossed heraldic diamond!
-  P.cylBar(cx - 7, 54, 17, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 7, 55, 17, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-  P.cylBar(cx - 6, 74, 17, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  // Embroidered heraldic diamond crest on chest drapery
-  for (let d = -4; d <= 4; d++) {
-    const dw = 5 - Math.abs(d);
-    P.hline(cx + 2 - dw, 64 + d, dw * 2, pal.goldHi);
-  }
-  P.drawGem(cx + 2, 64, 1, pal, frame);
-}
-
-// ==================== 4. BISHOP: HIGH INQUISITOR / BATTLE-ARCANIST (64x88) ====================
-function drawBishop(P, pal, frame) {
-  const cx = 31;
-  drawPlinth(P, pal, cx, 83, 16);
-
-  // Sweeping Pleated Clerical Robes with Rich Vertical Drapery Folds
-  for (let y = 44; y <= 76; y++) {
-    const hw = y > 68 ? 14 : y > 58 ? 12 : y > 50 ? 10 : 9;
+  // Armored boots & royal cobalt gambeson tunic
+  for (let y = 66; y <= 79; y++) {
+    const hw = 10 + Math.floor((y - 66) * 0.25);
     P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.3);
-    // Ornate central gold liturgical stole sash with diamond runes
-    P.cylBar(cx - 3, y, 6, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.goldD);
-    if (y % 6 === 0 && y > 48 && y < 74) {
-      P.rect(cx - 1, y, 2, 2, pal.gem);
-      P.px(cx - 1, y, pal.gemHi);
-    }
   }
-  // Gilded robe lower hem
-  P.cylBar(cx - 14, 74, 28, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.cylBar(cx - 11, 64, 22, pal.woodH, pal.wood, pal.wood, pal.woodD, pal.deep); // leather belt
+  P.rect(cx - 2, 63, 4, 4, pal.goldHi);
 
-  // Sculpted Layered Armored Shoulder Mantle / Shawl Wings
-  for (let y = 39; y <= 50; y++) {
-    const mw = y < 43 ? 14 : y < 47 ? 17 : 15;
-    P.cylBar(cx - mw, y, mw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    if (y === 41 || y === 46) {
-      P.hline(cx - mw + 1, y, mw * 2 - 2, pal.goldHi);
+  // Steel cuirass breastplate & pauldrons
+  for (let y = 47; y <= 63; y++) {
+    P.cylBar(cx - 10, y, 20, pal.steelH, pal.steel, pal.steel, pal.steelD, pal.deep);
+  }
+  P.cylBar(cx - 14, 48, 6, pal.steelH, pal.steel, pal.steelD, pal.deep, pal.deep);
+  P.cylBar(cx + 8,  48, 6, pal.steel, pal.steelD, pal.steelD, pal.deep, pal.deep);
+
+  // Soldier face under Kettle Helmet!
+  P.drawFace(cx, 37, pal, { beard: true });
+
+  // Wide-brimmed European Kettle / Morion Infantry Helmet
+  for (let y = 26; y <= 34; y++) {
+    const hw = 6 + Math.min(5, y - 26);
+    P.cylBar(cx - hw, y, hw * 2, pal.steelH, pal.steel, pal.steel, pal.steelD, pal.deep);
+  }
+  // Wide sloped kettle brim!
+  P.cylBar(cx - 16, 35, 32, pal.steelH, pal.steelH, pal.steel, pal.steelD, pal.deep);
+  P.cylBar(cx - 17, 36, 34, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.cylBar(cx - 2, 22, 4, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep); // crest comb
+
+  // Heater Shield with bold gold cross (left side)
+  for (let y = 51; y <= 73; y++) {
+    const hw = y < 63 ? 9 : Math.max(2, 9 - Math.floor((y - 62) * 0.85));
+    P.clothBar(cx - 11 - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+    P.px(cx - 11 - hw, y, pal.goldHi);
+    P.px(cx - 12 + hw, y, pal.goldD);
+  }
+  P.rect(cx - 13, 53, 3, 17, pal.goldHi);
+  P.rect(cx - 18, 58, 13, 3, pal.goldHi);
+  P.px(cx - 12, 59, pal.spec);
+
+  // Upright Halberd Polearm (right side, blade glints on frame 1!)
+  const hx = cx + 16;
+  P.vline(hx,     16, 65, pal.woodH);
+  P.vline(hx + 1, 16, 65, pal.woodD);
+  P.rect(hx - 1, 12, 4, 14, frame ? pal.spec : pal.steelH); // spear spike
+  for (let y = 20; y <= 34; y++) {
+    const bw = 7 - Math.floor(Math.abs(y - 27) * 0.65);
+    P.rect(hx + 2, y, bw, 1, y < 27 ? pal.steelH : pal.steel);
+    P.px(hx + 2 + bw, y, frame ? pal.spec : pal.steelH);
+  }
+  P.rect(hx - 5, 25, 5, 3, pal.steelD); // rear fluke
+}
+
+// ==================== 1B. BLACK PAWN: CORSAIR PIRATE (Tricorne, Sash & Cutlass!) ====================
+function drawBlackPawn(P, pal, frame) {
+  const cx = 31;
+  drawPlinth(P, pal, cx, 84, 16);
+
+  // Pirate boots & dark flared corsair coat
+  for (let y = 64; y <= 79; y++) {
+    const hw = 10 + Math.floor((y - 64) * 0.28);
+    P.cylBar(cx - hw, y, hw * 2, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+  }
+  // Vivid crimson waist sash + hanging sash tail + gold buckle!
+  for (let y = 59; y <= 64; y++) {
+    P.clothBar(cx - 11, y, 22, pal.clothH, pal.cloth, pal.clothD, 0.5);
+  }
+  P.rect(cx - 12, 64, 5, 11, pal.cloth);
+  P.rect(cx - 11, 64, 2, 10, pal.clothH);
+  P.rect(cx - 3, 60, 6, 4, pal.goldHi);
+
+  // Open corsair vest over white/tan shirt
+  for (let y = 47; y <= 59; y++) {
+    P.cylBar(cx - 10, y, 20, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+    P.rect(cx - 4, y, 8, 1, y % 2 === 0 ? '#d9cbb2' : '#baa88c'); // open pirate shirt!
+  }
+
+  // Expressive Pirate Face with Eye-Patch & Red Bandana!
+  P.drawFace(cx, 37, pal, { beard: true, eyePatch: true });
+  P.hline(cx - 7, 36, 14, pal.clothH);
+  P.hline(cx - 7, 37, 14, pal.cloth);
+
+  // Iconic Wide 3-Cornered Tricorne Pirate Hat + Gold Trim + Skull/Ruby Badge + Waving Feather!
+  for (let y = 24; y <= 35; y++) {
+    const hw = y < 29 ? 9 + (y - 24) : 17;
+    P.cylBar(cx - hw, y, hw * 2, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+  }
+  P.hline(cx - 17, 29, 34, pal.goldHi);
+  P.hline(cx - 16, 35, 32, pal.gold);
+  // White skull emblem on front of tricorne!
+  P.rect(cx - 2, 28, 5, 4, '#f2ede0');
+  P.px(cx - 1, 30, '#121218');
+  P.px(cx + 1, 30, '#121218');
+  // Waving crimson pirate feather plume!
+  const fs = frame ? 2 : 0;
+  P.rect(cx + 12 + fs, 16, 5, 12, pal.clothH);
+  P.rect(cx + 14 + fs, 19, 4, 9, pal.cloth);
+
+  // Round Studded Buckler Shield (left)
+  for (let y = 52; y <= 68; y++) {
+    const dy = y - 60;
+    const hw = Math.floor(Math.sqrt(Math.max(0, 64 - dy * dy)));
+    P.cylBar(cx - 13 - hw, y, hw * 2, pal.woodH, pal.wood, pal.woodD, pal.deep, pal.deep);
+    P.px(cx - 13 - hw, y, pal.goldHi);
+    P.px(cx - 14 + hw, y, pal.goldD);
+  }
+  P.rect(cx - 15, 58, 4, 4, pal.goldS);
+
+  // Raised Gleaming Curved Corsair Cutlass Saber (right!)
+  for (let i = 0; i < 26; i++) {
+    const bx = cx + 13 + Math.round(Math.sin(i * 0.14) * 5 + i * 0.25);
+    const by = 52 - i;
+    P.rect(bx, by, 4, 2, i > 18 && frame ? pal.spec : pal.steelH);
+    P.px(bx + 3, by, pal.steelD);
+  }
+  P.rect(cx + 11, 52, 6, 4, pal.goldHi); // brass basket hilt
+}
+
+// ==================== 2A. WHITE ROOK: EUROPEAN STONE FORTRESS TOWER ====================
+function drawWhiteRook(P, pal, frame) {
+  const cx = 32;
+  drawPlinth(P, pal, cx, 84, 19);
+
+  // Main Ashlar Stone Tower Keep
+  for (let y = 30; y <= 79; y++) {
+    const hw = y > 70 ? 15 : 13;
+    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+    if (y % 6 === 0) P.hline(cx - hw + 1, y, hw * 2 - 2, pal.deep);
+    else {
+      const sh = (Math.floor(y / 6) % 2) * 4;
+      for (let bx = cx - hw + 4 + sh; bx < cx + hw - 2; bx += 8) P.px(bx, y, pal.deep);
     }
   }
-  // High Collar & Glowing Clasp Medallion
-  P.cylBar(cx - 10, 37, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  // Twin Flanking Corner Turrets with Royal Cobalt Conical Spires!
+  for (const sx of [-1, 1]) {
+    const tx = cx + sx * 16;
+    for (let y = 32; y <= 78; y++) {
+      P.cylBar(tx - 4, y, 8, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+    }
+    for (let y = 18; y <= 31; y++) {
+      const hw = Math.max(1, Math.floor((y - 17) * 0.42));
+      P.clothBar(tx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+    }
+    P.px(tx, 16, pal.goldS);
+  }
+  // Battlement Parapet & 3 Merlons
+  P.cylBar(cx - 15, 29, 30, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  for (const mx of [cx - 12, cx - 3, cx + 6]) {
+    for (let y = 21; y <= 28; y++) P.cylBar(mx, y, 6, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+    P.hline(mx, 21, 6, pal.goldS);
+  }
+  // Fluttering Royal Blue Pennant Atop Tower!
+  P.vline(cx, 5, 21, pal.goldHi);
+  const fWave = frame ? 1 : 0;
+  P.rect(cx + 1, 6 + fWave, 11, 7, pal.cloth);
+  P.hline(cx + 1, 6 + fWave, 10, pal.clothH);
+  P.rect(cx + 4, 8 + fWave, 4, 3, pal.goldHi);
+
+  // Recessed Portcullis Archway
+  for (let y = 60; y <= 79; y++) {
+    const gw = y < 65 ? 3 + (y - 60) : 7;
+    P.rect(cx - gw, y, gw * 2, 1, pal.deep);
+  }
+  for (let gx = cx - 4; gx <= cx + 4; gx += 4) P.vline(gx, 62, 17, pal.steel);
+  P.hline(cx - 6, 68, 12, pal.steelD);
+  P.hline(cx - 6, 74, 12, pal.steelD);
+  // Glowing Arrow Slits
+  P.rect(cx - 6, 42, 3, 10, pal.deep); P.rect(cx - 5, 43, 1, 8, pal.gem);
+  P.rect(cx + 4, 42, 3, 10, pal.deep); P.rect(cx + 5, 43, 1, 8, pal.gem);
+}
+
+// ==================== 2B. BLACK ROOK: SCYTHED ARMORED WAR CHARIOT ====================
+function drawBlackRook(P, pal, frame) {
+  const cx = 32;
+  drawPlinth(P, pal, cx, 84, 21);
+
+  // Twin Massive Spoked Bronze-Rimmed Chariot Wheels (Left & Right!)
+  for (const sx of [-1, 1]) {
+    const wx = cx + sx * 19;
+    const wy = 65;
+    for (let dy = -14; dy <= 14; dy++) {
+      const dx = Math.floor(Math.sqrt(Math.max(0, 196 - dy * dy)));
+      P.rect(wx - 4, wy + dy, 8, 1, Math.abs(dy) > 10 ? pal.goldHi : pal.woodD);
+      P.px(wx - 4, wy + dy, pal.goldS);
+      P.px(wx + 3, wy + dy, pal.goldD);
+      if (dx > 0 && dy % 5 === 0) P.hline(wx - 3, wy + dy, 6, pal.goldHi);
+    }
+    // Protruding Steel Axle Scythe Blade!
+    const scx = sx < 0 ? wx - 10 : wx + 4;
+    P.rect(scx, wy - 2, 7, 4, frame ? pal.spec : pal.steelH);
+    P.hline(scx, wy + 1, 7, pal.steelD);
+  }
+
+  // Heavy Bronze Axle & Armored Chariot War-Cab Breastwork
+  P.cylBar(cx - 17, 63, 34, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
+  for (let y = 36; y <= 68; y++) {
+    const hw = y < 44 ? 14 : y > 60 ? 15 : 13;
+    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+    if (y === 36 || y === 37 || y === 58) P.cylBar(cx - hw, y, hw * 2, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  }
+  // Imperial Crimson Draped Shield Apron + Blazing Ruby Emblem!
+  for (let y = 40; y <= 63; y++) {
+    const hw = y > 56 ? 9 - (y - 56) : 9;
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.2);
+  }
+  P.drawGem(cx, 49, 3, pal, frame);
+
+  // Armored Charioteer Helm Peering Over Cab Rim!
+  P.cylBar(cx - 6, 26, 12, pal.steelH, pal.steel, pal.steelD, pal.deep, pal.deep);
+  P.hline(cx - 4, 31, 8, pal.gem);
+  P.rect(cx - 1, 21, 3, 6, pal.goldHi);
+
+  // Twin Tall Fluttering Crimson War-Standard Lances Rising Behind Cab!
+  for (const sx of [-1, 1]) {
+    const lx = cx + sx * 13;
+    P.vline(lx, 7, 32, pal.goldHi);
+    P.rect(lx - 1, 4, 3, 5, pal.steelH);
+    const fw = frame ? 1 : 0;
+    const fx = sx < 0 ? lx - 9 + fw : lx + 1 + fw;
+    P.rect(fx, 11, 8, 13, pal.cloth);
+    P.hline(fx, 11, 8, pal.clothH);
+    P.hline(fx, 23, 8, pal.goldHi);
+  }
+}
+
+// ==================== 3A. WHITE KNIGHT: WESTERN MOUNTED KNIGHT (MAN ON HORSE!) ====================
+function drawWhiteKnight(P, pal, frame) {
+  const cx = 31;
+  drawPlinth(P, pal, cx, 84, 19);
+
+  // Proud Armored Ivory Warhorse (4 legs, arched neck, royal blue barding!)
+  // Rear & front legs
+  P.rect(cx - 14, 65, 5, 14, pal.mid); P.vline(cx - 14, 65, 14, pal.hi);
+  P.rect(cx - 7,  67, 4, 12, pal.shade);
+  P.rect(cx + 6,  65, 5, 14, pal.mid); P.vline(cx + 6, 65, 14, pal.hi);
+  P.rect(cx + 12, 62 - (frame ? 2 : 0), 4, 13, pal.hi); // prancing foreleg!
+
+  // Horse torso draped in Royal Cobalt & Gold Caparison!
+  for (let y = 50; y <= 68; y++) {
+    const hw = y < 56 ? 15 : 16;
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.4);
+  }
+  P.hline(cx - 16, 67, 32, pal.goldHi);
+  P.hline(cx - 16, 68, 32, pal.goldD);
+
+  // Horse arched neck & steel-armored chamfron head (facing right!)
+  for (let y = 36; y <= 52; y++) {
+    P.cylBar(cx + 7, y, 10, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+  }
+  P.cylBar(cx + 11, 32, 12, pal.steelH, pal.steel, pal.steelD, pal.deep, pal.deep); // armored horse head
+  P.rect(cx + 16, 36, 9, 6, pal.midHi); // muzzle
+  P.px(cx + 17, 35, pal.gemHi); // horse eye
+  P.rect(cx + 10, 28, 3, 5, pal.hi); // horse ear
+
+  // MOUNTED WESTERN KNIGHT RIDER IN SADDLE!
+  // Rider steel torso & cobalt cloak
+  for (let y = 32; y <= 50; y++) {
+    P.cylBar(cx - 8, y, 14, pal.steelH, pal.steel, pal.steel, pal.steelD, pal.deep);
+  }
+  // Rider heraldic heater shield with gold cross
+  for (let y = 38; y <= 55; y++) {
+    const hw = y < 48 ? 6 : Math.max(2, 6 - (y - 48));
+    P.clothBar(cx - 9 - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+  }
+  P.rect(cx - 10, 40, 2, 12, pal.goldHi);
+  P.rect(cx - 14, 44, 10, 2, pal.goldHi);
+
+  // Rider Visored Greathelm + Flowing Cobalt Plume!
+  for (let y = 19; y <= 31; y++) {
+    P.cylBar(cx - 6, y, 11, pal.steelH, pal.steel, pal.steelD, pal.deep, pal.deep);
+  }
+  P.hline(cx - 2, 24, 7, pal.gem); // glowing visor
+  P.hline(cx - 6, 19, 11, pal.goldHi); // helm crown
+  const pf = frame ? 1 : 0;
+  P.rect(cx - 14, 17 + pf, 9, 5, pal.clothH);
+  P.rect(cx - 17, 20 + pf, 6, 6, pal.cloth);
+
+  // Tall Couched Tournament Lance with Royal Pennon Flag!
+  P.vline(cx + 4, 5, 45, pal.goldHi);
+  P.vline(cx + 5, 5, 45, pal.goldD);
+  P.rect(cx + 3, 3, 3, 5, pal.spec); // lance point
+  P.rect(cx - 6, 8 + pf, 10, 6, pal.clothH);
+  P.hline(cx - 6, 12 + pf, 10, pal.goldHi);
+}
+
+// ==================== 3B. BLACK KNIGHT: STEPPE COSSACK HORSEMAN ====================
+function drawBlackKnight(P, pal, frame) {
+  const cx = 31;
+  drawPlinth(P, pal, cx, 84, 19);
+
+  // Agile Dark Steppe Steed (charging legs + crimson saddlecloth!)
+  P.rect(cx - 14, 65, 5, 14, pal.shade);
+  P.rect(cx - 6,  67, 4, 12, pal.deep);
+  P.rect(cx + 7,  64, 5, 15, pal.shade);
+  P.rect(cx + 13, 60 - (frame ? 2 : 0), 4, 14, pal.midHi); // galloping foreleg!
+
+  // Dark horse torso + Crimson Steppe Saddlecloth
+  for (let y = 51; y <= 66; y++) {
+    P.cylBar(cx - 16, y, 31, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+  }
+  for (let y = 49; y <= 61; y++) {
+    P.clothBar(cx - 10, y, 18, pal.clothH, pal.cloth, pal.clothD, 0.3);
+  }
+  P.hline(cx - 10, 61, 18, pal.goldHi);
+
+  // Steppe horse arched neck & wild mane (facing right!)
+  for (let y = 37; y <= 52; y++) {
+    P.cylBar(cx + 8, y, 9, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+  }
+  P.cylBar(cx + 12, 33, 11, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+  P.rect(cx + 17, 37, 8, 5, pal.mid);
+  P.px(cx + 18, 36, pal.gemHi); // fiery steed eye
+  P.rect(cx + 11, 29, 3, 5, pal.midHi); // ear
+
+  // COSSACK HORSEMAN RIDER IN CRIMSON CHOKHA COAT!
+  for (let y = 32; y <= 50; y++) {
+    P.clothBar(cx - 9, y, 15, pal.clothH, pal.cloth, pal.clothD, 0.2);
+  }
+  // Gold Cossack chest bandolier cartridge rows!
+  for (let bx = cx - 6; bx <= cx + 3; bx += 2) {
+    P.vline(bx, 35, 6, pal.goldHi);
+  }
+  P.hline(cx - 9, 46, 15, pal.gold);
+
+  // Cossack Mustachioed Face!
+  P.drawFace(cx - 2, 23, pal, { mustache: true });
+
+  // ICONIC TALL CYLINDRICAL FUR PAPAKHA HAT + DROOPING CRIMSON CROWN!
+  for (let y = 11; y <= 23; y++) {
+    P.cylBar(cx - 9, y, 14, pal.furH, pal.fur, pal.fur, pal.furD, pal.deep);
+    if (y % 2 === 0) P.px(cx - 7 + (y % 5), y, pal.furH); // shaggy fur texture
+  }
+  const ff = frame ? 1 : 0;
+  P.rect(cx - 13, 12 + ff, 6, 8, pal.clothH); // drooping crimson papakha cloth tail!
+  P.rect(cx - 14, 16 + ff, 5, 5, pal.cloth);
+
+  // RAISED GLEAMING CURVED SHASHKA SABER HELD HIGH!
+  for (let i = 0; i < 24; i++) {
+    const sx = cx + 6 + Math.round(i * 0.65 - Math.sin(i * 0.14) * 3);
+    const sy = 31 - i;
+    P.rect(sx, sy, 3, 2, frame && i > 14 ? pal.spec : pal.steelH);
+    P.px(sx + 2, sy + 1, pal.steelD);
+  }
+  P.rect(cx + 4, 30, 5, 4, pal.goldHi);
+}
+
+// ==================== 4A. WHITE BISHOP: WESTERN PRIEST / CLERIC ====================
+function drawWhiteBishop(P, pal, frame) {
+  const cx = 31;
+  drawPlinth(P, pal, cx, 84, 17);
+
+  // Flowing White/Ivory Priestly Alb Vestments
+  for (let y = 44; y <= 79; y++) {
+    const hw = 10 + Math.floor((y - 44) * 0.17);
+    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+  }
+  // Royal Cobalt Liturgical Stole Sash down front + Gold Trim & Radiant Cross!
+  for (let y = 44; y <= 78; y++) {
+    P.clothBar(cx - 5, y, 10, pal.clothH, pal.cloth, pal.clothD, 0);
+    P.px(cx - 5, y, pal.goldHi);
+    P.px(cx + 4, y, pal.gold);
+  }
+  P.rect(cx - 1, 50, 3, 12, pal.goldS);
+  P.rect(cx - 4, 53, 9, 3, pal.goldS);
+
+  // Sacred Scripture Book held at left
+  P.rect(cx - 15, 53, 8, 11, pal.gold);
+  P.rect(cx - 14, 54, 6, 9, pal.cloth);
+  P.rect(cx - 12, 56, 2, 5, pal.goldS);
+
+  // Serene Priest Face
+  P.drawFace(cx, 34, pal, {});
+
+  // ICONIC TALL CLEFT PAPAL / EPISCOPAL MITRE!
+  P.cylBar(cx - 9, 32, 18, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  for (let y = 13; y <= 31; y++) {
+    const hw = Math.max(1, Math.min(9, Math.floor((y - 11) * 0.55)));
+    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+  }
+  P.vline(cx, 15, 17, pal.goldHi); // golden vertical mitre orphrey
+  P.hline(cx - 4, 22, 9, pal.goldHi);
+  P.drawGem(cx, 22, 1, pal, frame);
+
+  // Grand Golden Shepherd's Pastoral Crozier Staff (curved spiral hook on right!)
+  const sx = cx + 16;
+  P.vline(sx,     18, 62, pal.goldHi);
+  P.vline(sx + 1, 18, 62, pal.goldD);
+  // Spiral shepherd crook top
+  P.rect(sx - 4, 9, 10, 3, pal.goldS);
+  P.rect(sx + 4, 11, 3, 7, pal.goldHi);
+  P.rect(sx - 5, 11, 3, 6, pal.goldHi);
+  P.rect(sx - 3, 15, 6, 3, pal.gold);
+  P.drawGem(sx, 13, 1, pal, frame);
+}
+
+// ==================== 4B. BLACK BISHOP: HOODED DARK INQUISITOR ====================
+function drawBlackBishop(P, pal, frame) {
+  const cx = 31;
+  drawPlinth(P, pal, cx, 84, 17);
+
+  // Tall Sweeping Dark Inquisitor Robe + Crimson Mantle Lining
+  for (let y = 42; y <= 79; y++) {
+    const hw = 10 + Math.floor((y - 42) * 0.18);
+    P.cylBar(cx - hw, y, hw * 2, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+    if (y > 46) {
+      P.rect(cx - 4, y, 8, 1, y % 2 === 0 ? pal.cloth : pal.clothD);
+    }
+  }
+  // Austere Iron/Gold Inquisitor Cross on Chest
+  P.rect(cx - 1, 49, 3, 14, pal.goldHi);
+  P.rect(cx - 6, 53, 13, 3, pal.goldHi);
+
+  // High Upturned Crimson Inquisitor Collar + Deep Pointed Hooded Cowl!
+  for (let y = 33; y <= 44; y++) {
+    const hw = 11 + Math.floor((44 - y) * 0.3);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+  }
+  // Shadowed Face Inside Hood with Twin Piercing Glowing Crimson Eyes!
+  P.rect(cx - 6, 29, 12, 11, '#08080e');
+  P.rect(cx - 4, 33, 3, 2, frame ? pal.spec : pal.gem);
+  P.rect(cx + 2, 33, 3, 2, frame ? pal.spec : pal.gem);
+
+  // Towering Pointed Hooded Inquisitor Cowl
+  for (let y = 11; y <= 31; y++) {
+    const hw = Math.max(1, Math.min(11, Math.floor((y - 10) * 0.6)));
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+    if (y === 30) P.hline(cx - hw, y, hw * 2, pal.gold);
+  }
+
+  // Tall Iron-Spiked Inquisitorial Censer-Staff with Burning Ruby Brazier!
+  const sx = cx + 16;
+  P.vline(sx,     19, 61, pal.steel);
+  P.vline(sx + 1, 19, 61, pal.steelD);
+  P.rect(sx - 5, 16, 11, 3, pal.goldHi);
+  P.rect(sx - 1, 6,  3, 12, pal.steelH); // iron cross spike
+  P.rect(sx - 4, 10, 9, 2,  pal.steelH);
+  P.drawGem(sx, 14, 2, pal, frame); // blazing censer ember!
+}
+
+// ==================== 5A. WHITE QUEEN: WESTERN EUROPEAN QUEEN ====================
+function drawWhiteQueen(P, pal, frame) {
+  const cx = 32;
+  drawPlinth(P, pal, cx, 84, 18);
+
+  // Sweeping Royal Cobalt Velvet Gown + Ivory/Ermine Center Panel
+  for (let y = 48; y <= 79; y++) {
+    const hw = 9 + Math.floor((y - 48) * 0.30);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.3);
+    const iw = Math.max(3, Math.floor(hw * 0.42));
+    P.cylBar(cx - iw, y, iw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+  }
+  P.cylBar(cx - 10, 48, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep); // golden girdle
+  // Royal Ermine Mantle Collar & Sapphire Brooch
+  for (let y = 39; y <= 47; y++) {
+    P.cylBar(cx - 11, y, 22, pal.furH, pal.fur, pal.fur, pal.furD, pal.deep);
+  }
   P.drawGem(cx, 44, 2, pal, frame);
 
-  // Ornate Twin-Peaked Curved Gothic Mitre Crown with Open Arcane Cleft!
-  for (let y = 16; y <= 36; y++) {
-    const t = (y - 16) / 20;
-    const hw = t < 0.25 ? Math.round(3 + t * 24) : t < 0.72 ? 10 : 9;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-  // Gold embroidered chevrons across mitre & jeweled brow circlet
-  P.cylBar(cx - 10, 34, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 10, 35, 20, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-  // Deep open gothic cleft in center of mitre + Levitating Faceted Arcane Relic!
-  P.rect(cx - 2, 16, 4, 15, pal.deep);
-  const floatDy = frame === 1 ? -1 : 0;
-  P.drawGem(cx, 22 + floatDy, 2, pal, frame);
-  P.px(cx, 19 + floatDy, pal.spec);
-  P.px(cx, 26 + floatDy, pal.gemHi);
+  // Regal Queen Face + Flowing Golden Hair
+  P.rect(cx - 8, 27, 16, 13, pal.gold); // golden hair framing face
+  P.rect(cx - 8, 28, 3, 12, pal.goldHi);
+  P.drawFace(cx, 28, pal, {});
 
-  // Tall Engraved Battle-Crosier Crescent Staff on Right Side with Orbiting Essence Sparks!
-  const sx = cx + 16;
-  P.vline(sx - 1, 20, 57, pal.goldS);
-  P.vline(sx,     20, 57, pal.gold);
-  P.vline(sx + 1, 20, 57, pal.goldD);
-  // Ornate staff collars
-  P.rect(sx - 2, 28, 5, 2, pal.goldHi);
-  P.rect(sx - 2, 46, 5, 2, pal.goldHi);
-  // Sweeping Crescent-Moon Arcane Crosier Head
-  P.rect(sx - 3, 9,  9, 3, pal.goldHi);
-  P.hline(sx - 2, 9, 7, pal.goldS);
-  P.rect(sx + 4, 11, 3, 9, pal.gold);
-  P.vline(sx + 6, 11, 9, pal.goldD);
-  P.rect(sx - 3, 19, 8, 3, pal.gold);
-  P.rect(sx - 4, 11, 2, 3, pal.goldS);
-  // Floating glowing essence orb cradled inside the crescent!
-  P.drawGem(sx, 15 + floatDy, 2, pal, frame);
-  // Orbiting pixel mana sparks
-  P.px(sx - 5, 13 - floatDy, pal.gemHi);
-  P.px(sx + 8, 16 + floatDy, pal.gem);
-  P.px(sx + 1, 6  + floatDy, pal.spec);
-}
-
-// ==================== 5. QUEEN: SOVEREIGN VALKYRIE EMPRESS (64x88) ====================
-function drawQueen(P, pal, frame) {
-  const cx = 32;
-  drawPlinth(P, pal, cx, 83, 18);
-
-  // Magnificent Double-Tiered Feathered Valkyrie Wings spread behind shoulders!
-  const wingBob = frame === 1 ? -1 : 0;
-  for (const side of [-1, 1]) {
-    for (let f = 0; f < 16; f++) {
-      const wx = cx + side * (9 + f);
-      const topY = 42 - Math.floor(f * 1.15) + (f > 8 ? wingBob : 0);
-      const featherLen = Math.max(4, 18 - Math.floor(f * 0.72));
-      const cA = side < 0 ? pal.hi : pal.midHi;
-      const cB = side < 0 ? pal.midHi : pal.mid;
-      const cC = side < 0 ? pal.mid : pal.shade;
-      for (let dy = 0; dy < featherLen; dy++) {
-        // Individual notched feather tips along bottom edge
-        if (dy > featherLen - 3 && (f % 3 === 1)) continue;
-        const col = dy < 2 ? pal.goldHi : dy < featherLen * 0.45 ? cA : dy < featherLen * 0.8 ? cB : cC;
-        P.px(wx, topY + dy, col);
-      }
-      // Golden leading wing-edge filigree
-      P.px(wx, topY, side < 0 ? pal.goldS : pal.goldHi);
-    }
-  }
-
-  // Flowing Pleated Regal Battle-Gown + Sculpted Corset Armor
-  for (let y = 39; y <= 76; y++) {
-    const hw = y > 64 ? 14 : y > 54 ? 11 : y > 47 ? 8 : 11;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    // Central royal velvet tabard panel
-    if (y >= 52) {
-      const tw = Math.min(8, 3 + Math.floor((y - 52) * 0.28));
-      P.clothBar(cx - tw, y, tw * 2, pal.clothH, pal.cloth, pal.clothD, 0.2);
-      P.px(cx - tw, y, pal.goldHi);
-      P.px(cx + tw - 1, y, pal.gold);
-    }
-  }
-  // Ornate gilded waist girdle, hem trim & royal gorget
-  P.cylBar(cx - 14, 74, 28, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 9,  51, 18, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 11, 39, 22, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.drawGem(cx, 44, 2, pal, frame); // inlaid sovereign heart crystal
-
-  // Sculpted Royal Head / Valkyrie Visor Helm
-  for (let y = 25; y <= 38; y++) {
-    const hw = y < 29 ? 7 : 8;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-  P.rect(cx - 5, 31, 10, 2, pal.deep);
-  P.px(cx - 3, 31, pal.gemHi);
-  P.px(cx + 2, 31, pal.gem);
-
-  // Ornate 5-Spire Fleur-de-Lis Coronet Crown studded with Jewels
+  // Tall Gleaming 5-Point Western Fleur-de-Lis Crown with Pearls!
   P.cylBar(cx - 10, 24, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 10, 25, 20, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-  const spires = [
-    [cx - 10, 16, 8], [cx - 5, 14, 10], [cx - 1, 11, 13], [cx + 4, 14, 10], [cx + 9, 16, 8],
-  ];
-  for (const [sx, sy, sh] of spires) {
-    P.rect(sx, sy, 2, sh, pal.gold);
-    P.vline(sx, sy, sh, pal.goldS);
-    P.px(sx, sy - 1, pal.goldS);
+  P.cylBar(cx - 9,  21, 18, pal.goldHi, pal.gold, pal.gold, pal.goldD, pal.deep);
+  for (const [ox, h] of [[-9, 8], [-4, 11], [0, 14], [4, 11], [9, 8]]) {
+    P.rect(cx + ox - 1, 21 - h, 3, h, pal.goldHi);
+    P.px(cx + ox, 20 - h, pal.spec); // pearl tip!
   }
-  P.px(cx - 5, 24, pal.gem);
-  P.px(cx + 4, 24, pal.gem);
+  P.drawGem(cx, 22, 1, pal, frame);
 
-  // Levitating Blazing Sovereign Star-Diamond Halo above Crown!
-  const starY = 6 + (frame === 1 ? -1 : 0);
-  P.drawGem(cx, starY, 2, pal, frame);
-  P.px(cx, starY - 3, pal.spec);
-  P.px(cx, starY + 3, pal.gemHi);
-  P.px(cx - 3, starY, pal.gemHi);
-  P.px(cx + 3, starY, pal.gemHi);
+  // Sovereign Scepter (right) & Royal Globus Cruciger Orb (left)
+  P.vline(cx + 16, 18, 60, pal.goldHi);
+  P.drawGem(cx + 16, 16, 2, pal, frame);
+  P.rect(cx - 18, 49, 7, 7, pal.goldHi);
+  P.rect(cx - 16, 44, 3, 5, pal.goldS);
+  P.hline(cx - 17, 46, 5, pal.goldS);
 }
 
-// ==================== 6. KING: IMPERATOR WARLORD (64x88) ====================
-function drawKing(P, pal, frame) {
+// ==================== 5B. BLACK QUEEN: KHATUN (STEPPE EMPRESS WITH BOQTA HEADDRESS!) ====================
+function drawBlackQueen(P, pal, frame) {
   const cx = 32;
-  drawPlinth(P, pal, cx, 83, 20);
+  drawPlinth(P, pal, cx, 84, 18);
 
-  // Towering Billowing Royal Mantle War-Cape with Ermine/Gold Trim & Dithered Folds!
-  const capeSway = frame === 1 ? 1 : 0;
-  for (let y = 37; y <= 78; y++) {
-    const hw = Math.min(22, 12 + Math.floor((y - 37) * 0.28));
-    const sway = y > 62 ? capeSway : 0;
-    P.clothBar(cx - hw + sway, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.6);
-    // Gold & white ermine cape borders
-    P.rect(cx - hw + sway, y, 2, 1, y % 3 === 0 ? pal.hi : pal.goldHi);
-    P.rect(cx + hw - 2 + sway, y, 2, 1, y % 3 === 0 ? pal.mid : pal.goldD);
+  // Imperial Fur-Trimmed Crimson Deel Brocade Robe
+  for (let y = 44; y <= 79; y++) {
+    const hw = 10 + Math.floor((y - 44) * 0.25);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.4);
+    if (y % 6 === 0) P.hline(cx - hw + 3, y, hw * 2 - 6, pal.gold); // brocade gold weave
+    // Diagonal steppe deel lapel trim
+    const lapX = cx - 4 + Math.floor((y - 44) * 0.2);
+    if (lapX < cx + hw - 2) P.rect(lapX, y, 2, 1, pal.goldHi);
+  }
+  // Broad Jeweled Steppe Belt & Fur Shoulder Mantle
+  P.cylBar(cx - 11, 52, 22, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.cylBar(cx - 13, 41, 26, pal.furH, pal.fur, pal.fur, pal.furD, pal.deep);
+  P.drawGem(cx, 46, 2, pal, frame);
+
+  // Regal Khatun Face + Hanging Gold Pearl Ear-Strands
+  P.drawFace(cx, 31, pal, {});
+  P.vline(cx - 7, 32, 10, pal.goldS);
+  P.vline(cx + 6, 32, 10, pal.goldHi);
+
+  // ICONIC TOWERING MONGOL/STEPPE BOQTA (BOGTAG) IMPERIAL HEADDRESS!
+  P.cylBar(cx - 8, 28, 16, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  for (let y = 13; y <= 27; y++) {
+    const hw = y < 18 ? 9 : 5 + Math.floor((27 - y) * 0.25);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+    P.px(cx - hw, y, pal.goldHi);
+    P.px(cx + hw - 1, y, pal.gold);
+  }
+  // Ornate Winged Gold Boqta Capital + Sweeping Turquoise/Emerald Peacock Plume!
+  P.cylBar(cx - 12, 12, 24, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.drawGem(cx, 13, 2, pal, frame);
+  const pf = frame ? 2 : 0;
+  P.rect(cx - 2 + pf, 4, 5, 8, '#38e8c8');
+  P.rect(cx - 1 + pf, 3, 3, 4, '#d9fff8');
+
+  // Curved Imperial Steppe Saber (right)
+  for (let i = 0; i < 28; i++) {
+    const bx = cx + 15 + Math.round(Math.sin(i * 0.12) * 3);
+    const by = 56 - i;
+    P.rect(bx, by, 3, 2, frame && i > 18 ? pal.spec : pal.steelH);
+  }
+  P.rect(cx + 14, 56, 5, 3, pal.goldHi);
+}
+
+// ==================== 6A. WHITE KING: WESTERN EUROPEAN KING ====================
+function drawWhiteKing(P, pal, frame) {
+  const cx = 32;
+  drawPlinth(P, pal, cx, 84, 20);
+
+  // Billowing Royal Cobalt Cloak + Ermine Trim + Gilded Armor
+  for (let y = 43; y <= 79; y++) {
+    const hw = 13 + Math.floor((y - 43) * 0.18);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.25);
+    P.cylBar(cx - 10, y, 20, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
+  }
+  // Broad Ermine Shoulder Mantle & Gold Pauldrons
+  for (let y = 39; y <= 46; y++) {
+    P.cylBar(cx - 16, y, 32, pal.furH, pal.fur, pal.fur, pal.furD, pal.deep);
+  }
+  P.cylBar(cx - 17, 42, 7, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.cylBar(cx + 10, 42, 7, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
+
+  // Noble Bearded Western King Face
+  P.drawFace(cx, 28, pal, { beard: true });
+
+  // Closed Imperial Golden Crown + Royal Blue Velvet Cap + Orb & Large Cross Pattée!
+  P.cylBar(cx - 11, 24, 22, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  for (let y = 17; y <= 23; y++) {
+    const hw = y < 20 ? 8 : 10;
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
+  }
+  P.cylBar(cx - 9, 17, 18, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.vline(cx, 16, 9, pal.goldS);
+  // Orb & Large Golden Cross Pattée
+  P.rect(cx - 3, 13, 6, 4, pal.goldHi);
+  P.rect(cx - 2, 3,  4, 10, pal.goldHi);
+  P.rect(cx - 6, 6,  12, 4, pal.goldHi);
+  P.drawGem(cx, 7, 1, pal, frame);
+
+  // Majestic Planted Two-Handed Broadsword Front & Center!
+  P.rect(cx - 3, 50, 6, 28, pal.steel);
+  P.vline(cx - 3, 50, 28, pal.steelH);
+  P.vline(cx,     52, 24, frame ? pal.spec : pal.gemHi);
+  P.cylBar(cx - 10, 47, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep); // crossguard
+  P.rect(cx - 2, 41, 4, 6, pal.cloth);
+  P.rect(cx - 3, 39, 6, 3, pal.goldS);
+}
+
+// ==================== 6B. BLACK KING: OTTOMAN SULTAN (KAVUK TURBAN, KAFTAN & KILIJ!) ====================
+function drawBlackKing(P, pal, frame) {
+  const cx = 32;
+  drawPlinth(P, pal, cx, 84, 20);
+
+  // Wide Imperial Ottoman Crimson Kaftan + Dark Fur Lining + Horizontal Gold Frog-Clasps!
+  for (let y = 42; y <= 79; y++) {
+    const hw = 13 + Math.floor((y - 42) * 0.19);
+    P.clothBar(cx - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.3);
+    // Dark fur central border edging
+    P.rect(cx - 15, y, 4, 1, pal.fur);
+    P.rect(cx + 11, y, 4, 1, pal.furD);
+  }
+  // 5 Horizontal Ottoman Gold Frog-Clasp Braid Bars Across Chest!
+  for (const fy of [47, 52, 57, 62, 67]) {
+    P.cylBar(cx - 8, fy, 16, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  }
+  // Fur imperial collar shawl
+  for (let y = 38; y <= 44; y++) {
+    P.cylBar(cx - 15, y, 30, pal.furH, pal.fur, pal.fur, pal.furD, pal.deep);
   }
 
-  // Heavy Fluted Imperial Plate Armor Torso
-  for (let y = 37; y <= 75; y++) {
-    const hw = y > 65 ? 14 : y < 48 ? 14 : 11;
+  // Proud Bearded Ottoman Sultan Face!
+  P.drawFace(cx, 28, pal, { beard: true, mustache: true });
+
+  // MASSIVE ICONIC LAYERED OTTOMAN KAVUK IMPERIAL TURBAN!
+  for (let y = 13; y <= 28; y++) {
+    const t = Math.abs(y - 20.5) / 8.0;
+    const hw = Math.max(7, Math.round(16 * Math.sqrt(Math.max(0.15, 1 - t * t * 0.72))));
     P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-    if (y === 47 || y === 55 || y === 63) {
-      P.hline(cx - hw + 2, y, hw * 2 - 4, pal.deep);
-    }
+    // Diagonal crossed gold silk turban wraps!
+    const w1 = cx - hw + ((y * 2) % Math.max(4, hw * 2 - 4));
+    P.rect(w1, y, 4, 1, pal.goldHi);
+    if (y === 19 || y === 23) P.hline(cx - hw + 2, y, hw * 2 - 4, pal.clothH);
   }
-  // Massive Layered Gilded Shoulder Pauldrons with Embossed Lion/Eagle Studs
-  for (let y = 36; y <= 50; y++) {
-    const pw = y < 40 ? 7 : y < 46 ? 9 : 6;
-    P.cylBar(cx - 19, y, pw, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-    P.cylBar(cx + 19 - pw, y, pw, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-    if (y === 41 || y === 46) {
-      P.hline(cx - 19, y, pw, pal.deep);
-      P.hline(cx + 19 - pw, y, pw, pal.deep);
-    }
-  }
-  P.drawGem(cx - 15, 42, 1, pal, frame);
-  P.drawGem(cx + 14, 42, 1, pal, frame);
+  // Top crimson taj cap of Kavuk + Golden Crescent + Blazing Sorguç Aigrette & Tall Feather Plume!
+  P.rect(cx - 5, 10, 10, 4, pal.clothH);
+  P.drawGem(cx, 17, 3, pal, frame);
+  // Golden Ottoman Crescent above jewel
+  P.rect(cx - 4, 8, 8, 2, pal.goldS);
+  P.px(cx - 4, 7, pal.goldS);
+  P.px(cx + 3, 7, pal.goldS);
+  // Sweeping imperial white/gold Sorguç feather plume!
+  const pf = frame ? 2 : 0;
+  P.rect(cx - 1 + pf, 2, 4, 8, pal.spec);
+  P.rect(cx + 1 + pf, 4, 3, 6, pal.goldS);
 
-  // Two-Handed Royal Broadsword planted majestically down the Warlord's center front!
-  // Leather & gold hilt + pommel jewel
-  P.rect(cx - 2, 41, 4, 8, pal.goldD);
-  P.vline(cx - 2, 41, 8, pal.goldHi);
-  P.drawGem(cx, 40, 2, pal, frame);
-  // Wide Flared Golden Crossguard
-  P.cylBar(cx - 10, 49, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 9,  50, 18, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-  P.rect(cx - 11, 48, 2, 3, pal.goldS);
-  P.rect(cx + 9,  48, 2, 3, pal.goldD);
-  // Broad Forged Greatsword Blade with crisp fuller & gleaming steel edge!
-  for (let y = 51; y <= 76; y++) {
-    P.px(cx - 3, y, pal.steelH);
-    P.px(cx - 2, y, pal.steelH);
-    P.px(cx - 1, y, pal.steel);
-    P.px(cx,     y, pal.steelD); // deep center blood-fuller
-    P.px(cx + 1, y, pal.steel);
-    P.px(cx + 2, y, pal.steelD);
+  // Gleaming Curved Ottoman Kilij Scimitar on Right Flank!
+  for (let i = 0; i < 32; i++) {
+    const bx = cx + 14 + Math.round(Math.sin(i * 0.12) * 5);
+    const by = 66 - i;
+    P.rect(bx, by, 4, 2, frame && i > 20 ? pal.spec : pal.steelH);
+    P.px(bx + 3, by, pal.steelD);
   }
-  if (frame === 1) {
-    // Traveling blade glint!
-    P.hline(cx - 3, 58, 5, pal.spec);
-    P.px(cx - 2, 57, pal.spec);
-    P.px(cx - 2, 59, pal.spec);
-  }
-
-  // Imperial Crowned Greathelm with Glowing Visor Eyes
-  for (let y = 24; y <= 36; y++) {
-    const hw = y < 27 ? 9 : 10;
-    P.cylBar(cx - hw, y, hw * 2, pal.hi, pal.midHi, pal.mid, pal.shade, pal.deep);
-  }
-  P.rect(cx - 7, 30, 14, 3, pal.deep);
-  P.rect(cx - 5, 31, 3, 2, pal.gemHi);
-  P.rect(cx + 2, 31, 3, 2, pal.gem);
-  if (frame === 1) P.px(cx - 4, 31, pal.spec);
-
-  // Closed Velvet-Lined Arched Imperial Diadem Crown studded with Jewels
-  P.cylBar(cx - 12, 23, 24, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 12, 24, 24, pal.goldHi, pal.gold, pal.goldD, pal.deep, pal.deep);
-  // Crimson/Cobalt velvet crown dome + 3 arched gold ribs
-  for (let y = 17; y <= 22; y++) {
-    const cw = y < 19 ? 7 : 10;
-    P.clothBar(cx - cw, y, cw * 2, pal.clothH, pal.cloth, pal.clothD, 0);
-    P.vline(cx - cw, y, 1, pal.goldHi);
-    P.vline(cx + cw - 1, y, 1, pal.gold);
-  }
-  P.cylBar(cx - 2, 16, 4, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep); // center arch rib
-  P.cylBar(cx - 8, 16, 16, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  // Crown jewels
-  P.px(cx - 7, 23, pal.gemHi);
-  P.px(cx,     23, pal.gemHi);
-  P.px(cx + 6, 23, pal.gem);
-
-  // Imperial Orb & Tall Flared Gothic Cross Pattée Finial!
-  P.cylBar(cx - 3, 14, 6, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  P.cylBar(cx - 2, 13, 4, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
-  // Flared Cross Pattée arms
-  P.rect(cx - 2, 3,  4, 10, pal.gold);
-  P.vline(cx - 2, 3, 10, pal.goldS);
-  P.vline(cx + 1, 3, 10, pal.goldD);
-  P.hline(cx - 3, 3, 6, pal.goldS); // top flare
-  P.rect(cx - 6, 6,  12, 4, pal.gold);
-  P.hline(cx - 6, 6, 12, pal.goldS);
-  P.hline(cx - 6, 9, 12, pal.goldD);
-  P.drawGem(cx, 7, 1, pal, frame); // heart diamond in cross
+  P.rect(cx + 11, 66, 9, 3, pal.goldS); // scimitar crossguard
+  P.rect(cx + 14, 69, 3, 6, pal.gold);
 }
 
 export function getPixelPieceTexture(type, color, frame = 0) {
   const f = frame ? 1 : 0;
-  const key = `px64_${type}_${color}_${f}`;
+  const key = `px64v2_${type}_${color}_${f}`;
   if (spriteTexCache.has(key)) return spriteTexCache.get(key);
 
   const { c, ctx } = makePixelCanvas(64, 88);
   const P = makePainter(ctx);
-  const pal = PALETTES[color === 'b' ? 'b' : 'w'];
+  const isW = color !== 'b';
+  const pal = PALETTES[isW ? 'w' : 'b'];
 
   switch (type) {
-    case 'p': drawPawn(P, pal, f); break;
-    case 'r': drawRook(P, pal, f); break;
-    case 'n': drawKnight(P, pal, f); break;
-    case 'b': drawBishop(P, pal, f); break;
-    case 'q': drawQueen(P, pal, f); break;
-    case 'k': drawKing(P, pal, f); break;
-    default:  drawPawn(P, pal, f); break;
+    case 'p': isW ? drawWhitePawn(P, pal, f)   : drawBlackPawn(P, pal, f);   break;
+    case 'r': isW ? drawWhiteRook(P, pal, f)   : drawBlackRook(P, pal, f);   break;
+    case 'n': isW ? drawWhiteKnight(P, pal, f) : drawBlackKnight(P, pal, f); break;
+    case 'b': isW ? drawWhiteBishop(P, pal, f) : drawBlackBishop(P, pal, f); break;
+    case 'q': isW ? drawWhiteQueen(P, pal, f)  : drawBlackQueen(P, pal, f);  break;
+    case 'k': isW ? drawWhiteKing(P, pal, f)   : drawBlackKing(P, pal, f);   break;
+    default:  isW ? drawWhitePawn(P, pal, f)   : drawBlackPawn(P, pal, f);   break;
   }
 
   applyPixelOutline(c, pal.outline);
@@ -818,7 +930,6 @@ function getPixelShadowMat() {
   return sharedShadowMat;
 }
 
-// Update all 12 shared cached pixel-warrior materials between idle frames 0 & 1 (0 allocations!)
 export function updatePixelWarriorIdleFrame(frameIdx) {
   const f = frameIdx & 1;
   for (const [key, mat] of spriteMatCache.entries()) {
@@ -830,7 +941,6 @@ export function updatePixelWarriorIdleFrame(frameIdx) {
   }
 }
 
-// Build an ultra-lightweight upright 2-triangle 64x88 HD-2D Pixel Warrior Sprite!
 export function buildPixelPieceMesh(type, color, { includeShadow = true } = {}) {
   const group = new THREE.Group();
   const matKey = `${type}_${color}`;
@@ -851,7 +961,7 @@ export function buildPixelPieceMesh(type, color, { includeShadow = true } = {}) 
     sharedSpriteGeo.translate(0, 0.74, 0);
   }
 
-  const heightScale = type === 'k' ? 1.22 : type === 'q' ? 1.13 : type === 'b' ? 1.04 : type === 'p' ? 0.90 : 1.00;
+  const heightScale = type === 'k' ? 1.22 : type === 'q' ? 1.14 : type === 'b' ? 1.05 : type === 'p' ? 0.92 : 1.04;
   const sprite = new THREE.Mesh(sharedSpriteGeo, mat);
   sprite.scale.setScalar(heightScale);
   sprite.userData.isPiecePart = true;
@@ -880,7 +990,6 @@ export function buildPixelPieceMesh(type, color, { includeShadow = true } = {}) 
   return group;
 }
 
-// 1-quad pixel afterimage for Knight leaps in HD-2D mode
 export function buildPixelGhostSilhouette(type, color, tintHex) {
   const group = new THREE.Group();
   const tex = getPixelPieceTexture(type, color, 0);
@@ -904,9 +1013,8 @@ export function buildPixelGhostSilhouette(type, color, tintHex) {
   return group;
 }
 
-// ==================== DETAILED PIXEL DIORAMA PROPS (SONGS OF CONQUEST ATMOSPHERE!) ====================
+// ==================== DETAILED PIXEL DIORAMA PROPS ====================
 
-// 4-frame 32x48 Ornate Forged-Iron Corner Brazier Cauldron + Crackling Pixel Fire & Embers!
 export function getPixelFlameTextures() {
   if (flameTextures) return flameTextures;
   flameTextures = [0, 1, 2, 3].map((frame) => {
@@ -915,26 +1023,21 @@ export function getPixelFlameTextures() {
     const sway = frame === 0 ? 0 : frame === 1 ? 1 : frame === 2 ? 0 : -1;
     const lift = frame % 2;
 
-    // Iron cauldron bowl at bottom
     P.cylBar(8,  41, 16, '#8c94a8', '#5c6478', '#393f4f', '#202430', '#11141c');
     P.cylBar(6,  38, 20, '#d9a441', '#a67024', '#6e4516', '#3b240c', '#1c1208');
     P.cylBar(7,  39, 18, '#6c748a', '#484f63', '#2d3240', '#1c1f29', '#11141c');
-    // Glowing hot coal bed
     P.hline(8, 37, 16, '#e65322');
     P.hline(10, 36, 12, '#ffae33');
 
-    // Layered multi-tone crackling pixel flames
     P.rect(8,  29, 16, 8, '#c9381e');
     P.rect(9 + sway,  22, 14, 11, '#e85d22');
     P.rect(11 + sway, 15, 10, 11, '#f78f28');
     P.rect(13 + sway, 9 + lift, 6, 9, '#ffc13b');
     P.rect(14 + sway, 5 + lift, 3, 6, '#ffe57a');
-    // Hot bright inner white-gold fire core
     P.rect(10, 30, 12, 6, '#ffb838');
     P.rect(12 + sway, 23, 8, 9, '#ffe473');
     P.rect(14, 27, 4, 7, '#fffce0');
 
-    // Rising animated glowing pixel sparks
     P.px(7 + sway,  18 - frame * 3, '#ffcf5c');
     P.px(23 - sway, 15 - ((frame + 2) % 4) * 3, '#ff943b');
     P.px(16 + sway, 4  - lift, '#fff5b8');
@@ -950,7 +1053,6 @@ export function getPixelFlameTextures() {
   return flameTextures;
 }
 
-// 2-frame 32x64 Fluttering Heraldic Pixel War-Banners (White Arleon Lion-Gold & Black Loth Crimson-Crown!)
 export function getPixelBannerTextures() {
   if (bannerTextures) return bannerTextures;
   const makeSide = (isWhite) => [0, 1].map((frame) => {
@@ -958,7 +1060,6 @@ export function getPixelBannerTextures() {
     const P = makePainter(ctx);
     const pal = isWhite ? PALETTES.w : PALETTES.b;
 
-    // Ornate golden spear pole + crossbar + spearhead finial
     P.vline(15, 4, 58, pal.goldS);
     P.vline(16, 4, 58, pal.gold);
     P.vline(17, 4, 58, pal.goldD);
@@ -968,26 +1069,20 @@ export function getPixelBannerTextures() {
     P.rect(3, 10, 2, 3, pal.goldS);
     P.rect(27, 10, 2, 3, pal.goldD);
 
-    // Swallowtail waving heraldic fabric pennant (ripples horizontally across frame 0 & 1!)
     for (let y = 13; y <= 50; y++) {
       const wave = Math.round(Math.sin((y - 13) * 0.25 + frame * 1.9) * (y > 26 ? 2 : 1));
       const cut = y > 42 ? (y - 42) : 0;
       const leftX = 6 + wave;
       const w = 20;
       for (let i = 0; i < w; i++) {
-        // Swallowtail V-notch at bottom
         if (cut > 0 && Math.abs(i - 9.5) < cut) continue;
         const isBorder = i < 2 || i >= w - 2 || y === 13 || (cut > 0 && Math.abs(i - 9.5) < cut + 1.5);
         let col;
-        if (isBorder) {
-          col = i < 10 ? pal.goldHi : pal.gold;
-        } else {
-          col = ((i + y + frame) % 5 === 0) ? pal.clothH : i > 14 ? pal.clothD : pal.cloth;
-        }
+        if (isBorder) col = i < 10 ? pal.goldHi : pal.gold;
+        else col = ((i + y + frame) % 5 === 0) ? pal.clothH : i > 14 ? pal.clothD : pal.cloth;
         P.px(leftX + i, y, col);
       }
     }
-    // Center embroidered heraldic diamond + glowing rune star on banner
     const emX = 16 + (frame === 1 ? 1 : 0);
     for (let d = -5; d <= 5; d++) {
       const dw = 6 - Math.abs(d);
@@ -1008,11 +1103,9 @@ export function getPixelBannerTextures() {
   return bannerTextures;
 }
 
-// Hand-crafted 48x72 Songs of Conquest Outer Diorama Sanctuary Props (Glowing Runestone + Ancient Pine + Gothic Ruin!)
 export function getPixelDioramaPropTextures() {
   if (dioramaPropTextures) return dioramaPropTextures;
 
-  // 1. Ancient Mossy Glowing Runestone Monolith
   const makeRunestone = () => {
     const { c, ctx } = makePixelCanvas(48, 72);
     const P = makePainter(ctx);
@@ -1021,14 +1114,12 @@ export function getPixelDioramaPropTextures() {
       P.cylBar(24 - hw, y, hw * 2, '#7d8a86', '#54615e', '#384543', '#232e2d', '#141c1c');
       if (y % 9 === 0) P.hline(24 - hw + 2, y, hw * 2 - 4, '#1b2424');
     }
-    // Lush emerald moss cap & overhanging vines
     for (let x = 14; x <= 34; x++) {
       const mh = 4 + ((x * 7) % 5);
       for (let dy = 0; dy < mh; dy++) {
         P.px(x, 15 + dy + Math.abs(x - 24) * 0.25, dy < 2 ? '#87c45e' : dy < 4 ? '#4d8744' : '#2d5932');
       }
     }
-    // Carved glowing turquoise arcane rune sigil down center of monolith
     P.vline(24, 24, 30, '#3cf2de');
     P.vline(23, 25, 28, '#17948f');
     P.hline(19, 31, 11, '#3cf2de');
@@ -1045,28 +1136,19 @@ export function getPixelDioramaPropTextures() {
     return tex;
   };
 
-  // 2. Gnarled Songs of Conquest Fantasy Pine Tree Silhouette
   const makePine = () => {
     const { c, ctx } = makePixelCanvas(48, 72);
     const P = makePainter(ctx);
-    // Textured bark trunk
     for (let y = 48; y <= 68; y++) {
       P.cylBar(21, y, 6, '#7a573b', '#5c3f29', '#3d281a', '#261810', '#170e09');
     }
-    // 5 Layered scalloped pine bough tiers with sunlit emerald top-left & deep forest shadows
-    const tiers = [
-      [8,  18, 9],
-      [16, 28, 13],
-      [25, 38, 16],
-      [34, 48, 19],
-      [43, 56, 21],
-    ];
+    const tiers = [[8, 18, 9], [16, 28, 13], [25, 38, 16], [34, 48, 19], [43, 56, 21]];
     for (const [y0, y1, maxW] of tiers) {
       for (let y = y0; y <= y1; y++) {
         const t = (y - y0) / (y1 - y0);
         const hw = Math.max(2, Math.round(t * maxW));
         for (let dx = -hw; dx <= hw; dx++) {
-          if (y >= y1 - 1 && ((dx + 30) % 4 === 0)) continue; // jagged pine needle tips
+          if (y >= y1 - 1 && ((dx + 30) % 4 === 0)) continue;
           const sideT = (dx + hw) / Math.max(1, hw * 2);
           const dither = ((dx + y) & 1) === 0;
           let col;
@@ -1087,16 +1169,12 @@ export function getPixelDioramaPropTextures() {
     return tex;
   };
 
-  dioramaPropTextures = {
-    runestone: makeRunestone(),
-    pine: makePine(),
-  };
+  dioramaPropTextures = { runestone: makeRunestone(), pine: makePine() };
   return dioramaPropTextures;
 }
 
-// ==================== HAND-DRAWN 2D PIXEL-ART COMBAT VFX SPRITE SEQUENCES ====================
+// ==================== HAND-DRAWN 2D PIXEL-ART COMBAT VFX ====================
 
-// 5-frame 48x48 Hand-Drawn Pixel Sword-Slash + Fiery Impact Explosion!
 export function getPixelSlashExplosionFrames() {
   if (slashExplosionFrames) return slashExplosionFrames;
   slashExplosionFrames = [0, 1, 2, 3, 4].map((frame) => {
@@ -1104,7 +1182,6 @@ export function getPixelSlashExplosionFrames() {
     const P = makePainter(ctx);
 
     if (frame === 0) {
-      // Razor diagonal steel-white crescent blade slash
       for (let i = 0; i < 36; i++) {
         const x = 6 + i;
         const y = 38 - Math.round(i * 0.82 - Math.sin((i / 36) * Math.PI) * 7);
@@ -1114,15 +1191,11 @@ export function getPixelSlashExplosionFrames() {
         P.px(x, y, '#ffffff');
       }
     } else if (frame === 1) {
-      // Double crossed white-hot slash + explosive starburst core!
       for (let i = 0; i < 38; i++) {
         const x1 = 5 + i;
-        const y1 = 40 - Math.round(i * 0.88);
-        P.rect(x1, y1, 2, 3, '#fff7cc');
-        const y2 = 8 + Math.round(i * 0.82);
-        P.rect(x1, y2, 2, 2, '#ff9838');
+        P.rect(x1, 40 - Math.round(i * 0.88), 2, 3, '#fff7cc');
+        P.rect(x1, 8 + Math.round(i * 0.82), 2, 2, '#ff9838');
       }
-      // Blazing pixel starburst core
       for (let y = 10; y < 38; y++) {
         for (let x = 10; x < 38; x++) {
           const d = Math.hypot(x - 24, y - 24);
@@ -1132,39 +1205,29 @@ export function getPixelSlashExplosionFrames() {
         }
       }
     } else if (frame === 2) {
-      // Expanding fiery shock ring + chunky golden/crimson explosion clouds!
       const puffs = [[24, 24, 11], [15, 19, 7], [33, 20, 7], [18, 31, 7], [31, 31, 6]];
       for (const [cx, cy, r] of puffs) {
         for (let y = cy - r; y <= cy + r; y++) {
           for (let x = cx - r; x <= cx + r; x++) {
             const d = Math.hypot(x - cx, y - cy);
-            if (d <= r) {
-              const col = d < r * 0.45 ? '#fff8c9' : d < r * 0.72 ? '#ffae38' : '#d93829';
-              P.px(x, y, col);
-            }
+            if (d <= r) P.px(x, y, d < r * 0.45 ? '#fff8c9' : d < r * 0.72 ? '#ffae38' : '#d93829');
           }
         }
       }
-      // Flying pixel sparks
-      for (const [sx, sy] of [[6, 12], [40, 10], [8, 38], [41, 36], [24, 4], [24, 43]]) {
-        P.rect(sx, sy, 2, 2, '#ffe878');
-      }
+      for (const [sx, sy] of [[6, 12], [40, 10], [8, 38], [41, 36], [24, 4], [24, 43]]) P.rect(sx, sy, 2, 2, '#ffe878');
     } else if (frame === 3) {
-      // Billowing dark-fantasy smoke puffs with warm ember rims
       const puffs = [[13, 15, 6], [35, 16, 6], [15, 33, 6], [33, 33, 5], [24, 12, 5]];
       for (const [cx, cy, r] of puffs) {
         for (let y = cy - r; y <= cy + r; y++) {
           for (let x = cx - r; x <= cx + r; x++) {
             const d = Math.hypot(x - cx, y - cy);
             if (d <= r && ((x + y) % 3 !== 0 || d < r * 0.7)) {
-              const col = d < r * 0.45 ? '#ff9642' : d < r * 0.8 ? '#5e4952' : '#2e252e';
-              P.px(x, y, col);
+              P.px(x, y, d < r * 0.45 ? '#ff9642' : d < r * 0.8 ? '#5e4952' : '#2e252e');
             }
           }
         }
       }
     } else {
-      // Dispersing pixel smoke flecks & fading sparks
       const flecks = [[10, 12], [36, 11], [12, 36], [37, 35], [22, 8], [28, 39], [7, 24], [40, 23]];
       for (let i = 0; i < flecks.length; i++) {
         const [fx, fy] = flecks[i];
@@ -1182,7 +1245,6 @@ export function getPixelSlashExplosionFrames() {
   return slashExplosionFrames;
 }
 
-// 4-frame 32x96 Jagged Pixel Sky Lightning Strike on Check!
 export function getPixelLightningFrames() {
   if (lightningFrames) return lightningFrames;
   lightningFrames = [0, 1, 2, 3].map((frame) => {
@@ -1199,7 +1261,6 @@ export function getPixelLightningFrames() {
       P.rect(x - Math.max(1, width - 2), y, Math.max(2, (width - 1) * 2), 1, '#ffd4de');
       if (frame < 3) P.px(x, y, '#ffffff');
     }
-    // Ground impact spark ring at bottom
     if (frame < 3) {
       P.rect(8, 86, 16, 4, '#ff335c');
       P.rect(11, 87, 10, 3, '#ffffff');
@@ -1215,7 +1276,6 @@ export function getPixelLightningFrames() {
   return lightningFrames;
 }
 
-// 4-frame 48x80 Golden Pixel Ascension Pillar & Starlight Burst on Promotion!
 export function getPixelPromotionFrames() {
   if (promoFrames) return promoFrames;
   promoFrames = [0, 1, 2, 3].map((frame) => {
@@ -1228,7 +1288,6 @@ export function getPixelPromotionFrames() {
       if (hw > 4) P.rect(24 - Math.floor(hw * 0.5), y, Math.max(2, hw), 1, '#fff8cc');
       if (hw > 6) P.rect(23, y, 2, 1, '#ffffff');
     }
-    // Rising golden pixel stars around beam
     for (let i = 0; i < 8; i++) {
       const sx = 6 + ((i * 11 + frame * 5) % 36);
       const sy = (70 - ((i * 9 + frame * 14) % 66));

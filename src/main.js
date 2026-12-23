@@ -1,6 +1,7 @@
 import { Chess } from 'chess.js';
 import { THEMES, THEME_ORDER, CAMERA_PRESETS, CAMERA_ORDER } from './config/themes.js';
 import { CLASSIC_GAMES } from './config/classicGames.js';
+import { TACTICAL_PUZZLES } from './config/puzzles.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { ChessScene } from './scene/chessScene.js';
 import { LichessClient } from './lichess/api.js';
@@ -64,6 +65,8 @@ class AetherChessApp {
     this.tvChannel = 'top';
     this.puzzleState = null;
     this.puzzleStreak = 0;
+    this.seenPuzzleIds = new Set();
+    this.localPuzzleOrder = [];
     this.blunderRetry = null;
     this.cinemaState = { playing: false, timer: null, moves: [], index: 0, speed: 1.1 };
 
@@ -126,7 +129,12 @@ class AetherChessApp {
     };
     try {
       const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-      return { ...defaults, ...saved };
+      const merged = { ...defaults, ...saved };
+      if (merged.cameraPreset === 'board2d') {
+        merged.cameraPreset = 'lichess';
+        merged.lichessMode = true;
+      }
+      return merged;
     } catch {
       return defaults;
     }
@@ -240,14 +248,12 @@ class AetherChessApp {
       lockBtn.textContent = isCamLocked ? '🔒 Locked' : '🔓 Lock';
     }
 
-    // Sync 4-Way Engine Switcher: '3d' | 'hd2d' | '2d' | 'lichess'
+    // Sync 3-Way Engine Switcher: '3d' | 'hd2d' | 'lichess'
     const activeEng = this.settings.lichessMode
       ? 'lichess'
       : !this.settings.pixelMode
         ? '3d'
-        : this.settings.cameraPreset === 'board2d'
-          ? '2d'
-          : 'hd2d';
+        : 'hd2d';
     document.querySelectorAll('#engine-switch .eng-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.engine === activeEng);
     });
@@ -262,7 +268,6 @@ class AetherChessApp {
     document.getElementById('lbl-vol-val').textContent = `${Math.round(this.settings.volume * 100)}%`;
 
     document.getElementById('qol-pixel').checked = this.settings.pixelMode;
-    document.getElementById('qol-2d-flat').checked = this.settings.cameraPreset === 'board2d';
     document.getElementById('qol-lichess-mode').checked = !!this.settings.lichessMode;
     document.getElementById('set-pixel-scale').value = String(this.settings.pixelScale);
     document.getElementById('set-pixel-outline').value = String(this.settings.pixelOutline);
@@ -322,7 +327,7 @@ class AetherChessApp {
         this.settings.cameraPreset = 'classic';
       }
       this.scene.setCameraPreset(this.settings.cameraPreset, false);
-      this.ui.toast('3D Sculpted Direct Native AA Mode');
+      this.ui.toast('3D Sculpted Warriors Mode');
     } else if (mode === 'hd2d') {
       this.settings.pixelMode = true;
       this.settings.lichessMode = false;
@@ -331,12 +336,6 @@ class AetherChessApp {
       }
       this.scene.setCameraPreset(this.settings.cameraPreset, false);
       this.ui.toast('Songs of Conquest HD-2D Mode');
-    } else if (mode === '2d') {
-      this.settings.pixelMode = true;
-      this.settings.lichessMode = false;
-      this.settings.cameraPreset = 'board2d';
-      this.scene.setCameraPreset('board2d', false);
-      this.ui.toast('Flat Overhead 2D Pixel Board');
     } else if (mode === 'lichess') {
       this.settings.pixelMode = true;
       this.settings.lichessMode = true;
@@ -435,6 +434,15 @@ class AetherChessApp {
     if (!this.tryRestoreLocalSession()) {
       this.startLocalGame({ opponent: 'ai-2', color: 'w', clockStr: '10+0', silent: true, cascade: true });
     }
+
+    // Dismiss frame-0 boot splash immediately after the first rendered frame!
+    requestAnimationFrame(() => {
+      const splash = document.getElementById('boot-splash');
+      if (splash) {
+        splash.classList.add('fade-out');
+        setTimeout(() => splash.remove(), 350);
+      }
+    });
 
     try {
       const oauthDone = await this.lichess.handleOAuthCallbackIfPresent();
@@ -1326,18 +1334,90 @@ class AetherChessApp {
 
   // ==================== OFFICIAL LICHESS PUZZLES ====================
 
+  pickNextLocalPuzzle() {
+    if (this.localPuzzleOrder.length === 0) {
+      this.localPuzzleOrder = TACTICAL_PUZZLES.map((_, i) => i);
+      for (let i = this.localPuzzleOrder.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.localPuzzleOrder[i], this.localPuzzleOrder[j]] = [this.localPuzzleOrder[j], this.localPuzzleOrder[i]];
+      }
+    }
+    const idx = this.localPuzzleOrder.pop();
+    return TACTICAL_PUZZLES[idx];
+  }
+
+  loadLocalTacticalPuzzle(p) {
+    this.initialFen = p.fen;
+    this.chess = new Chess(p.fen);
+    this.moveHistory = [];
+    this.evalHistory = [evaluatePosition(this.chess)];
+    this.viewPly = 0;
+    this.scene.syncPosition(this.chess.board(), { cascade: false });
+
+    const solverColor = this.chess.turn();
+    this.match.myColor = solverColor;
+    this.orientation = solverColor;
+    this.scene.setOrientation(solverColor, false);
+
+    this.match.white = { name: solverColor === 'w' ? 'You (Tactician)' : 'Defender', rating: String(p.rating) };
+    this.match.black = { name: solverColor === 'b' ? 'You (Tactician)' : 'Defender', rating: String(p.rating) };
+    this.match.clocks = { w: null, b: null, initialMs: 600000, incW: 0, incB: 0, active: false, lastTick: 0 };
+
+    this.puzzleState = {
+      id: p.id,
+      rating: p.rating,
+      solution: p.solution,
+      step: 0,
+      solved: false,
+    };
+    this.seenPuzzleIds.add(p.id);
+
+    this.ui.el.puzzleMeta.textContent = `${p.title} • Elo ${p.rating}`;
+    this.ui.el.puzzleThemes.innerHTML = (p.themes || [])
+      .slice(0, 5)
+      .map((t) => `<span class="theme-tag">${t}</span>`)
+      .join('');
+    this.ui.el.puzzlePrompt.textContent = `Find the winning strike for ${solverColor === 'w' ? 'White' : 'Black'}.`;
+    this.refreshHUD();
+  }
+
   async startPuzzleMode(next = false) {
     if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'puzzle';
     this.ui.setModeUI('puzzle');
     this.resetBoardState(null, { cascade: false });
     this.match.source = 'puzzle';
-    this.ui.el.puzzleMeta.textContent = 'Fetching Lichess tactical trial...';
-    this.ui.el.puzzlePrompt.textContent = 'Preparing battlefield...';
+    this.ui.el.puzzleMeta.textContent = 'Preparing tactical trial...';
+    this.ui.el.puzzlePrompt.textContent = 'Loading puzzle...';
 
     try {
-      const data = next ? await this.lichess.fetchNextPuzzle() : await this.lichess.fetchDailyPuzzle();
+      let data = null;
+      if (next) {
+        const candidate = await this.lichess.fetchNextPuzzle();
+        if (candidate?.puzzle?.id && !this.seenPuzzleIds.has(candidate.puzzle.id)) {
+          data = candidate;
+        }
+      } else if (!this.seenPuzzleIds.has('__daily_done__')) {
+        try {
+          const daily = await this.lichess.fetchDailyPuzzle();
+          if (daily?.puzzle?.id && !this.seenPuzzleIds.has(daily.puzzle.id)) {
+            data = daily;
+            this.seenPuzzleIds.add('__daily_done__');
+          }
+        } catch {
+          data = null;
+        }
+      }
+
+      // If unauthenticated, offline, or Lichess returned an already-seen puzzle -> serve fresh curated tactical puzzle!
+      if (!data || !data.puzzle) {
+        const localP = this.pickNextLocalPuzzle();
+        this.loadLocalTacticalPuzzle(localP);
+        return;
+      }
+
       const { game, puzzle } = data;
+      this.seenPuzzleIds.add(puzzle.id);
 
       const temp = new Chess();
       const tokens = (game.pgn || '').trim().split(/\s+/).filter(Boolean);
@@ -1376,7 +1456,7 @@ class AetherChessApp {
         solved: false,
       };
 
-      this.ui.el.puzzleMeta.textContent = `Trial #${puzzle.id} • Elo ${puzzle.rating}`;
+      this.ui.el.puzzleMeta.textContent = `Lichess #${puzzle.id} • Elo ${puzzle.rating}`;
       this.ui.el.puzzleThemes.innerHTML = (puzzle.themes || [])
         .slice(0, 5)
         .map((t) => `<span class="theme-tag">${t}</span>`)
@@ -1392,9 +1472,8 @@ class AetherChessApp {
         }, 620);
       }
       this.refreshHUD();
-    } catch (err) {
-      this.ui.el.puzzleMeta.textContent = 'Could not reach Lichess Puzzles';
-      this.ui.toast(`Puzzle error: ${err.message}`);
+    } catch {
+      this.loadLocalTacticalPuzzle(this.pickNextLocalPuzzle());
     }
   }
 
@@ -2365,17 +2444,6 @@ class AetherChessApp {
     bindSetting('qol-heatmap', 'showHeatmap');
     bindSetting('qol-blindfold', 'blindfoldMode');
     bindSetting('qol-pixel', 'pixelMode');
-    document.getElementById('qol-2d-flat').addEventListener('change', (e) => {
-      const flat = e.target.checked;
-      this.settings.lichessMode = false;
-      this.settings.cameraPreset = flat ? 'board2d' : 'classic';
-      if (flat && !this.settings.pixelMode) {
-        this.settings.pixelMode = true;
-      }
-      this.saveSettings();
-      this.scene.setCameraPreset(this.settings.cameraPreset, false);
-      this.applyAllSettings({ skipTheme: true });
-    });
     document.getElementById('qol-lichess-mode').addEventListener('change', (e) => {
       this.setVisualEngineMode(e.target.checked ? 'lichess' : '3d');
     });

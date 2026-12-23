@@ -433,7 +433,7 @@ export class LichessClient {
     this.abortStream('seek');
   }
 
-  // Daily & Next Puzzles
+  // Daily & Next Puzzles (returns null on unauthenticated/failed next so caller serves fresh tactical deck!)
   async fetchDailyPuzzle() {
     const resp = await fetch(`${LICHESS_HOST}/api/puzzle/daily`, {
       headers: { Accept: 'application/json' },
@@ -443,12 +443,16 @@ export class LichessClient {
   }
 
   async fetchNextPuzzle() {
-    if (!this.token) return this.fetchDailyPuzzle();
-    const resp = await fetch(`${LICHESS_HOST}/api/puzzle/next`, {
-      headers: this.headers({ Accept: 'application/json' }),
-    });
-    if (!resp.ok) return this.fetchDailyPuzzle();
-    return await resp.json();
+    if (!this.token) return null;
+    try {
+      const resp = await fetch(`${LICHESS_HOST}/api/puzzle/next`, {
+        headers: this.headers({ Accept: 'application/json' }),
+      });
+      if (!resp.ok) return null;
+      return await resp.json();
+    } catch {
+      return null;
+    }
   }
 
   // Opening Explorer (Masters or Lichess)
