@@ -605,6 +605,165 @@ export function getPixelCheckSigilTexture() {
   return tex;
 }
 
+// ==================== ULTRA-CRISP TOURNAMENT LICHESS BOARD & OVERLAYS ====================
+// Native 1024x1024 clean Lichess-style squares (exact 8.0 x 8.0 world mapping, ZERO rim waste!)
+// with razor-sharp in-square corner coordinates (1-8 / a-h) adapting to board orientation & realm!
+const LICHESS_PALETTES = {
+  celestial: { light: '#e8e0cf', dark: '#5e7391', border: '#262d3d' },
+  conquest:  { light: '#f0d9b5', dark: '#b58863', border: '#4a3828' }, // iconic classic Lichess Brown!
+  walnut:    { light: '#f0d9b5', dark: '#b58863', border: '#4a3828' },
+  arcane:    { light: '#dee3e6', dark: '#7b8a99', border: '#2c333b' }, // crisp Lichess Slate/Blue!
+  cyber:     { light: '#d8e3dc', dark: '#5f8769', border: '#25382a' }, // tournament Lichess Green!
+};
+
+export function createLichessBoardTexture(themeId = 'conquest', orientation = 'w', showCoords = true) {
+  const pal = LICHESS_PALETTES[themeId] || LICHESS_PALETTES.conquest;
+  const orient = orientation === 'b' ? 'b' : 'w';
+  const key = `lichess_board_${themeId}_${orient}_${showCoords ? 1 : 0}`;
+  if (cache.has(key)) return cache.get(key);
+
+  const S = 1024;
+  const sq = S / 8; // exact 128px per square!
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      // r=0 is world z=-3.5 (rank 8), f=0 is world x=-3.5 (file a)
+      const chessRank = 7 - r;
+      const isLight = (f + chessRank) % 2 === 1;
+      const x = f * sq;
+      const y = r * sq;
+      ctx.fillStyle = isLight ? pal.light : pal.dark;
+      ctx.fillRect(x, y, sq, sq);
+
+      // Subtle paper/matte micro-gradient for luxury tournament clarity (zero distracting grain!)
+      ctx.fillStyle = isLight ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+      ctx.fillRect(x, y, sq, 2);
+      ctx.fillRect(x, y, 2, sq);
+    }
+  }
+
+  // Crisp in-square Lichess corner coordinates (adapt cleanly to White or Black orientation!)
+  if (showCoords) {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+    ctx.font = '700 22px system-ui, -apple-system, sans-serif';
+    const isFlipped = orient === 'b';
+
+    for (let i = 0; i < 8; i++) {
+      // Rank numbers along viewer's left edge
+      const rankFile = isFlipped ? 7 : 0;
+      const rankRow = i;
+      const isLightRankSq = (rankFile + (7 - rankRow)) % 2 === 1;
+      ctx.save();
+      const rx = rankFile * sq + (isFlipped ? sq - 14 : 14);
+      const ry = rankRow * sq + (isFlipped ? sq - 20 : 22);
+      ctx.translate(rx, ry);
+      if (isFlipped) ctx.rotate(Math.PI);
+      ctx.fillStyle = isLightRankSq ? pal.dark : pal.light;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ranks[rankRow], -6, 0);
+      ctx.restore();
+
+      // File letters along viewer's bottom edge
+      const fileRow = isFlipped ? 0 : 7;
+      const fileCol = i;
+      const isLightFileSq = (fileCol + (7 - fileRow)) % 2 === 1;
+      ctx.save();
+      const fx = fileCol * sq + (isFlipped ? 16 : sq - 16);
+      const fy = fileRow * sq + (isFlipped ? 20 : sq - 18);
+      ctx.translate(fx, fy);
+      if (isFlipped) ctx.rotate(Math.PI);
+      ctx.fillStyle = isLightFileSq ? pal.dark : pal.light;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(files[fileCol], 6, 0);
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  cache.set(key, tex);
+  return tex;
+}
+
+// Crisp Lichess-style Legal Move Dot (translucent centered circle)
+export function getLichessLegalDotTexture() {
+  if (cache.has('li_ov_dot')) return cache.get('li_ov_dot');
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(20, 85, 30, 0.48)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 18, 0, Math.PI * 2);
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set('li_ov_dot', tex);
+  return tex;
+}
+
+// Crisp Lichess-style Capture Corner Triangles (4 clean corner wedges framing a capturable enemy!)
+export function getLichessCaptureCornersTexture() {
+  if (cache.has('li_ov_cap')) return cache.get('li_ov_cap');
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgba(20, 85, 30, 0.56)';
+  const d = 26;
+  const corners = [
+    [[0, 0], [d, 0], [0, d]],
+    [[S, 0], [S - d, 0], [S, d]],
+    [[0, S], [d, S], [0, S - d]],
+    [[S, S], [S - d, S], [S, S - d]],
+  ];
+  for (const [[x1, y1], [x2, y2], [x3, y3]] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.lineTo(x3, y3);
+    ctx.closePath();
+    ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set('li_ov_cap', tex);
+  return tex;
+}
+
+// Crisp Lichess-style Soft Radial Red King-in-Check Glow!
+export function getLichessCheckGlowTexture() {
+  if (cache.has('li_ov_check')) return cache.get('li_ov_check');
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0.0, 'rgba(255, 0, 0, 0.92)');
+  grad.addColorStop(0.45, 'rgba(235, 0, 0, 0.72)');
+  grad.addColorStop(0.82, 'rgba(170, 0, 0, 0.25)');
+  grad.addColorStop(1.0, 'rgba(150, 0, 0, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.set('li_ov_check', tex);
+  return tex;
+}
+
 export function preloadAllPixelBoardAssets() {
   createPixel2DBoardTexture('conquest');
   createPixelCourtyardTexture();

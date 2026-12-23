@@ -298,8 +298,11 @@ class AetherChessApp {
     const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
     if (this.scene.settings.pixelMode && this.scene.pixelRenderRes) {
       const { w, h } = this.scene.pixelRenderRes;
-      const modeLabel = this.scene.settings.lichessMode ? 'Lichess Locked 2D Mode' : '2D Pixel Board Engine';
-      gpuNote.textContent = `${modeLabel} • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
+      const modeLabel = this.scene.settings.lichessMode
+        ? 'Lichess Crisp Native 2D'
+        : 'Songs of Conquest HD-2D';
+      const pipe = this.scene.settings.lichessMode ? 'Native DPR • 0 Shadows' : '0× MSAA • 0 Shadows';
+      gpuNote.textContent = `${modeLabel} • ${w}×${h} • ${pipe} • ${hz}${draws}`;
       return;
     }
     const tier = !this.scene.isMobile

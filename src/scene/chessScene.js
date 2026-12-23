@@ -15,18 +15,23 @@ import {
   createPixelSparkSprite,
   setMaxTextureAnisotropy,
 } from './textures.js';
-import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme, preloadAllBlueprints } from './pieces.js';
+import { buildPieceMesh, createPieceMaterials, updatePieceMaterialsForTheme, preloadAllBlueprints, resetPieceRig } from './pieces.js';
 import {
   buildPixelPieceMesh,
   getPixelFlameTextures,
   getPixelBannerTextures,
   getPixelDioramaPropTextures,
   updatePixelWarriorIdleFrame,
+  setPixelPieceAnimFrame,
   preloadAllPixelSprites,
 } from './pixelSprites.js';
 import {
   createPixel2DBoardTexture,
   createPixelCourtyardTexture,
+  createLichessBoardTexture,
+  getLichessLegalDotTexture,
+  getLichessCaptureCornersTexture,
+  getLichessCheckGlowTexture,
   getPixelTorchGlowTexture,
   getPixelSelectionRuneTexture,
   getPixelLegalGemTexture,
@@ -446,6 +451,20 @@ export class ChessScene {
   }
 
   initEnvironment() {
+    // Atmospheric Gradient Sky Dome (harmonizes zenith -> horizon -> valley fog across all 5 realms!)
+    const skyGeo = new THREE.SphereGeometry(86, 24, 14);
+    const skyPos = skyGeo.attributes.position;
+    const skyColors = new Float32Array(skyPos.count * 3);
+    skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
+    this.skyDomeMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.skyDome = new THREE.Mesh(skyGeo, this.skyDomeMat);
+    this.scene.add(this.skyDome);
+
     // Deep starfield (leaner on mobile for extra 120Hz headroom!)
     const starCount = this.isMobile ? 420 : 1200;
     const posArr = new Float32Array(starCount * 3);
@@ -600,11 +619,39 @@ export class ChessScene {
       this.dioramaPillars.push(g);
     }
 
-    // ==================== EXPANDED 3D BATTLEFIELD ARENA & KINGDOM HORIZON (4 MERGED DRAW CALLS!) ====================
+    // ==================== NUANCED, COHESIVE 3D BATTLEFIELD WORLD (6 MERGED DRAW CALLS!) ====================
+    // Grounded Continuous Valley Terrain Basin (eliminates any "floating platform" feeling!)
+    const terrainGeo = new THREE.PlaneGeometry(116, 116, 28, 28);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const tPos = terrainGeo.attributes.position;
+    for (let i = 0; i < tPos.count; i++) {
+      const vx = tPos.getX(i);
+      const vz = tPos.getZ(i);
+      const r = Math.hypot(vx, vz);
+      let vy = -2.86;
+      if (r > 18.5) {
+        const outer = Math.min(1, (r - 18.5) / 28);
+        const ridge = Math.sin(vx * 0.14 + 0.6) * Math.cos(vz * 0.13 - 0.4) * 1.9 +
+                      Math.sin((vx + vz) * 0.08) * 1.1;
+        vy = -2.86 + outer * outer * 2.8 + ridge * outer;
+      }
+      tPos.setY(i, vy);
+    }
+    terrainGeo.computeVertexNormals();
+    this.arenaGroundMat = new THREE.MeshStandardMaterial({
+      color: 0x161e26,
+      metalness: 0.08,
+      roughness: 0.92,
+      flatShading: true,
+    });
+    const terrainMesh = new THREE.Mesh(terrainGeo, this.arenaGroundMat);
+    this.dioramaGroup.add(terrainMesh);
+
     const arenaStoneBucket = [];
     const arenaGoldBucket = [];
     const arenaWhiteRoofBucket = [];
     const arenaBlackRoofBucket = [];
+    const arenaFoliageBucket = [];
     const _am = new THREE.Matrix4();
     const _ap = new THREE.Vector3();
     const _aq = new THREE.Quaternion();
@@ -619,13 +666,24 @@ export class ChessScene {
       bucket.push(normalizeStaticGeo(geo, _am));
     };
 
-    // 1. Grand Circular Tiered Stone Citadel Terrace beneath & around the War-Table
+    // 1. Grand Circular Tiered Stone Citadel Terrace + North/South Causeway Bridges!
     const plazaUpper = new THREE.CylinderGeometry(11.6, 12.6, 0.55, 16);
     const plazaLower = new THREE.CylinderGeometry(17.8, 19.2, 0.90, 16);
     pushArena(arenaStoneBucket, plazaUpper, 0, -1.78, 0);
     pushArena(arenaStoneBucket, plazaLower, 0, -2.42, 0);
     plazaUpper.dispose();
     plazaLower.dispose();
+
+    // Stone Causeway Bridges & Low Battlement Rails linking Terrace to Both Faction Strongholds
+    const causewayRoad = new THREE.BoxGeometry(5.6, 0.48, 4.6);
+    const causewayRail = new THREE.BoxGeometry(0.45, 0.85, 4.6);
+    for (const sz of [-1, 1]) {
+      pushArena(arenaStoneBucket, causewayRoad, 0, -2.28, sz * 18.4);
+      pushArena(arenaStoneBucket, causewayRail, -2.75, -1.78, sz * 18.4);
+      pushArena(arenaStoneBucket, causewayRail,  2.75, -1.78, sz * 18.4);
+    }
+    causewayRoad.dispose();
+    causewayRail.dispose();
 
     // 4 Cardinal Monumental Stepped Stone Approaches (N/S/E/W)
     const stepGeo = new THREE.BoxGeometry(5.2, 0.28, 1.15);
@@ -664,49 +722,91 @@ export class ChessScene {
     bastion.dispose();
     bastionRing.dispose();
 
-    // 2. Southern Horizon — Western European Kingdom Twin Gothic Keep Towers (White Faction Stronghold!)
+    // 2. Southern Horizon — Western European Kingdom Twin Gothic Keep Towers & Knight War-Camp Pavilions!
     const keepBody = new THREE.CylinderGeometry(1.45, 1.75, 7.6, 10);
     const keepSpire = new THREE.ConeGeometry(1.85, 4.4, 10);
     const keepGateArch = new THREE.BoxGeometry(8.8, 2.6, 1.4);
+    const keepFinial = new THREE.SphereGeometry(0.28, 8, 8);
+    const tentBase = new THREE.CylinderGeometry(1.35, 1.55, 1.3, 8);
+    const tentRoof = new THREE.ConeGeometry(1.62, 1.8, 8);
     for (const sx of [-6.8, 6.8]) {
       pushArena(arenaStoneBucket, keepBody, sx, 1.6, 19.6);
       pushArena(arenaWhiteRoofBucket, keepSpire, sx, 7.5, 19.6);
-      pushArena(arenaGoldBucket, new THREE.SphereGeometry(0.28, 8, 8), sx, 9.75, 19.6);
+      pushArena(arenaGoldBucket, keepFinial, sx, 9.75, 19.6);
     }
     pushArena(arenaStoneBucket, keepGateArch, 0, -0.5, 20.0);
+    // Flanking Western War-Camp Royal Pavilions (South flanks)
+    for (const [tx, tz] of [[-12.2, 16.5], [-15.0, 13.8], [12.2, 16.5], [15.0, 13.8]]) {
+      pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
+      pushArena(arenaWhiteRoofBucket, tentRoof, tx, -0.55, tz);
+      pushArena(arenaGoldBucket, keepFinial, tx, 0.42, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+    }
     keepBody.dispose();
     keepSpire.dispose();
     keepGateArch.dispose();
 
-    // 3. Northern Horizon — Ottoman Imperial Domed Citadel & Twin Minarets (Black Faction Stronghold!)
+    // 3. Northern Horizon — Ottoman Imperial Domed Citadel, Twin Minarets & Sultanate Camp Tents!
     const pavilionBase = new THREE.CylinderGeometry(3.2, 3.6, 4.2, 12);
     const imperialDome = new THREE.SphereGeometry(3.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const domeFinial = new THREE.ConeGeometry(0.24, 1.4, 6);
     const minaret = new THREE.CylinderGeometry(0.46, 0.68, 9.8, 10);
     const minaretCap = new THREE.ConeGeometry(0.58, 2.6, 10);
     const minaretBalc = new THREE.TorusGeometry(0.68, 0.14, 6, 12);
     minaretBalc.rotateX(Math.PI / 2);
+    const ottoTentDome = new THREE.SphereGeometry(1.52, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
     pushArena(arenaStoneBucket, pavilionBase, 0, 0.1, -20.2);
     pushArena(arenaBlackRoofBucket, imperialDome, 0, 2.15, -20.2);
-    pushArena(arenaGoldBucket, new THREE.ConeGeometry(0.24, 1.4, 6), 0, 5.85, -20.2);
+    pushArena(arenaGoldBucket, domeFinial, 0, 5.85, -20.2);
     for (const sx of [-6.4, 6.4]) {
       pushArena(arenaStoneBucket, minaret, sx, 2.8, -19.8);
       pushArena(arenaGoldBucket, minaretBalc, sx, 6.4, -19.8);
       pushArena(arenaBlackRoofBucket, minaretCap, sx, 8.95, -19.8);
     }
+    // Flanking Ottoman Imperial Domed Tents (North flanks)
+    for (const [tx, tz] of [[-12.2, -16.5], [-15.0, -13.8], [12.2, -16.5], [15.0, -13.8]]) {
+      pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
+      pushArena(arenaBlackRoofBucket, ottoTentDome, tx, -1.42, tz);
+      pushArena(arenaGoldBucket, keepFinial, tx, 0.12, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+    }
     pavilionBase.dispose();
     imperialDome.dispose();
+    domeFinial.dispose();
     minaret.dispose();
     minaretCap.dispose();
     minaretBalc.dispose();
+    tentBase.dispose();
+    tentRoof.dispose();
+    ottoTentDome.dispose();
+    keepFinial.dispose();
 
-    // 4. Distant 360-Degree Sculpted Mountain Valley Peaks & Cliff Crags (fills the horizon cleanly!)
+    // 4. Sculpted Valley Cypress & Pine Groves flanking the East & West slopes!
+    const treeTrunk = new THREE.CylinderGeometry(0.18, 0.28, 1.4, 6);
+    const treeCrownA = new THREE.ConeGeometry(1.15, 3.6, 7);
+    const treeCrownB = new THREE.ConeGeometry(0.88, 2.8, 7);
+    for (let i = 0; i < 24; i++) {
+      // Cluster along East & West valley ridges (leaving N/S stronghold sightlines clean!)
+      const side = i % 2 === 0 ? -1 : 1;
+      const a = (side > 0 ? 0 : Math.PI) + (((i >> 1) / 11) - 0.5) * 1.45;
+      const r = 20.5 + ((i * 5) % 9);
+      const sc = 0.78 + ((i * 7) % 5) * 0.14;
+      const tx = Math.cos(a) * r;
+      const tz = Math.sin(a) * r;
+      pushArena(arenaStoneBucket, treeTrunk, tx, -2.2, tz, 0, 0, 0, sc, sc, sc);
+      pushArena(arenaFoliageBucket, treeCrownA, tx, -0.5 + sc * 0.5, tz, 0, a, 0, sc, sc, sc);
+      pushArena(arenaFoliageBucket, treeCrownB, tx, 0.9 + sc * 0.8, tz, 0, a + 0.5, 0, sc, sc, sc);
+    }
+    treeTrunk.dispose();
+    treeCrownA.dispose();
+    treeCrownB.dispose();
+
+    // 5. Distant 360-Degree Sculpted Mountain Valley Peaks & Cliff Crags
     const peakGeo = new THREE.ConeGeometry(6.8, 14.5, 6);
     for (let i = 0; i < 18; i++) {
       const a = (i / 18) * Math.PI * 2 + 0.15;
-      const r = 32 + ((i * 7) % 13);
+      const r = 34 + ((i * 7) % 13);
       const hScale = 0.72 + ((i * 11) % 9) * 0.11;
       const wScale = 0.85 + ((i * 5) % 6) * 0.14;
-      pushArena(arenaStoneBucket, peakGeo, Math.cos(a) * r, -2.5 + hScale * 4.2, Math.sin(a) * r, 0, a * 1.7, 0, wScale, hScale, wScale);
+      pushArena(arenaStoneBucket, peakGeo, Math.cos(a) * r, -2.4 + hScale * 4.2, Math.sin(a) * r, 0, a * 1.7, 0, wScale, hScale, wScale);
     }
     peakGeo.dispose();
 
@@ -744,11 +844,18 @@ export class ChessScene {
       roughness: 0.52,
       flatShading: true,
     });
+    this.arenaFoliageMat = new THREE.MeshStandardMaterial({
+      color: 0x1d3b2f,
+      metalness: 0.06,
+      roughness: 0.86,
+      flatShading: true,
+    });
 
     mergeArena(arenaStoneBucket, this.arenaStoneMat);
     mergeArena(arenaGoldBucket, this.arenaGoldMat);
     mergeArena(arenaWhiteRoofBucket, this.arenaWhiteRoofMat);
     mergeArena(arenaBlackRoofBucket, this.arenaBlackRoofMat);
+    mergeArena(arenaFoliageBucket, this.arenaFoliageMat);
 
     this.scene.add(this.dioramaGroup);
   }
@@ -1093,6 +1200,24 @@ export class ChessScene {
     }
     this.pixelBoardGroup.visible = false;
     this.boardGroup.add(this.pixelBoardGroup);
+
+    // DEDICATED ULTRA-CRISP TOURNAMENT LICHESS FLAT BOARD (1024x1024 exact 8.0x8.0 squares, ZERO rim waste!)
+    this.lichessBoardGroup = new THREE.Group();
+    this._lichessBoardKey = null;
+    const liBackPlane = new THREE.PlaneGeometry(8.26, 8.26);
+    liBackPlane.rotateX(-Math.PI / 2);
+    const liBackMesh = new THREE.Mesh(liBackPlane, new THREE.MeshBasicMaterial({ color: 0x24221f }));
+    liBackMesh.position.y = -0.022;
+    this.lichessBoardGroup.add(liBackMesh);
+
+    const liPlane = new THREE.PlaneGeometry(8.0, 8.0);
+    liPlane.rotateX(-Math.PI / 2);
+    this.lichessBoardMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const liBoardMesh = new THREE.Mesh(liPlane, this.lichessBoardMat);
+    liBoardMesh.position.y = -0.012;
+    this.lichessBoardGroup.add(liBoardMesh);
+    this.lichessBoardGroup.visible = false;
+    this.boardGroup.add(this.lichessBoardGroup);
 
     this.capturedRackGroup = new THREE.Group();
     this.boardGroup.add(this.capturedRackGroup);
@@ -1461,6 +1586,42 @@ export class ChessScene {
     );
     this._pxCheckMesh.visible = false;
     this.checkReticle.add(this._pxCheckMesh);
+
+    // Crisp Tournament Lichess Flat Overlays (clean olive-yellow last move, emerald select/dots, radial crimson check!)
+    this._liTileQuadGeo = new THREE.PlaneGeometry(1.0, 1.0);
+    this._liTileQuadGeo.rotateX(-Math.PI / 2);
+    this._liLastMoveMat = new THREE.MeshBasicMaterial({
+      color: 0xcdd26a,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    this._liSelectedMat = new THREE.MeshBasicMaterial({
+      color: 0x14551e,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
+    this._liLegalDotMat = new THREE.MeshBasicMaterial({
+      map: getLichessLegalDotTexture(),
+      transparent: true,
+      depthWrite: false,
+    });
+    this._liCapCornersMat = new THREE.MeshBasicMaterial({
+      map: getLichessCaptureCornersTexture(),
+      transparent: true,
+      depthWrite: false,
+    });
+    this._liCheckMesh = new THREE.Mesh(
+      this._liTileQuadGeo,
+      new THREE.MeshBasicMaterial({
+        map: getLichessCheckGlowTexture(),
+        transparent: true,
+        depthWrite: false,
+      })
+    );
+    this._liCheckMesh.visible = false;
+    this.checkReticle.add(this._liCheckMesh);
   }
 
   // ==================== LIVING KINETIC TILE WAVE ENGINE ====================
@@ -1483,8 +1644,28 @@ export class ChessScene {
     const theme = THEMES[themeId] || THEMES.celestial;
     this.theme = theme;
 
-    this.scene.background = new THREE.Color(theme.bgTop);
+    this.scene.background = new THREE.Color(this.settings.lichessMode ? 0x161512 : theme.bgTop);
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
+
+    // Update Atmospheric Gradient Sky Dome vertex colors to match active realm harmoniously!
+    if (this.skyDome) {
+      const topC = new THREE.Color(theme.bgTop);
+      const midC = new THREE.Color(theme.bgBottom);
+      const lowC = new THREE.Color(theme.fogColor);
+      const posAttr = this.skyDome.geometry.attributes.position;
+      const colAttr = this.skyDome.geometry.attributes.color;
+      const tmpC = new THREE.Color();
+      for (let i = 0; i < posAttr.count; i++) {
+        const ny = THREE.MathUtils.clamp(posAttr.getY(i) / 86, -1, 1);
+        if (ny >= 0) {
+          tmpC.copy(midC).lerp(topC, Math.pow(ny, 0.65));
+        } else {
+          tmpC.copy(midC).lerp(lowC, Math.min(1, -ny * 1.8));
+        }
+        colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
+      }
+      colAttr.needsUpdate = true;
+    }
 
     this.ambientLight.color.setHex(theme.ambientColor);
     this.ambientLight.intensity = theme.ambientIntensity * (this.isMobile ? 0.72 : 0.66);
@@ -1495,6 +1676,14 @@ export class ChessScene {
     this.rimLight2.color.setHex(theme.rimLight2Color);
     this.rimLight2.intensity = theme.rimLight2Intensity;
     if (this.rimDirLight) this.rimDirLight.color.setHex(theme.rimLight2Color);
+    if (this.arenaGroundMat) {
+      const groundTint = theme.id === 'conquest' ? 0x182b23 : theme.id === 'walnut' ? 0x201812 : theme.id === 'cyber' ? 0x0c0b1e : theme.id === 'arcane' ? 0x1c1218 : 0x121828;
+      this.arenaGroundMat.color.setHex(groundTint);
+    }
+    if (this.arenaFoliageMat) {
+      const foliageTint = theme.id === 'conquest' ? 0x1f4530 : theme.id === 'walnut' ? 0x263d28 : theme.id === 'cyber' ? 0x112a42 : theme.id === 'arcane' ? 0x2d1d29 : 0x182a3a;
+      this.arenaFoliageMat.color.setHex(foliageTint);
+    }
     if (this.arenaStoneMat) this.arenaStoneMat.color.setHex(theme.boardFrameColor).lerp(new THREE.Color(0x2a3142), 0.35);
     if (this.arenaGoldMat) this.arenaGoldMat.color.setHex(theme.boardTrimColor);
     if (this.arenaWhiteRoofMat) this.arenaWhiteRoofMat.color.setHex(theme.whiteClothColor || 0x244a8a);
@@ -1583,6 +1772,65 @@ export class ChessScene {
     if (this.settings.pixelMode) {
       this.ensurePixelBoardTextures(theme.id);
     }
+    if (this.settings.lichessMode) {
+      this.ensureLichessBoardTexture();
+    }
+  }
+
+  ensureLichessBoardTexture() {
+    const key = `${this.theme.id}_${this.orientation}_${this.settings.showCoords ? 1 : 0}`;
+    if (this._lichessBoardKey === key) return;
+    this._lichessBoardKey = key;
+    if (this.lichessBoardMat) {
+      this.lichessBoardMat.map = createLichessBoardTexture(this.theme.id, this.orientation, this.settings.showCoords);
+      this.lichessBoardMat.needsUpdate = true;
+    }
+  }
+
+  syncBoardModeVisuals() {
+    const isPixel = !!this.settings.pixelMode;
+    const isLichess = !!this.settings.lichessMode;
+
+    for (const part of this.mesh3DBoardParts) {
+      part.visible = !isPixel;
+    }
+    if (this.coordsGroup) this.coordsGroup.visible = !isPixel && this.settings.showCoords;
+    if (this.pixelBoardGroup) this.pixelBoardGroup.visible = isPixel && !isLichess;
+    if (this.lichessBoardGroup) this.lichessBoardGroup.visible = isLichess;
+    if (this.capturedRackGroup) this.capturedRackGroup.visible = !isLichess;
+
+    if (isLichess) {
+      this.ensureLichessBoardTexture();
+      this.scene.background = new THREE.Color(0x161512);
+    } else {
+      this.scene.background = new THREE.Color(this.theme.bgTop);
+    }
+
+    // Swap tactical overlays cleanly between 3D glowing planes, HD-2D pixel runes, and crisp Lichess tournament fills!
+    if (this._pxLastMoveMat && this._3dLastMoveMat && this._liLastMoveMat) {
+      const lmMat = isLichess ? this._liLastMoveMat : isPixel ? this._pxLastMoveMat : this._3dLastMoveMat;
+      this.lastMoveFromMesh.material = lmMat;
+      this.lastMoveToMesh.material = lmMat;
+      this.lastMoveFromMesh.scale.setScalar(isLichess ? 1.087 : 1.0);
+      this.lastMoveToMesh.scale.setScalar(isLichess ? 1.087 : 1.0);
+    }
+    if (this._pxCheckMesh && this._liCheckMesh) {
+      this._liCheckMesh.visible = isLichess;
+      this._pxCheckMesh.visible = isPixel && !isLichess;
+      this.checkRingOuter.visible = !isPixel;
+      this.checkRingInner.visible = !isPixel;
+    }
+
+    this.scene.environment = isPixel ? null : (this.envRenderTarget ? this.envRenderTarget.texture : null);
+    if (this.skyDome) this.skyDome.visible = !isPixel;
+    if (this.dioramaGroup) this.dioramaGroup.visible = !isPixel;
+    if (this.starfield) this.starfield.visible = !isPixel;
+    if (this.ringsGroup) this.ringsGroup.visible = !isPixel && this.theme.showRings;
+    if (this.gridFloor) this.gridFloor.visible = !isPixel && this.theme.showGridFloor;
+    for (const c of this.cornerCrystals) c.visible = !isPixel;
+    for (const bg of this.bannerGroups) bg.visible = !isPixel;
+    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel && !isLichess;
+    if (this.ambientMotes) this.ambientMotes.visible = !isLichess;
   }
 
   ensurePixelBoardTextures(themeId) {
@@ -1666,36 +1914,8 @@ export class ChessScene {
     this._lastRackKey = '';
     this.syncCapturedRack(this._lastCapturedWhite, this._lastCapturedBlack);
 
-    // 3. Swap ENTIRE 3D extruded war-table <-> Hand-Crafted 2D Pixel-Art Battlefield Board & Twilight Courtyard!
-    for (const part of this.mesh3DBoardParts) {
-      part.visible = !isPixel;
-    }
-    if (this.coordsGroup) this.coordsGroup.visible = !isPixel && this.settings.showCoords;
-    if (this.pixelBoardGroup) this.pixelBoardGroup.visible = isPixel;
-
-    // 4. Swap tactical overlays (last move brackets & check sigil) between 3D glowing planes & crisp 2D pixel art!
-    if (this._pxLastMoveMat && this._3dLastMoveMat) {
-      const lmMat = isPixel ? this._pxLastMoveMat : this._3dLastMoveMat;
-      this.lastMoveFromMesh.material = lmMat;
-      this.lastMoveToMesh.material = lmMat;
-    }
-    if (this._pxCheckMesh) {
-      this._pxCheckMesh.visible = isPixel;
-      this.checkRingOuter.visible = !isPixel;
-      this.checkRingInner.visible = !isPixel;
-    }
-
-    // 5. Disable heavy PMREM IBL & 3D background props in HD-2D mode; show crisp pixel courtyard diorama!
-    this.scene.environment = isPixel ? null : (this.envRenderTarget ? this.envRenderTarget.texture : null);
-    if (this.dioramaGroup) this.dioramaGroup.visible = !isPixel;
-    if (this.starfield) this.starfield.visible = !isPixel;
-    if (this.ringsGroup) this.ringsGroup.visible = !isPixel && this.theme.showRings;
-    if (this.gridFloor) this.gridFloor.visible = !isPixel && this.theme.showGridFloor;
-    for (const c of this.cornerCrystals) c.visible = !isPixel;
-    for (const bg of this.bannerGroups) bg.visible = !isPixel;
-    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel && !this.settings.lichessMode;
-    if (this.ambientMotes) this.ambientMotes.visible = !this.settings.lichessMode;
-
+    // 3-5. Sync board, overlays & world layers cleanly across 3D / HD-2D / Crisp Lichess!
+    this.syncBoardModeVisuals();
     this.shadowDirty = true;
   }
 
@@ -1755,16 +1975,16 @@ export class ChessScene {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     const enabled = !!this.settings.pixelMode;
+    const isLichess = !!this.settings.lichessMode;
+    const useLowResPixelPass = enabled && !isLichess;
 
     if (enabled !== this._activePixelVisuals) {
       this.applyVisualMode(enabled);
     }
-    if (this.coordsGroup) this.coordsGroup.visible = !enabled && this.settings.showCoords;
-    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = enabled && !this.settings.lichessMode;
-    if (this.ambientMotes) this.ambientMotes.visible = !this.settings.lichessMode;
+    this.syncBoardModeVisuals();
     this.applyCameraLockState();
 
-    if (enabled) {
+    if (useLowResPixelPass) {
       // TRUE LIGHTWEIGHT 2D PIXEL BOARD ENGINE: low-res 0x-MSAA target, 0 shadows, 0 Bloom, 1-pass pixel blit!
       this.keyLight.castShadow = false;
       this.resizePixelRenderTarget(w, h);
@@ -1775,6 +1995,13 @@ export class ChessScene {
         this.pixelBlitMat.uniforms.uDitherStrength.value = this.settings.pixelDither ? 0.46 : 0.0;
         this.pixelBlitMat.uniforms.uConquestGrade.value = this.theme.id === 'conquest' ? 1.0 : 0.42;
       }
+    } else if (isLichess) {
+      // TOURNAMENT-GRADE CRISP LICHESS RENDER PATH: full native DPR, zero Bayer blur, zero shadows, locked 120Hz!
+      this.keyLight.castShadow = false;
+      const liDpr = Math.min(nativeDpr, this.isMobile ? 2.0 : 2.5);
+      this.renderer.setPixelRatio(liDpr);
+      this.renderer.setSize(w, h, true);
+      this.pixelRenderRes = { w: Math.round(w * liDpr), h: Math.round(h * liDpr) };
     } else {
       this.renderer.setPixelRatio(targetDpr);
       this.renderer.setSize(w, h, true);
@@ -1797,14 +2024,14 @@ export class ChessScene {
       this.pixelPass.enabled = false;
     }
 
-    this.renderer.domElement.style.imageRendering = enabled ? 'pixelated' : 'auto';
+    this.renderer.domElement.style.imageRendering = useLowResPixelPass ? 'pixelated' : 'auto';
     if (this.vfx) this.vfx.setPixelStyle(enabled);
     if (this.moteMat) {
       this.moteMat.map = enabled ? createPixelSparkSprite() : createParticleSprite();
       this.moteMat.needsUpdate = true;
     }
-    document.body.classList.toggle('pixel-mode', enabled);
-    document.body.classList.toggle('lichess-mode', !!this.settings.lichessMode);
+    document.body.classList.toggle('pixel-mode', useLowResPixelPass);
+    document.body.classList.toggle('lichess-mode', isLichess);
   }
 
   // Camera Director (Smart Portrait & Narrow-Screen Auto-Framing for Android Phones!)
@@ -1816,11 +2043,11 @@ export class ChessScene {
     const aspect = this.camera ? this.camera.aspect : 1.6;
 
     if (presetId === 'lichess') {
-      // Exact FOV framing so the entire 10x10 carved board + coordinates fit cleanly on BOTH portrait phones and 16:9 desktops!
+      // Exact tight 8.0x8.0 Lichess tournament framing (fills maximum board area on phones, 8.8" tablets & desktops!)
       const halfTan = Math.tan(THREE.MathUtils.degToRad(preset.fov * 0.5));
-      const rHoriz = 5.12 / (halfTan * Math.max(0.40, aspect));
-      const rVert = 5.65 / halfTan;
-      const r = Math.min(56.0, Math.max(preset.distance, rHoriz, rVert));
+      const rHoriz = 4.24 / (halfTan * Math.max(0.42, aspect));
+      const rVert = (aspect < 0.95 ? 5.18 : 4.78) / halfTan;
+      const r = Math.min(54.0, Math.max(14.5, rHoriz, rVert));
       const y = Math.sin(elevRad) * r;
       const horiz = Math.cos(elevRad) * r;
       return {
@@ -1873,6 +2100,7 @@ export class ChessScene {
 
   setOrientation(color, instant = false) {
     this.orientation = color;
+    if (this.settings.lichessMode) this.ensureLichessBoardTexture();
     this.setCameraPreset(this.cameraPreset, instant || !!this.settings.lichessMode);
   }
 
@@ -1953,7 +2181,7 @@ export class ChessScene {
     const placeRow = (list, pieceColor, sideX) => {
       for (let i = 0; i < list.length && i < 16; i++) {
         const type = list[i];
-        const mini = this.createPieceVisual(type, pieceColor, { includeShadow: false });
+        const mini = this.createPieceVisual(type, pieceColor, { includeShadow: false, articulated: false });
         mini.scale.setScalar(this.settings.pixelMode ? 0.62 : 0.54);
         const col = i % 2;
         const row = Math.floor(i / 2);
@@ -2026,12 +2254,22 @@ export class ChessScene {
     const isLichess = !!this.settings.lichessMode;
     const isRook = move.piece === 'r';
     const isPawn = move.piece === 'p';
+    const moveDist = fromPos.distanceTo(toPos);
+    // Natural Walk vs. Run / Gallop classification: short 1-2 sq = brisk walk; 2.2+ sq / capture / knight = full sprint/gallop!
+    const isRun = moveDist >= 2.25 || isCapture || isKnight;
+    const baseWalkRunDur = isKnight
+      ? 0.48
+      : isCapture
+        ? Math.min(0.56, 0.38 + moveDist * 0.032)
+        : isRun
+          ? Math.min(0.58, 0.34 + moveDist * 0.036)
+          : (0.34 + moveDist * 0.055);
     const duration = isLichess
-      ? (wasDropped ? 0.10 : 0.20) * (this.settings.animSpeed === 'instant' ? 0.25 : 1.0)
-      : (wasDropped ? 0.20 : isKnight ? 0.46 : isCapture ? 0.40 : isRook ? 0.36 : 0.34) * speedMul;
+      ? (wasDropped ? 0.08 : 0.15) * (this.settings.animSpeed === 'instant' ? 0.25 : 1.0)
+      : (wasDropped ? 0.19 : baseWalkRunDur) * speedMul;
     const arcHeight = isLichess
-      ? 0.05
-      : (wasDropped ? 0.32 : isKnight ? 1.55 : isRook ? 0.06 : isPawn ? 0.14 : isCapture ? 0.36 : 0.18);
+      ? 0.02
+      : (wasDropped ? 0.28 : isKnight ? 1.48 : isRook ? 0.03 : isPawn ? 0.04 : isCapture ? 0.16 : 0.05);
     const trailColor = move.color === 'w' ? this.theme.moveTrailWhite : this.theme.moveTrailBlack;
     const travelYaw = Math.atan2(moveDir.x, moveDir.z);
 
@@ -2074,6 +2312,10 @@ export class ChessScene {
       pieceColor: move.color,
       from: startPos,
       to: toPos.clone(),
+      prevPos: startPos.clone(),
+      moveDist,
+      isRun,
+      wheelAngle: 0,
       startY: startPos.y,
       startYaw: movingMesh.rotation.y,
       travelYaw,
@@ -2104,6 +2346,10 @@ export class ChessScene {
       },
       onComplete: () => {
         if (attachedWheel) this.vfx.disposeAttachedWheel(attachedWheel);
+        resetPieceRig(movingMesh);
+        if (movingMesh.userData && movingMesh.userData.isPixelSprite) {
+          setPixelPieceAnimFrame(movingMesh, null);
+        }
         movingMesh.position.copy(toPos);
         movingMesh.rotation.set(0, movingMesh.userData.baseRotationY || 0, 0);
         this.recoilTile(move.to, -0.11);
@@ -2252,6 +2498,25 @@ export class ChessScene {
     const pos = squareToWorld(sq);
     this.selectedMesh.position.set(pos.x, 0.016, pos.z);
     this.selectedMesh.visible = !this.settings.pixelMode;
+
+    // Crisp Lichess Tournament Overlays (translucent emerald select + centered legal dots + 4-corner capture wedges!)
+    if (this.settings.lichessMode) {
+      const selSq = new THREE.Mesh(this._liTileQuadGeo, this._liSelectedMat);
+      selSq.position.set(pos.x, 0.018, pos.z);
+      selSq.userData = { sharedGeo: true, sharedMat: true };
+      this.selectionWheelGroup.add(selSq);
+
+      for (const mv of legalMoves) {
+        this.legalTargets.set(mv.to, mv);
+        const tPos = squareToWorld(mv.to);
+        const isCap = !!mv.captured || (mv.flags && mv.flags.includes('e'));
+        const ind = new THREE.Mesh(this._liTileQuadGeo, isCap ? this._liCapCornersMat : this._liLegalDotMat);
+        ind.userData = { sharedGeo: true, sharedMat: true };
+        ind.position.set(tPos.x, 0.024, tPos.z);
+        this.legalGroup.add(ind);
+      }
+      return;
+    }
 
     // In 2D Pixel Board mode: crisp pixel magic rune circle + emerald legal gems + crimson crossed-swords targets!
     if (this.settings.pixelMode) {
@@ -2740,10 +3005,16 @@ export class ChessScene {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
-    if (this.settings.pixelMode) {
+    const useLowResPixel = this.settings.pixelMode && !this.settings.lichessMode;
+    if (useLowResPixel) {
       this.resizePixelRenderTarget(w, h);
       this.renderer.setPixelRatio(1);
       this.renderer.setSize(this.pixelRenderRes.w, this.pixelRenderRes.h, false);
+    } else if (this.settings.lichessMode) {
+      const liDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2.0 : 2.5);
+      this.renderer.setPixelRatio(liDpr);
+      this.renderer.setSize(w, h, true);
+      this.pixelRenderRes = { w: Math.round(w * liDpr), h: Math.round(h * liDpr) };
     } else {
       this.renderer.setSize(w, h, true);
       if (this.composer) {
@@ -3027,7 +3298,7 @@ export class ChessScene {
           const sp = mesh.userData.spriteMesh;
           if (sp) {
             const baseScale = mesh.userData.spriteBaseScale || 1;
-            const flatScale = Math.min(0.64, 0.59 * (0.86 + 0.14 * baseScale)) * (mesh === draggingMesh ? 1.12 : 1.0);
+            const flatScale = Math.min(0.73, 0.67 * (0.86 + 0.14 * baseScale)) * (mesh === draggingMesh ? 1.12 : 1.0);
             sp.rotation.x = -Math.PI / 2;
             sp.scale.setScalar(flatScale);
             sp.position.set(0, 0.045, 0.74 * flatScale);
@@ -3091,10 +3362,14 @@ export class ChessScene {
     }
 
     if (this.checkReticle.visible) {
-      const s = 1.0 + Math.sin(this.elapsed * 8.5) * 0.08;
-      this.checkReticle.scale.set(s, 1, s);
-      this.checkRingOuter.rotation.z += dt * 1.6;
-      this.checkRingInner.rotation.z -= dt * 2.8;
+      if (isLichess) {
+        this.checkReticle.scale.set(1, 1, 1);
+      } else {
+        const s = 1.0 + Math.sin(this.elapsed * 8.5) * 0.08;
+        this.checkReticle.scale.set(s, 1, s);
+        this.checkRingOuter.rotation.z += dt * 1.6;
+        this.checkRingInner.rotation.z -= dt * 2.8;
+      }
     }
     for (const child of this.legalGroup.children) {
       if (child.userData.isPixelGem) {
@@ -3195,6 +3470,7 @@ export class ChessScene {
         a.mesh.rotation.x *= (1 - ease);
         a.mesh.rotation.z *= (1 - ease);
         if (t >= 1) {
+          resetPieceRig(a.mesh);
           a.mesh.position.copy(a.to);
           a.mesh.rotation.set(0, a.mesh.userData.baseRotationY || 0, 0);
           this.activeAnims.splice(i, 1);
@@ -3202,23 +3478,44 @@ export class ChessScene {
         continue;
       }
 
-      // Grounded, Convincing Warrior Charge & Combat Strike Choreography!
-      // Smooth anticipation accelerate -> strike lunge on capture -> clean plant!
+      // ==================== ARTICULATED WALKING, RUNNING, GALLOPING, ROLLING & STRIKE ENGINE ====================
       let posT;
-      if (a.isCapture && !isLichess) {
-        // Approach to strike range, crisp weapon-strike surge at t=0.68..0.88!
-        posT = t < 0.66
-          ? (t / 0.66) * (t / 0.66) * 0.74
-          : 0.74 + (1 - Math.pow(1 - (t - 0.66) / 0.34, 3)) * 0.26;
+      if (isLichess) {
+        // Crisp Lichess ease-out linear slide
+        posT = 1 - Math.pow(1 - t, 2.2);
+      } else if (a.isCapture) {
+        // Approach into strike range, decisive lunge burst at t=0.64..0.88!
+        posT = t < 0.64
+          ? (t / 0.64) * (t / 0.64) * 0.72
+          : 0.72 + (1 - Math.pow(1 - (t - 0.64) / 0.36, 3)) * 0.28;
       } else {
         posT = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       }
+      if (!a.prevPos) a.prevPos = a.mesh.position.clone();
+      a.prevPos.copy(a.mesh.position);
       a.mesh.position.lerpVectors(a.from, a.to, posT);
+      const stepDist = Math.hypot(a.mesh.position.x - a.prevPos.x, a.mesh.position.z - a.prevPos.z);
+
+      const moveDist = a.moveDist || 1.5;
+      const isRun = !!a.isRun;
+      const strideCycles = Math.max(1.5, Math.round(moveDist * (isRun ? 1.35 : 1.15)));
+      const stridePhase = t * strideCycles * Math.PI * 2;
+      const gaitEnv = Math.sin(t * Math.PI); // ramps smoothly from 0 at start to 1 mid-stride back to 0 at stop
+
       const baseLift = (a.startY || 0) * (1 - posT);
-      let hopY = Math.sin(t * Math.PI) * a.arcHeight;
-      if (a.isPawn && !isLichess && !a.isCapture) {
-        // Determined infantry double-step march bounce
-        hopY = Math.abs(Math.sin(t * Math.PI * 2)) * 0.15;
+      let hopY = 0;
+      if (isLichess) {
+        hopY = Math.sin(t * Math.PI) * 0.02;
+      } else if (a.isKnight) {
+        // Equestrian vault arc over pieces!
+        hopY = Math.sin(t * Math.PI) * a.arcHeight;
+      } else if (a.isRook) {
+        // Chariot rolls smoothly on ground; Stone Fortress rumbles with heavy seismic march!
+        hopY = a.pieceColor === 'w' ? Math.abs(Math.sin(stridePhase)) * 0.045 * gaitEnv : Math.abs(Math.sin(stridePhase * 1.5)) * 0.02 * gaitEnv;
+      } else {
+        // Natural rhythmic humanoid walking / running footstep vertical bounce!
+        const bounceAmp = isRun ? 0.115 : 0.062;
+        hopY = Math.abs(Math.sin(stridePhase)) * bounceAmp * gaitEnv + Math.sin(t * Math.PI) * (a.isCapture ? 0.06 : 0.015);
       }
       a.mesh.position.y = baseLift + hopY;
 
@@ -3228,44 +3525,108 @@ export class ChessScene {
         if (isLichess) {
           a.mesh.rotation.x = 0;
           a.mesh.rotation.z = 0;
-        } else if (a.isKnight) {
-          // Crisp equestrian vault lean (rears up on launch, dips on landing — no silly 360 spin!)
-          a.mesh.rotation.z = Math.cos(t * Math.PI) * 0.26 * (dir.x >= 0 ? 1 : -1);
-          a.mesh.rotation.x = 0;
         } else {
-          const strikeKick = a.isCapture && t > 0.64 && t < 0.88 ? 0.34 : 0.18;
-          a.mesh.rotation.z = -Math.sin(t * Math.PI) * strikeKick * (dir.x >= 0 ? 1 : -1);
-          a.mesh.rotation.x = 0;
+          // Drive live 2D Walking / Running / Galloping / Rolling stride frames (frames 2 & 3)!
+          const cadenceHz = isRun ? 13.0 : 8.0;
+          setPixelPieceAnimFrame(a.mesh, (Math.floor(a.elapsed * cadenceHz) & 1) ? 2 : 3);
+          const dirSign = dir.x >= 0 ? 1 : -1;
+          if (a.isKnight) {
+            a.mesh.rotation.z = Math.cos(t * Math.PI) * 0.24 * dirSign;
+            a.mesh.rotation.x = 0;
+          } else {
+            const strikeKick = a.isCapture && t > 0.62 && t < 0.88 ? 0.30 : (isRun ? 0.16 : 0.08);
+            const strideSway = Math.sin(stridePhase) * (isRun ? 0.07 : 0.045) * gaitEnv;
+            a.mesh.rotation.z = (-gaitEnv * strikeKick * dirSign) + strideSway;
+            a.mesh.rotation.x = 0;
+          }
         }
       } else {
-        // 3D Warriors turn realistically toward their target square during charge, then face enemy line on arrival!
+        // 3D Articulated Warriors turn realistically toward their target square, stride/gallop/roll, & strike!
         const baseYaw = a.mesh.userData.baseRotationY || 0;
         const targetYaw = a.travelYaw !== undefined ? a.travelYaw : baseYaw;
         let curYaw;
-        if (t < 0.22) curYaw = lerpAngle(baseYaw, targetYaw, t / 0.22);
-        else if (t > 0.80) curYaw = lerpAngle(targetYaw, baseYaw, (t - 0.80) / 0.20);
+        if (t < 0.18) curYaw = lerpAngle(baseYaw, targetYaw, t / 0.18);
+        else if (t > 0.82) curYaw = lerpAngle(targetYaw, baseYaw, (t - 0.82) / 0.18);
         else curYaw = targetYaw;
         a.mesh.rotation.order = 'YXZ';
         a.mesh.rotation.y = curYaw;
 
-        if (a.isKnight) {
-          // Authentic horse vault pitch: nose-up rear on launch -> level apex -> front-hooves-down landing!
+        const rig = a.mesh.userData && a.mesh.userData.rig;
+        const rigType = a.mesh.userData && a.mesh.userData.rigType;
+
+        if (rigType === 'cavalry' && rig) {
+          // Authentic 4-Beat Gallop & Equestrian Leap Pitch!
           a.mesh.rotation.x = -Math.cos(t * Math.PI) * 0.34;
-          a.mesh.rotation.z = 0;
+          a.mesh.rotation.z = Math.sin(stridePhase) * 0.045 * gaitEnv;
+          const legAmp = 0.78 * gaitEnv;
+          const leapTuck = Math.sin(t * Math.PI) * 0.45;
+          if (rig.legFL) rig.legFL.rotation.x = Math.sin(stridePhase) * legAmp - leapTuck;
+          if (rig.legFR) rig.legFR.rotation.x = Math.sin(stridePhase + 0.72) * legAmp - leapTuck * 0.85;
+          if (rig.legBL) rig.legBL.rotation.x = Math.sin(stridePhase + Math.PI) * legAmp + leapTuck * 0.75;
+          if (rig.legBR) rig.legBR.rotation.x = Math.sin(stridePhase + Math.PI + 0.72) * legAmp + leapTuck * 0.65;
+          if (rig.horseHead) rig.horseHead.rotation.x = Math.sin(stridePhase - 0.5) * 0.18 * gaitEnv - Math.cos(t * Math.PI) * 0.22;
+          if (rig.weaponArm) {
+            if (a.pieceColor === 'w') {
+              // Western Knight lowers tournament lance horizontally into jousting couch!
+              const thrust = a.isCapture && t > 0.60 ? Math.sin(((t - 0.60) / 0.40) * Math.PI) * 0.32 : 0;
+              rig.weaponArm.rotation.x = gaitEnv * 0.58 + thrust;
+            } else {
+              // Cossack swings curved Shashka saber overhead & cleaves downward on capture!
+              const cleave = a.isCapture && t > 0.56
+                ? (t < 0.70 ? -0.95 * ((t - 0.56) / 0.14) : -0.95 + 1.95 * Math.min(1, (t - 0.70) / 0.16))
+                : -0.35 * gaitEnv + Math.sin(stridePhase) * 0.28 * gaitEnv;
+              rig.weaponArm.rotation.x = cleave;
+            }
+          }
           while (a.ghostMarks.length > 0 && t >= a.ghostMarks[0]) {
             a.ghostMarks.shift();
             this.vfx.spawnGhostAfterimage(a.pieceType, a.pieceColor, a.mesh.position, a.mesh.rotation, a.trailColor);
           }
-        } else if (a.isRook) {
-          // Heavy grounded siege charge (subtle forward ramming tilt)
-          const ramLean = a.isCapture && t > 0.65 ? Math.sin(((t - 0.65) / 0.35) * Math.PI) * 0.22 : Math.sin(t * Math.PI) * 0.10;
+        } else if (rigType === 'chariot' && rig) {
+          // Physically Rolling Spoked Bronze Chariot Wheels driven by exact travel distance!
+          a.wheelAngle = (a.wheelAngle || 0) + stepDist / 0.28;
+          if (rig.wheelL) rig.wheelL.rotation.x = a.wheelAngle;
+          if (rig.wheelR) rig.wheelR.rotation.x = a.wheelAngle;
+          if (rig.standards) rig.standards.rotation.x = -(isRun ? 0.28 : 0.14) * gaitEnv - Math.sin(stridePhase * 2) * 0.06 * gaitEnv;
+          const ramLean = a.isCapture && t > 0.64 ? Math.sin(((t - 0.64) / 0.36) * Math.PI) * 0.18 : gaitEnv * (isRun ? 0.09 : 0.04);
           a.mesh.rotation.x = ramLean;
-          a.mesh.rotation.z = 0;
+          a.mesh.rotation.z = Math.sin(stridePhase * 2) * 0.03 * gaitEnv;
+        } else if (rigType === 'tower' && rig) {
+          // Heavy Siege Fortress Rumble + Brisk Waving Pennant!
+          if (rig.pennant) rig.pennant.rotation.y = Math.sin(a.elapsed * 26) * 0.44 * gaitEnv;
+          const ramLean = a.isCapture && t > 0.64 ? Math.sin(((t - 0.64) / 0.36) * Math.PI) * 0.18 : gaitEnv * 0.07;
+          a.mesh.rotation.x = ramLean;
+          a.mesh.rotation.z = Math.sin(stridePhase) * 0.035 * gaitEnv;
         } else {
-          // Determined forward charge lean + sharp weapon-strike lunge on capture!
-          const strikeBoost = a.isCapture && t > 0.64 ? Math.sin(((t - 0.64) / 0.36) * Math.PI) * 0.28 : 0;
-          a.mesh.rotation.x = Math.sin(t * Math.PI) * 0.18 + strikeBoost;
-          a.mesh.rotation.z = a.isPawn ? Math.sin(t * Math.PI * 4) * 0.06 : 0;
+          // Humanoid Foot Soldiers, Clergy & Monarchs — True Alternating Walk/Run Leg Stride & Weapon Strike!
+          const legAmp = (isRun ? 0.72 : 0.44) * gaitEnv;
+          const legSwing = Math.sin(stridePhase) * legAmp;
+          if (rig) {
+            if (rig.legL) rig.legL.rotation.x = legSwing;
+            if (rig.legR) rig.legR.rotation.x = -legSwing;
+            if (rig.shieldArm) rig.shieldArm.rotation.x = -legSwing * 0.55 - (isRun ? 0.18 : 0.06) * gaitEnv;
+            if (rig.weaponArm) {
+              if (a.isCapture && t > 0.54) {
+                // Realistic combat wind-up -> decisive downward weapon cleave on capture impact!
+                if (t < 0.68) {
+                  const wt = (t - 0.54) / 0.14;
+                  rig.weaponArm.rotation.x = -1.18 * wt;
+                } else if (t < 0.84) {
+                  const st = (t - 0.68) / 0.16;
+                  rig.weaponArm.rotation.x = -1.18 + 2.28 * (1 - Math.pow(1 - st, 2));
+                } else {
+                  const rt = (t - 0.84) / 0.16;
+                  rig.weaponArm.rotation.x = 1.10 * (1 - rt);
+                }
+              } else {
+                // Energetic rhythmic weapon-arm pump during walk / run!
+                rig.weaponArm.rotation.x = (legSwing * 0.68) - (isRun ? 0.32 : 0.12) * gaitEnv;
+              }
+            }
+          }
+          const strikeBoost = a.isCapture && t > 0.64 ? Math.sin(((t - 0.64) / 0.36) * Math.PI) * 0.26 : 0;
+          a.mesh.rotation.x = gaitEnv * (isRun ? 0.22 : 0.10) + strikeBoost;
+          a.mesh.rotation.z = Math.sin(stridePhase) * (isRun ? 0.065 : 0.038) * gaitEnv;
         }
       }
 
@@ -3337,12 +3698,17 @@ export class ChessScene {
   }
 
   renderFrame() {
-    if (this.settings.pixelMode && this.pixelLowResTarget) {
+    if (this.settings.pixelMode && !this.settings.lichessMode && this.pixelLowResTarget) {
       // ULTRA-LIGHTWEIGHT HD-2D PIPELINE: low-res 0x-MSAA target + 1-pass Conquest/Bayer blit!
       this.renderer.setRenderTarget(this.pixelLowResTarget);
       this.renderer.render(this.scene, this.camera);
       this.renderer.setRenderTarget(null);
       this.renderer.render(this.pixelBlitScene, this.pixelBlitCamera);
+      return;
+    }
+    if (this.settings.lichessMode) {
+      // CRISP NATIVE-DPR TOURNAMENT LICHESS PIPELINE (0 Bloom, 0 Bayer blur, razor-sharp 120Hz!)
+      this.renderer.render(this.scene, this.camera);
       return;
     }
     if (this.useComposer) {

@@ -1,6 +1,6 @@
 {
   "name": "crownbreaker-chess",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Crownbreaker — 4K 3D & HD-2D Pixel Lichess War-Table",
   "private": true,
   "scripts": {
