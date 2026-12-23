@@ -113,6 +113,8 @@ class AetherChessApp {
       pixelScale: 3,
       pixelOutline: 0.68,
       pixelDither: true,
+      lichessMode: false,
+      cameraLocked: false,
       prevThemeBeforeConquest: 'celestial',
       prevSoundBeforeConquest: 'crystalline',
       showFps: false,
@@ -211,6 +213,8 @@ class AetherChessApp {
       pixelScale: this.settings.pixelScale,
       pixelOutline: this.settings.pixelOutline,
       pixelDither: this.settings.pixelDither,
+      lichessMode: this.settings.lichessMode,
+      cameraLocked: this.settings.cameraLocked,
       showCoords: this.settings.showCoords,
       cameraShake: this.settings.cameraShake,
     });
@@ -227,12 +231,22 @@ class AetherChessApp {
     const threatQuick = document.getElementById('btn-threat-quick');
     if (threatQuick) threatQuick.classList.toggle('active', this.settings.showThreatRadar);
 
-    // Sync 3-Way Engine Switcher: '3d' | 'hd2d' | '2d'
-    const activeEng = !this.settings.pixelMode
-      ? '3d'
-      : this.settings.cameraPreset === 'board2d'
-        ? '2d'
-        : 'hd2d';
+    // Sync Camera Lock button & setting
+    const isCamLocked = !!(this.settings.cameraLocked || this.settings.lichessMode);
+    const lockBtn = document.getElementById('btn-lock-cam');
+    if (lockBtn) {
+      lockBtn.classList.toggle('active', isCamLocked);
+      lockBtn.textContent = isCamLocked ? '🔒 Locked' : '🔓 Lock';
+    }
+
+    // Sync 4-Way Engine Switcher: '3d' | 'hd2d' | '2d' | 'lichess'
+    const activeEng = this.settings.lichessMode
+      ? 'lichess'
+      : !this.settings.pixelMode
+        ? '3d'
+        : this.settings.cameraPreset === 'board2d'
+          ? '2d'
+          : 'hd2d';
     document.querySelectorAll('#engine-switch .eng-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.engine === activeEng);
     });
@@ -248,6 +262,7 @@ class AetherChessApp {
 
     document.getElementById('qol-pixel').checked = this.settings.pixelMode;
     document.getElementById('qol-2d-flat').checked = this.settings.cameraPreset === 'board2d';
+    document.getElementById('qol-lichess-mode').checked = !!this.settings.lichessMode;
     document.getElementById('set-pixel-scale').value = String(this.settings.pixelScale);
     document.getElementById('set-pixel-outline').value = String(this.settings.pixelOutline);
     document.getElementById('qol-pixel-dither').checked = this.settings.pixelDither;
@@ -255,6 +270,7 @@ class AetherChessApp {
     document.getElementById('qol-autoqueen').checked = this.settings.autoQueen;
     document.getElementById('qol-premove').checked = this.settings.enablePremove;
     document.getElementById('qol-confirm').checked = this.settings.moveConfirm;
+    document.getElementById('qol-lock-cam').checked = !!this.settings.cameraLocked;
     document.getElementById('qol-threat').checked = this.settings.showThreatRadar;
     document.getElementById('qol-heatmap').checked = this.settings.showHeatmap;
     document.getElementById('qol-blindfold').checked = this.settings.blindfoldMode;
@@ -276,7 +292,8 @@ class AetherChessApp {
     const draws = this.scene.lastDrawCalls ? ` • ${this.scene.lastDrawCalls} draws` : '';
     if (this.scene.settings.pixelMode && this.scene.pixelRenderRes) {
       const { w, h } = this.scene.pixelRenderRes;
-      gpuNote.textContent = `2D Pixel Board Engine • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
+      const modeLabel = this.scene.settings.lichessMode ? 'Lichess Locked 2D Mode' : '2D Pixel Board Engine';
+      gpuNote.textContent = `${modeLabel} • ${w}×${h} • 0× MSAA • 0 Shadows • ${hz}${draws}`;
       return;
     }
     const tier = !this.scene.isMobile
@@ -299,23 +316,48 @@ class AetherChessApp {
   setVisualEngineMode(mode) {
     if (mode === '3d') {
       this.settings.pixelMode = false;
-      if (this.settings.cameraPreset === 'board2d') this.settings.cameraPreset = 'classic';
+      this.settings.lichessMode = false;
+      if (this.settings.cameraPreset === 'board2d' || this.settings.cameraPreset === 'lichess') {
+        this.settings.cameraPreset = 'classic';
+      }
       this.scene.setCameraPreset(this.settings.cameraPreset, false);
       this.ui.toast('3D Sculpted Direct Native AA Mode');
     } else if (mode === 'hd2d') {
       this.settings.pixelMode = true;
-      if (this.settings.cameraPreset === 'board2d') this.settings.cameraPreset = 'classic';
+      this.settings.lichessMode = false;
+      if (this.settings.cameraPreset === 'board2d' || this.settings.cameraPreset === 'lichess') {
+        this.settings.cameraPreset = 'classic';
+      }
       this.scene.setCameraPreset(this.settings.cameraPreset, false);
       this.ui.toast('Songs of Conquest HD-2D Mode');
     } else if (mode === '2d') {
       this.settings.pixelMode = true;
+      this.settings.lichessMode = false;
       this.settings.cameraPreset = 'board2d';
       this.scene.setCameraPreset('board2d', false);
       this.ui.toast('Flat Overhead 2D Pixel Board');
+    } else if (mode === 'lichess') {
+      this.settings.pixelMode = true;
+      this.settings.lichessMode = true;
+      this.settings.cameraPreset = 'lichess';
+      this.scene.setCameraPreset('lichess', false);
+      this.ui.toast('Lichess Locked Flat Mode — Board Locked Steady');
     }
     this.haptic(8);
     this.saveSettings();
     this.applyAllSettings({ skipTheme: true });
+  }
+
+  toggleCameraLock() {
+    if (this.settings.lichessMode) {
+      this.ui.toast('Board is always locked steady in Lichess mode (switch to 3D / HD-2D to orbit)');
+      return;
+    }
+    this.settings.cameraLocked = !this.settings.cameraLocked;
+    this.haptic(8);
+    this.saveSettings();
+    this.applyAllSettings({ skipTheme: true });
+    this.ui.toast(this.settings.cameraLocked ? 'Board Camera Locked — Will Not Orbit' : 'Board Camera Unlocked');
   }
 
   setHudCoachBadge(kind) {
@@ -355,6 +397,11 @@ class AetherChessApp {
       this.sound.playPromote('e4');
     } else {
       this.settings.pixelMode = false;
+      this.settings.lichessMode = false;
+      if (this.settings.cameraPreset === 'lichess' || this.settings.cameraPreset === 'board2d') {
+        this.settings.cameraPreset = 'classic';
+        this.scene.setCameraPreset('classic', false);
+      }
       if (this.settings.theme === 'conquest') {
         const restoreTheme = this.settings.prevThemeBeforeConquest && this.settings.prevThemeBeforeConquest !== 'conquest'
           ? this.settings.prevThemeBeforeConquest
@@ -1468,6 +1515,8 @@ class AetherChessApp {
       { label: 'Watch Lichess TV (Blitz)', category: 'Lichess', run: () => this.startLichessTV('blitz') },
       { label: 'Solve Official Lichess Daily Puzzle', category: 'Lichess', run: () => this.startPuzzleMode(false) },
       { label: 'Connect / Manage Lichess Account', category: 'Lichess', run: () => this.ui.showModal('modal-auth') },
+      { label: 'Lichess Locked Flat Mode (Board Never Moves)', category: 'View', run: () => this.setVisualEngineMode('lichess') },
+      { label: 'Lock / Unlock Board Camera [L]', category: 'View', run: () => this.toggleCameraLock() },
       { label: 'Songs of Conquest — Toggle HD-2D Pixel Mode [X]', category: 'HD-2D', run: () => this.togglePixelConquestMode() },
       { label: 'Toggle Raw HD-2D Pixel Shader (Keep Current Theme)', category: 'HD-2D', run: () => this.toggleSetting('pixelMode', 'HD-2D Pixel Shader') },
       { label: 'Pixel Scale: Fine 2px (High Detail)', category: 'HD-2D', run: () => { this.settings.pixelMode = true; this.settings.pixelScale = 2; this.saveSettings(); this.applyAllSettings(); this.ui.toast('Pixel Scale: Fine 2px'); } },
@@ -1495,9 +1544,11 @@ class AetherChessApp {
         category: 'Camera',
         run: () => {
           this.settings.cameraPreset = id;
+          this.settings.lichessMode = id === 'lichess';
+          if (id === 'lichess' && !this.settings.pixelMode) this.settings.pixelMode = true;
           this.saveSettings();
           this.scene.setCameraPreset(id, false);
-          this.ui.el.lblCam.textContent = CAMERA_PRESETS[id].name.split(' ')[0];
+          this.applyAllSettings({ skipTheme: true });
           this.ui.toast(`Camera: ${CAMERA_PRESETS[id].name}`);
         },
       })),
@@ -1670,6 +1721,7 @@ class AetherChessApp {
     document.getElementById('btn-undo-dock').addEventListener('click', () => {
       document.getElementById('btn-takeback').click();
     });
+    document.getElementById('btn-lock-cam').addEventListener('click', () => this.toggleCameraLock());
     document.getElementById('btn-recenter').addEventListener('click', () => {
       this.scene.recenterCamera();
       this.haptic(8);
@@ -2027,12 +2079,14 @@ class AetherChessApp {
     bindSetting('qol-autoqueen', 'autoQueen');
     bindSetting('qol-premove', 'enablePremove');
     bindSetting('qol-confirm', 'moveConfirm');
+    bindSetting('qol-lock-cam', 'cameraLocked');
     bindSetting('qol-threat', 'showThreatRadar');
     bindSetting('qol-heatmap', 'showHeatmap');
     bindSetting('qol-blindfold', 'blindfoldMode');
     bindSetting('qol-pixel', 'pixelMode');
     document.getElementById('qol-2d-flat').addEventListener('change', (e) => {
       const flat = e.target.checked;
+      this.settings.lichessMode = false;
       this.settings.cameraPreset = flat ? 'board2d' : 'classic';
       if (flat && !this.settings.pixelMode) {
         this.settings.pixelMode = true;
@@ -2040,6 +2094,9 @@ class AetherChessApp {
       this.saveSettings();
       this.scene.setCameraPreset(this.settings.cameraPreset, false);
       this.applyAllSettings({ skipTheme: true });
+    });
+    document.getElementById('qol-lichess-mode').addEventListener('change', (e) => {
+      this.setVisualEngineMode(e.target.checked ? 'lichess' : '3d');
     });
     bindSetting('set-pixel-scale', 'pixelScale', Number);
     bindSetting('set-pixel-outline', 'pixelOutline', Number);
@@ -2127,6 +2184,8 @@ class AetherChessApp {
         this.cycleTheme();
       } else if (e.key === 'x' || e.key === 'X') {
         this.togglePixelConquestMode();
+      } else if (e.key === 'l' || e.key === 'L') {
+        this.toggleCameraLock();
       } else if (e.key === 'v' || e.key === 'V') {
         this.toggleHeatmap();
       } else if (e.key === 'b' || e.key === 'B') {
@@ -2179,9 +2238,13 @@ class AetherChessApp {
     const idx = CAMERA_ORDER.indexOf(this.settings.cameraPreset);
     const next = CAMERA_ORDER[(idx + 1) % CAMERA_ORDER.length];
     this.settings.cameraPreset = next;
+    this.settings.lichessMode = next === 'lichess';
+    if (next === 'lichess' && !this.settings.pixelMode) {
+      this.settings.pixelMode = true;
+    }
     this.saveSettings();
     this.scene.setCameraPreset(next, false);
-    this.ui.el.lblCam.textContent = CAMERA_PRESETS[next].name.split(' ')[0];
+    this.applyAllSettings({ skipTheme: true });
     this.ui.toast(`Camera: ${CAMERA_PRESETS[next].name}`);
   }
 

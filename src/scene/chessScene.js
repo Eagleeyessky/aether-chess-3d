@@ -157,6 +157,8 @@ export class ChessScene {
       pixelScale: 3,
       pixelOutline: 0.62,
       pixelDither: true,
+      lichessMode: false,
+      cameraLocked: false,
       quality: 'ultra',
       fpsTarget: 'auto', // 'auto' (full 120Hz native) | '60' (cool battery cap)
     };
@@ -370,9 +372,9 @@ export class ChessScene {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.06;
-    this.controls.minPolarAngle = 0.08;
+    this.controls.minPolarAngle = 0.008;
     this.controls.minDistance = 6.0;
-    this.controls.maxDistance = 24.0;
+    this.controls.maxDistance = 58.0;
     this.controls.enablePan = false;
     this.controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
@@ -1288,12 +1290,13 @@ export class ChessScene {
 
   // ==================== LIVING KINETIC TILE WAVE ENGINE ====================
   triggerTileWave(origin = new THREE.Vector3(0, 0, 0), amplitude = 0.22, speed = 11.5) {
-    if (this.settings.animSpeed === 'instant') return;
+    if (this.settings.animSpeed === 'instant' || this.settings.lichessMode) return;
     this.tileWaves.push({ origin: origin.clone(), radius: 0, maxRadius: 12.5, amplitude, speed });
     this._tilesRecoiling = true;
   }
 
   recoilTile(sq, depth = -0.14) {
+    if (this.settings.lichessMode) return;
     const meta = this.tileMap.get(sq);
     if (meta) {
       meta.velY -= Math.abs(depth) * 14;
@@ -1410,7 +1413,9 @@ export class ChessScene {
   resizePixelRenderTarget(w, h) {
     const px = Math.max(2, Number(this.settings.pixelScale) || 3);
     // Crisp density tuned to resolve every jewel, rivet & feather of our 64x88 pixel warriors cleanly!
-    const effDiv = px === 2 ? 1.8 : px === 3 ? 2.4 : 3.4;
+    let effDiv = px === 2 ? 1.8 : px === 3 ? 2.4 : 3.4;
+    // In Lichess flat mode, sharpen resolution slightly so all 64 squares & pieces read ultra-crisp!
+    if (this.settings.lichessMode) effDiv = Math.min(effDiv, 1.55);
     const nativeDpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 2.5 : 1.5);
     const rw = Math.max(220, Math.floor((w * nativeDpr) / effDiv));
     const rh = Math.max(200, Math.floor((h * nativeDpr) / effDiv));
@@ -1497,9 +1502,28 @@ export class ChessScene {
     if (this.gridFloor) this.gridFloor.visible = !isPixel && this.theme.showGridFloor;
     for (const c of this.cornerCrystals) c.visible = !isPixel;
     for (const bg of this.bannerGroups) bg.visible = !isPixel;
-    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel;
+    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel && !this.settings.lichessMode;
+    if (this.ambientMotes) this.ambientMotes.visible = !this.settings.lichessMode;
 
     this.shadowDirty = true;
+  }
+
+  isCameraLocked() {
+    return !!(this.settings.cameraLocked || this.settings.lichessMode);
+  }
+
+  applyCameraLockState() {
+    const locked = this.isCameraLocked();
+    if (!this.controls) return;
+    this.controls.enableRotate = !locked;
+    this.controls.enableZoom = !locked;
+    this.controls.enablePan = false;
+    if (locked) {
+      this.controls.autoRotate = false;
+      this.controls.enabled = false;
+    } else if (!this.dragState) {
+      this.controls.enabled = true;
+    }
   }
 
   setActiveTurn(color) {
@@ -1545,6 +1569,9 @@ export class ChessScene {
       this.applyVisualMode(enabled);
     }
     if (this.coordsGroup) this.coordsGroup.visible = !enabled && this.settings.showCoords;
+    if (this.pixelPropsGroup) this.pixelPropsGroup.visible = enabled && !this.settings.lichessMode;
+    if (this.ambientMotes) this.ambientMotes.visible = !this.settings.lichessMode;
+    this.applyCameraLockState();
 
     if (enabled) {
       // TRUE LIGHTWEIGHT 2D PIXEL BOARD ENGINE: low-res 0x-MSAA target, 0 shadows, 0 Bloom, 1-pass pixel blit!
@@ -1586,6 +1613,7 @@ export class ChessScene {
       this.moteMat.needsUpdate = true;
     }
     document.body.classList.toggle('pixel-mode', enabled);
+    document.body.classList.toggle('lichess-mode', !!this.settings.lichessMode);
   }
 
   // Camera Director (Smart Portrait & Narrow-Screen Auto-Framing for Android Phones!)
@@ -1595,6 +1623,22 @@ export class ChessScene {
     const baseAzimuth = orientation === 'w' ? 0 : Math.PI;
     const azRad = baseAzimuth + THREE.MathUtils.degToRad(preset.azimuthOffset || 0);
     const aspect = this.camera ? this.camera.aspect : 1.6;
+
+    if (presetId === 'lichess') {
+      // Exact FOV framing so the entire 10x10 carved board + coordinates fit cleanly on BOTH portrait phones and 16:9 desktops!
+      const halfTan = Math.tan(THREE.MathUtils.degToRad(preset.fov * 0.5));
+      const rHoriz = 5.12 / (halfTan * Math.max(0.40, aspect));
+      const rVert = 5.65 / halfTan;
+      const r = Math.min(56.0, Math.max(preset.distance, rHoriz, rVert));
+      const y = Math.sin(elevRad) * r;
+      const horiz = Math.cos(elevRad) * r;
+      return {
+        pos: new THREE.Vector3(Math.sin(azRad) * horiz, y, Math.cos(azRad) * horiz),
+        target: new THREE.Vector3(0, 0, 0),
+        fov: preset.fov,
+      };
+    }
+
     // Automatically pull back cleanly on narrow portrait screens so all 8 files + spoils ledges stay framed!
     const portraitMul = aspect < 0.98 ? Math.min(1.88, 1.06 / Math.max(0.48, aspect)) : 1.0;
     const r = preset.distance * portraitMul;
@@ -1610,7 +1654,7 @@ export class ChessScene {
   setCameraPreset(presetId, instant = false) {
     this.cameraPreset = presetId;
     const preset = CAMERA_PRESETS[presetId] || CAMERA_PRESETS.classic;
-    this.controls.autoRotate = !!preset.autoOrbit;
+    this.controls.autoRotate = !!preset.autoOrbit && !this.isCameraLocked();
     this.controls.autoRotateSpeed = 0.85;
     this.baseFov = preset.fov;
 
@@ -1631,14 +1675,14 @@ export class ChessScene {
         startFov: this.camera.fov,
         endFov: dest.fov,
         t: 0,
-        duration: 0.72,
+        duration: presetId === 'lichess' ? 0.36 : 0.72,
       };
     }
   }
 
   setOrientation(color, instant = false) {
     this.orientation = color;
-    this.setCameraPreset(this.cameraPreset, instant);
+    this.setCameraPreset(this.cameraPreset, instant || !!this.settings.lichessMode);
   }
 
   recenterCamera() {
@@ -1646,12 +1690,12 @@ export class ChessScene {
   }
 
   triggerShake(amount = 0.26) {
-    if (!this.settings.cameraShake) return;
+    if (!this.settings.cameraShake || this.settings.lichessMode) return;
     this.shakeIntensity = Math.min(0.65, Math.max(this.shakeIntensity, amount));
   }
 
   triggerFovPunch(amount = -2.4) {
-    if (!this.settings.cameraShake) return;
+    if (!this.settings.cameraShake || this.settings.lichessMode) return;
     this.fovPunch = amount;
   }
 
@@ -1788,13 +1832,16 @@ export class ChessScene {
     const wasDropped = movingMesh.position.y > 0.35;
     const startPos = wasDropped ? movingMesh.position.clone() : fromPos.clone();
 
-    const duration = (wasDropped ? 0.24 : isKnight ? 0.58 : isCapture ? 0.48 : 0.42) * speedMul;
-    const arcHeight = wasDropped ? 0.45 : isKnight ? 2.25 : isCapture ? 1.3 : isSliding ? 0.42 : 0.65;
+    const isLichess = !!this.settings.lichessMode;
+    const duration = isLichess
+      ? (wasDropped ? 0.10 : 0.21) * (this.settings.animSpeed === 'instant' ? 0.25 : 1.0)
+      : (wasDropped ? 0.24 : isKnight ? 0.58 : isCapture ? 0.48 : 0.42) * speedMul;
+    const arcHeight = isLichess ? 0.06 : (wasDropped ? 0.45 : isKnight ? 2.25 : isCapture ? 1.3 : isSliding ? 0.42 : 0.65);
     const trailColor = move.color === 'w' ? this.theme.moveTrailWhite : this.theme.moveTrailBlack;
 
     // 3D MOVE-WHEEL LAUNCH CHOREOGRAPHY!
     let attachedWheel = null;
-    if (this.settings.animSpeed !== 'instant') {
+    if (this.settings.animSpeed !== 'instant' && !isLichess) {
       // Origin spinning bearing-lock Move Wheel
       this.vfx.spawnMoveWheel(fromPos, trailColor, {
         mode: 'launch',
@@ -2247,7 +2294,7 @@ export class ChessScene {
     this.raycaster.setFromCamera(this.pointer, this.camera);
 
     const ray = this.raycaster.ray;
-    if (this.piecesGroup.visible && this.pieceMeshes.size > 0) {
+    if (!this.settings.lichessMode && this.piecesGroup.visible && this.pieceMeshes.size > 0) {
       let bestSq = null;
       let bestDist = Infinity;
       for (const [sq, mesh] of this.pieceMeshes.entries()) {
@@ -2314,7 +2361,7 @@ export class ChessScene {
       this.clearAnnotations();
 
       if (!hit) {
-        this.controls.enabled = true;
+        this.controls.enabled = !this.isCameraLocked();
         return;
       }
 
@@ -2347,7 +2394,7 @@ export class ChessScene {
           e.stopImmediatePropagation();
           this.cb.onSquareClick(sq);
         } else {
-          this.controls.enabled = true;
+          this.controls.enabled = !this.isCameraLocked();
           this._orbitClickStart = { x: e.clientX, y: e.clientY, sq };
         }
       }
@@ -2362,8 +2409,9 @@ export class ChessScene {
         }
         if (this.dragState.dragging) {
           // On touchscreen, offset vertical ray slightly above fingertip so thumb never hides the piece or target square!
-          const aimY = this.dragState.isTouch ? e.clientY - 46 : e.clientY;
-          const liftY = this.dragState.isTouch ? 1.15 : 0.92;
+          const isLi = !!this.settings.lichessMode;
+          const aimY = this.dragState.isTouch ? e.clientY - (isLi ? 30 : 46) : e.clientY;
+          const liftY = isLi ? 0.28 : (this.dragState.isTouch ? 1.15 : 0.92);
           const hit = this.getBoardPlaneHit(e.clientX, aimY, liftY);
           const groundHit = this.getBoardPlaneHit(e.clientX, aimY, 0);
           if (hit) {
@@ -2414,7 +2462,7 @@ export class ChessScene {
         dom.style.cursor = canPick ? 'grab' : 'default';
       } else {
         this.hoverMesh.visible = false;
-        dom.style.cursor = 'grab';
+        dom.style.cursor = this.isCameraLocked() ? 'default' : 'grab';
       }
     });
 
@@ -2432,11 +2480,11 @@ export class ChessScene {
         const { sq, mesh, dragging, origPos, hoverSq, isTouch } = this.dragState;
         this.dragState = null;
         this.dropBeacon.visible = false;
-        this.controls.enabled = true;
-        dom.style.cursor = 'grab';
+        this.controls.enabled = !this.isCameraLocked();
+        dom.style.cursor = this.isCameraLocked() ? 'default' : 'grab';
 
         if (dragging) {
-          const aimY = (isTouch || e.pointerType === 'touch') ? e.clientY - 46 : e.clientY;
+          const aimY = (isTouch || e.pointerType === 'touch') ? e.clientY - (this.settings.lichessMode ? 30 : 46) : e.clientY;
           const groundHit = this.getBoardPlaneHit(e.clientX, aimY, 0);
           const targetSq = groundHit?.square || hoverSq;
           if (targetSq && targetSq !== sq && this.cb.onPieceDrop) {
@@ -2478,8 +2526,8 @@ export class ChessScene {
         const { mesh, origPos } = this.dragState;
         this.dragState = null;
         this.dropBeacon.visible = false;
-        this.controls.enabled = true;
-        dom.style.cursor = 'grab';
+        this.controls.enabled = !this.isCameraLocked();
+        dom.style.cursor = this.isCameraLocked() ? 'default' : 'grab';
         this.activeAnims.push({
           type: 'return',
           mesh,
@@ -2522,11 +2570,11 @@ export class ChessScene {
         this.sharpenPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
       }
     }
-    // Re-frame camera cleanly when rotating phone between Portrait and Landscape!
+    // Re-frame camera cleanly when rotating phone or resizing in Lichess mode!
     const isPortraitNow = aspect < 0.95;
-    if (isPortraitNow !== this.lastAspectPortrait) {
+    if (isPortraitNow !== this.lastAspectPortrait || this.cameraPreset === 'lichess') {
       this.lastAspectPortrait = isPortraitNow;
-      this.setCameraPreset(this.cameraPreset, false);
+      this.setCameraPreset(this.cameraPreset, this.cameraPreset === 'lichess');
     }
   }
 
@@ -2611,8 +2659,8 @@ export class ChessScene {
     const camYaw = Math.atan2(this.camera.position.x, this.camera.position.z);
 
     if (isPixelMode) {
-      // Live 2-frame pixel warrior idle animation (twinkling gems, blade glint, plume/cape flutter!)
-      updatePixelWarriorIdleFrame(Math.floor(this.elapsed * 2.4) & 1);
+      // Live 2-frame pixel warrior idle animation (static crisp frame 0 in Lichess focus mode!)
+      updatePixelWarriorIdleFrame(this.settings.lichessMode ? 0 : (Math.floor(this.elapsed * 2.4) & 1));
 
       // 4-frame crackling corner pixel brazier fire (10fps) & 2-frame fluttering pixel war-banners (3.4fps)!
       const flameFrames = getPixelFlameTextures();
@@ -2633,17 +2681,32 @@ export class ChessScene {
       for (let i = 0; i < this.pixelTorchGlowMats.length; i++) {
         this.pixelTorchGlowMats[i].opacity = 0.68 + Math.sin(this.elapsed * 9.5 + i * 1.7) * 0.20;
       }
-      // Keep captured ledge sprites billboarded cleanly toward camera (and tilted slightly for flat 2D view!)
-      const camLen = Math.max(0.1, this.camera.position.length());
-      const camPolar = Math.acos(THREE.MathUtils.clamp(this.camera.position.y / camLen, -1, 1));
-      const overheadTilt = camPolar < 0.68 ? -(0.68 - camPolar) * 1.12 : 0;
-      for (let i = 0; i < this.capturedRackGroup.children.length; i++) {
-        const ch = this.capturedRackGroup.children[i];
-        ch.rotation.order = 'YXZ';
-        ch.rotation.y = camYaw;
-        ch.rotation.x = overheadTilt;
+      if (isPixelMode && this.capturedRackGroup) {
+        const camLen = Math.max(0.1, this.camera.position.length());
+        const camPolar = Math.acos(THREE.MathUtils.clamp(this.camera.position.y / camLen, -1, 1));
+        const overheadTilt = camPolar < 0.68 ? -(0.68 - camPolar) * 1.12 : 0;
+        for (let i = 0; i < this.capturedRackGroup.children.length; i++) {
+          const ch = this.capturedRackGroup.children[i];
+          ch.rotation.order = 'YXZ';
+          ch.rotation.y = camYaw;
+          if (this.settings.lichessMode && ch.userData && ch.userData.spriteMesh) {
+            ch.rotation.x = 0;
+            const sp = ch.userData.spriteMesh;
+            const fs = 0.54;
+            sp.rotation.x = -Math.PI / 2;
+            sp.scale.setScalar(fs);
+            sp.position.set(0, 0.04, 0.74 * fs);
+          } else {
+            ch.rotation.x = overheadTilt;
+            if (ch.userData && ch.userData.spriteMesh) {
+              ch.userData.spriteMesh.rotation.x = 0;
+              ch.userData.spriteMesh.position.set(0, 0, 0);
+              ch.userData.spriteMesh.scale.setScalar(ch.userData.spriteBaseScale || 1);
+            }
+          }
+        }
+        this._pixelOverheadTilt = overheadTilt;
       }
-      this._pixelOverheadTilt = overheadTilt;
     } else {
       // Rotate cosmic backdrop, astrolabe rings, corner obelisk crystals & 3D monoliths (3D mode only!)
       if (this.starfield) this.starfield.rotation.y += dt * 0.011;
@@ -2687,8 +2750,8 @@ export class ChessScene {
       this.rimLight2.intensity = this.theme.rimLight2Intensity * flick2;
     }
 
-    // Float ambient motes / golden pixel fireflies (throttled cleanly to 30Hz on mobile to eliminate GPU buffer churn!)
-    if (this.ambientMotes) {
+    // Float ambient motes / golden pixel fireflies (throttled cleanly to 30Hz on mobile, paused in Lichess mode!)
+    if (this.ambientMotes && this.ambientMotes.visible) {
       this.moteAccum += dt;
       if (!this.isMobile || this.moteAccum >= 0.032) {
         const mDt = this.isMobile ? this.moteAccum : dt;
@@ -2764,17 +2827,35 @@ export class ChessScene {
     }
     const draggingMesh = (this.dragState && this.dragState.dragging) ? this.dragState.mesh : null;
     const pxTilt = this._pixelOverheadTilt || 0;
+    const isLichess = !!this.settings.lichessMode;
     for (const [sq, mesh] of this.pieceMeshes.entries()) {
       if (isPixelMode && mesh.userData.isPixelSprite) {
-        // Upright Y-billboard facing + smooth overhead tilt in 2D Flat Board view + RPG idle pixel breathing!
-        if (!this._animatingMeshes.has(mesh)) {
+        if (isLichess) {
+          // Dead-flat Lichess 2D board presentation: pieces lie flat facing straight up, centered cleanly inside each square!
+          mesh.rotation.order = 'YXZ';
+          mesh.rotation.y = camYaw;
+          mesh.rotation.x = 0;
+          mesh.rotation.z = 0;
+          const sp = mesh.userData.spriteMesh;
+          if (sp) {
+            const baseScale = mesh.userData.spriteBaseScale || 1;
+            const flatScale = Math.min(0.64, 0.59 * (0.86 + 0.14 * baseScale)) * (mesh === draggingMesh ? 1.12 : 1.0);
+            sp.rotation.x = -Math.PI / 2;
+            sp.scale.setScalar(flatScale);
+            sp.position.set(0, 0.045, 0.74 * flatScale);
+          }
+        } else if (!this._animatingMeshes.has(mesh)) {
+          // Upright Y-billboard facing + smooth overhead tilt in 2D Flat Board view + RPG idle pixel breathing!
           mesh.rotation.order = 'YXZ';
           mesh.rotation.y = camYaw;
           if (mesh !== draggingMesh) mesh.rotation.x = pxTilt;
-          if (mesh.userData.spriteMesh) {
+          const sp = mesh.userData.spriteMesh;
+          if (sp) {
+            sp.rotation.x = 0;
+            sp.position.set(0, 0, 0);
             const phase = sq.charCodeAt(0) * 0.9 + sq.charCodeAt(1) * 1.3;
             const breathe = 1 + Math.sin(this.elapsed * 3.1 + phase) * 0.025;
-            mesh.userData.spriteMesh.scale.y = mesh.userData.spriteBaseScale * breathe;
+            sp.scale.set(mesh.userData.spriteBaseScale, mesh.userData.spriteBaseScale * breathe, mesh.userData.spriteBaseScale);
           }
         }
       }
@@ -2782,10 +2863,12 @@ export class ChessScene {
         const meta = this.tileMap.get(sq);
         const tileLift = meta ? (meta.currentY - meta.baseY) : 0;
         let targetY = tileLift;
-        if (sq === this.selectedSquare) {
-          targetY += 0.25 + Math.sin(this.elapsed * 5.2) * 0.045;
-        } else if (sq === this.hoveredSquare) {
-          targetY += 0.10;
+        if (!isLichess) {
+          if (sq === this.selectedSquare) {
+            targetY += 0.25 + Math.sin(this.elapsed * 5.2) * 0.045;
+          } else if (sq === this.hoveredSquare) {
+            targetY += 0.10;
+          }
         }
         const diffY = targetY - mesh.position.y;
         if (Math.abs(diffY) > 0.0004) {
@@ -2798,10 +2881,12 @@ export class ChessScene {
     if (this.dragState && this.dragState.dragging) {
       const dragDamp = 1 - Math.exp(-24 * dt);
       this.dragState.mesh.position.lerp(this.dragState.targetPos, dragDamp);
-      const tiltX = THREE.MathUtils.clamp(this.dragState.velZ * 0.9, -0.32, 0.32);
-      const tiltZ = THREE.MathUtils.clamp(-this.dragState.velX * 0.9, -0.32, 0.32);
-      this.dragState.mesh.rotation.x += (tiltX - this.dragState.mesh.rotation.x) * dragDamp;
-      this.dragState.mesh.rotation.z += (tiltZ - this.dragState.mesh.rotation.z) * dragDamp;
+      if (!isLichess) {
+        const tiltX = THREE.MathUtils.clamp(this.dragState.velZ * 0.9, -0.32, 0.32);
+        const tiltZ = THREE.MathUtils.clamp(-this.dragState.velX * 0.9, -0.32, 0.32);
+        this.dragState.mesh.rotation.x += (tiltX - this.dragState.mesh.rotation.x) * dragDamp;
+        this.dragState.mesh.rotation.z += (tiltZ - this.dragState.mesh.rotation.z) * dragDamp;
+      }
       this.dragState.velX *= Math.exp(-12 * dt);
       this.dragState.velZ *= Math.exp(-12 * dt);
     }
@@ -2911,7 +2996,11 @@ export class ChessScene {
       if (isPixelMode && a.mesh.userData.isPixelSprite) {
         // Keep HD-2D sprites cleanly facing the camera during leaps/charges (never edge-on thin!)
         a.mesh.rotation.y = camYaw;
-        if (a.isKnight) {
+        if (isLichess) {
+          // Crisp flat Lichess glide — zero spinning or tilting!
+          a.mesh.rotation.x = 0;
+          a.mesh.rotation.z = 0;
+        } else if (a.isKnight) {
           a.mesh.rotation.z = -ease * Math.PI * 2;
           while (a.ghostMarks.length > 0 && t >= a.ghostMarks[0]) {
             a.ghostMarks.shift();

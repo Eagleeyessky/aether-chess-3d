@@ -332,6 +332,15 @@ export const CAMERA_PRESETS = {
     azimuthOffset: 0,
     fov: 36,
   },
+  lichess: {
+    id: 'lichess',
+    name: 'Lichess Flat',
+    distance: 16.5,
+    elevation: 89.2,
+    azimuthOffset: 0,
+    fov: 30,
+    locked: true,
+  },
   dramatic: {
     id: 'dramatic',
     name: 'Cinematic Low',
@@ -351,4 +360,4 @@ export const CAMERA_PRESETS = {
   },
 };
 
-export const CAMERA_ORDER = ['classic', 'grandmaster', 'board2d', 'topdown', 'dramatic', 'orbit'];
+export const CAMERA_ORDER = ['classic', 'grandmaster', 'board2d', 'lichess', 'topdown', 'dramatic', 'orbit'];

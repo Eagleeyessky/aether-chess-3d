@@ -1015,7 +1015,8 @@ body.pixel-mode .context-tray {
     left: calc(10px + env(safe-area-inset-left, 0px));
     right: calc(10px + env(safe-area-inset-right, 0px));
   }
-  .unit-title { font-size: 17px; }
+  .unit-title { font-size: 16px; }
+  .eng-btn { padding: 4px 6.5px; font-size: 10px; }
   .top-modes { order: 3; width: 100%; justify-content: space-between; }
   .top-modes .mode-link { flex: 1; text-align: center; padding: 5px 4px; font-size: 11px; }
   .clock-unit {

@@ -61,11 +61,12 @@
       </nav>
     </div>
 
-    <!-- 3-Way Visual Engine Switcher: 3D Direct | HD-2D Conquest | Flat 2D Board -->
+    <!-- 4-Way Visual Engine Switcher: 3D Direct | HD-2D Conquest | Flat 2D | Locked Lichess -->
     <div id="engine-switch" class="engine-pill" role="group" aria-label="Visual Engine Mode">
       <button class="eng-btn active" data-engine="3d" title="Stutter-Free 3D Sculpted Warriors">3D</button>
       <button id="btn-pixel-mode" class="eng-btn" data-engine="hd2d" title="Songs of Conquest Angled HD-2D Pixel Mode (X)">HD-2D</button>
       <button class="eng-btn" data-engine="2d" title="Flat Overhead 2D Pixel Chessboard">2D</button>
+      <button class="eng-btn" data-engine="lichess" title="Locked Flat Lichess Mode — Board Never Moves">Lichess</button>
     </div>
 
     <div id="top-right-bar" class="top-bar-right">
@@ -246,6 +247,7 @@
 
       <button id="btn-theme-cycle" class="dock-key" title="Cycle Realm Theme (T)"><span id="lbl-theme-short">Celestial</span></button>
       <button id="btn-flip" class="dock-key" title="Flip Board (F)">Flip</button>
+      <button id="btn-lock-cam" class="dock-key" title="Lock / Unlock Board Camera so it Never Moves (L)">🔓 Lock</button>
       <button id="btn-recenter" class="dock-key" title="Recenter Camera (R)">Center</button>
       <button id="btn-mute" class="dock-key icon-key" title="Mute Audio (M)">
         <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
@@ -480,7 +482,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 2.0 Settings</h2>
+        <h2>Crownbreaker 2.1 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 
@@ -518,6 +520,7 @@
             <div class="col-heading">Songs of Conquest 2D Pixel Engine</div>
             <label class="toggle-row"><input id="qol-pixel" type="checkbox" /> <span>Enable 2D Pixel Board & Sprites [X]</span></label>
             <label class="toggle-row"><input id="qol-2d-flat" type="checkbox" /> <span>Flat Overhead 2D Board View</span></label>
+            <label class="toggle-row"><input id="qol-lichess-mode" type="checkbox" /> <span>Lichess Locked Flat Mode (Board Never Moves)</span></label>
             <label class="field">Pixel Grid Density
               <select id="set-pixel-scale" class="input-field">
                 <option value="2">Fine HD-2D (2px)</option>
@@ -553,6 +556,7 @@
             <label class="toggle-row"><input id="qol-autoqueen" type="checkbox" checked /> <span>Auto-Queen (hold Alt to pick)</span></label>
             <label class="toggle-row"><input id="qol-premove" type="checkbox" checked /> <span>Queued Multi-Premoves</span></label>
             <label class="toggle-row"><input id="qol-confirm" type="checkbox" /> <span>Move Confirmation Bar</span></label>
+            <label class="toggle-row"><input id="qol-lock-cam" type="checkbox" /> <span>Lock Board Camera (Prevent Accidental Orbit) [L]</span></label>
             <label class="toggle-row"><input id="qol-autoflip" type="checkbox" /> <span>Auto-Flip Camera in Pass & Play</span></label>
           </div>
           <div class="col-stack">
@@ -626,6 +630,7 @@
         <div><kbd>Ctrl + K</kbd><span>Command Palette</span></div>
         <div><kbd>/</kbd><span>Type SAN Move</span></div>
         <div><kbd>X</kbd><span>Songs of Conquest HD-2D Pixel Mode</span></div>
+        <div><kbd>L</kbd><span>Lock / Unlock Board Camera</span></div>
         <div><kbd>F / C / T</kbd><span>Flip Board / Cycle Camera / Cycle Theme</span></div>
         <div><kbd>V / B</kbd><span>Territory Heatmap / Blindfold Mode</span></div>
         <div><kbd>H / M / Z</kbd><span>Hint Arrow / Mute / Zen Mode</span></div>
