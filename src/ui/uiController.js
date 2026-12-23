@@ -418,15 +418,17 @@ export class UIController {
 
       const row = document.createElement('div');
       row.className = 'exp-row';
-      row.innerHTML = `
-        <span class="exp-san">${m.san}</span>
-        <span class="exp-count">${total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total}</span>
-        <div class="wdl-bar" title="W ${wp}% / D ${dp}% / B ${bp}%">
-          <div class="wdl-w" style="width:${wp}%"></div>
-          <div class="wdl-d" style="width:${dp}%"></div>
-          <div class="wdl-b" style="width:${bp}%"></div>
-        </div>
-      `;
+      const sanEl = document.createElement('span');
+      sanEl.className = 'exp-san';
+      sanEl.textContent = m.san || '';
+      const cntEl = document.createElement('span');
+      cntEl.className = 'exp-count';
+      cntEl.textContent = total >= 1000 ? `${(total / 1000).toFixed(1)}k` : String(total);
+      const bar = document.createElement('div');
+      bar.className = 'wdl-bar';
+      bar.title = `W ${wp}% / D ${dp}% / B ${bp}%`;
+      bar.innerHTML = `<div class="wdl-w" style="width:${wp}%"></div><div class="wdl-d" style="width:${dp}%"></div><div class="wdl-b" style="width:${bp}%"></div>`;
+      row.append(sanEl, cntEl, bar);
       row.addEventListener('mouseenter', () => onHoverMove && onHoverMove(m.uci));
       row.addEventListener('mouseleave', () => onHoverMove && onHoverMove(null));
       row.addEventListener('click', () => onClickMove && onClickMove(m.uci));
@@ -491,10 +493,15 @@ export class UIController {
     for (const g of games) {
       const div = document.createElement('div');
       div.className = 'ongoing-item';
-      div.innerHTML = `
-        <span>vs <strong>${g.opponent?.username || 'Opponent'}</strong> (${g.color})</span>
-        <span style="color:var(--accent)">${g.isMyTurn ? 'Your turn →' : 'Resume →'}</span>
-      `;
+      const left = document.createElement('span');
+      left.append('vs ');
+      const opp = document.createElement('strong');
+      opp.textContent = g.opponent?.username || 'Opponent';
+      left.append(opp, ` (${g.color || '?'})`);
+      const right = document.createElement('span');
+      right.style.color = 'var(--accent)';
+      right.textContent = g.isMyTurn ? 'Your turn →' : 'Resume →';
+      div.append(left, right);
       div.addEventListener('click', () => onSelectGame(g.fullId || g.gameId));
       this.el.ongoingList.appendChild(div);
     }

@@ -926,16 +926,23 @@ export class VFXManager {
     const headLen = Math.min(0.46, len * 0.35);
     const shaftLen = Math.max(0.1, len - headLen - 0.14);
 
-    const mat = new THREE.MeshStandardMaterial({
-      color: colorHex,
-      emissive: colorHex,
-      emissiveIntensity: 0.9,
-      roughness: 0.18,
-      metalness: 0.4,
-      transparent: true,
-      opacity,
-      flatShading: true,
-    });
+    const mat = this.pixelStyle
+      ? new THREE.MeshBasicMaterial({
+          color: colorHex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: colorHex,
+          emissive: colorHex,
+          emissiveIntensity: 0.9,
+          roughness: 0.18,
+          metalness: 0.4,
+          transparent: true,
+          opacity,
+          flatShading: true,
+        });
 
     const shaftGeo = new THREE.BoxGeometry(0.14, 0.05, shaftLen);
     const shaft = new THREE.Mesh(shaftGeo, mat);

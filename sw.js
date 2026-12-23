@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aether-chess-v3';
+const CACHE_NAME = 'crownbreaker-v2.7';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -8,12 +8,16 @@ const SHELL_ASSETS = [
   './src/main.js',
   './src/config/themes.js',
   './src/config/classicGames.js',
+  './src/config/puzzles.js',
   './src/audio/soundEngine.js',
   './src/chess/engine.js',
+  './src/chess/aiWorker.js',
   './src/lichess/api.js',
   './src/scene/textures.js',
   './src/scene/pieces.js',
   './src/scene/pixelPass.js',
+  './src/scene/pixelSprites.js',
+  './src/scene/pixelBoard.js',
   './src/scene/vfx.js',
   './src/scene/chessScene.js',
   './src/ui/uiController.js',

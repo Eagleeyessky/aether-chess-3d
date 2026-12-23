@@ -350,48 +350,117 @@ export function createPixel2DBoardTexture(themeId = 'conquest') {
   return tex;
 }
 
-// Lush Hand-Painted 512x512 Theme-Reactive 2D Courtyard Clearing & Cobblestone Battlefield Surround!
+// Lush Hand-Painted 768x768 Theme-Reactive 2D Courtyard Clearing, Moat Stream, Stone Plaza & Battlefield Surround!
 export function createPixelCourtyardTexture(themeId = 'conquest') {
   const realm = REALM_2D_PALETTES[themeId] || REALM_2D_PALETTES.conquest;
-  const key = `px2d_courtyard_${themeId}`;
+  const key = `px2d_courtyard_v2_${themeId}`;
   if (cache.has(key)) return cache.get(key);
 
-  const S = 512;
+  const S = 768;
   const { c, ctx } = makeCanvas(S, S);
   const rand = seededRand(44119);
+  const half = S * 0.5;
+  const waterPal = themeId === 'cyber'
+    ? ['#091e3a', '#0f365e', '#1a5c8a', '#00e5ff']
+    : themeId === 'arcane'
+      ? ['#2a141c', '#451d24', '#7a2c24', '#ff7b3b']
+      : themeId === 'walnut'
+        ? ['#132428', '#1b353b', '#264a52', '#7cb3bd']
+        : ['#102930', '#183f47', '#235963', '#66d4cf'];
 
-  // 1. Realm Courtyard Turf / Temple Floor with Radial Vignette
+  // 1. Realm Courtyard Turf, Outer Winding Moat Stream & Radial Horizon Vignette
   const grassPal = realm.turf;
   for (let y = 0; y < S; y += 2) {
     for (let x = 0; x < S; x += 2) {
-      const dx = (x - S * 0.5) / (S * 0.5);
-      const dy = (y - S * 0.5) / (S * 0.5);
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
       const dist = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
       const rv = rand();
       const dither = (((x >> 1) + (y >> 1)) & 1) === 0;
 
+      // Winding outer castle moat ring at dist ~0.62..0.72 (bridged on North & South approaches!)
+      const moatWave = Math.sin(ang * 4 + 0.6) * 0.025;
+      const moatDist = Math.abs(dist - (0.67 + moatWave));
+      const onCauseway = Math.abs(dx) < 0.14;
+
       let col;
-      if (dist > 0.92) col = realm.voidBg;
-      else if (dist > 0.78) col = dither ? grassPal[3] : realm.voidBg;
-      else if (dist > 0.60) col = rv > 0.45 ? grassPal[1] : grassPal[3];
-      else col = grassPal[Math.floor(rv * grassPal.length)];
+      if (dist > 0.94) {
+        col = realm.voidBg;
+      } else if (dist > 0.82) {
+        col = dither ? grassPal[3] : realm.voidBg;
+      } else if (!onCauseway && moatDist < 0.052) {
+        // Shimmering pixelated castle moat stream + sandy/stone bank lip!
+        if (moatDist > 0.042) col = realm.rimHi;
+        else if (rv > 0.92 && ((x + y) % 6 === 0)) col = waterPal[3];
+        else col = moatDist < 0.022 ? waterPal[0] : (dither ? waterPal[1] : waterPal[2]);
+      } else if (dist > 0.56) {
+        col = rv > 0.45 ? grassPal[1] : grassPal[3];
+      } else {
+        col = grassPal[Math.floor(rv * grassPal.length)];
+      }
 
       ctx.fillStyle = col;
       ctx.fillRect(x, y, 2, 2);
     }
   }
 
-  // Deep pixel drop-shadow right beneath the 10x10 stone board platform for crisp tactile depth!
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.58)';
-  ctx.fillRect(143, 143, 228, 228);
+  // 2. Carved Flagstone Courtyard Plaza Apron framing the 10x10 War-Table!
+  const apronMin = 176;
+  const apronMax = S - 176;
+  for (let y = apronMin; y < apronMax; y += 16) {
+    for (let x = apronMin; x < apronMax; x += 16) {
+      if (x > 214 && x < S - 230 && y > 214 && y < S - 230) continue;
+      const checker = (((x + y) >> 4) & 1) === 0;
+      ctx.fillStyle = '#0d0d10';
+      ctx.fillRect(x, y, 16, 16);
+      ctx.fillStyle = checker ? realm.rimA : realm.rimB;
+      ctx.fillRect(x + 1, y + 1, 14, 14);
+      ctx.fillStyle = realm.rimHi;
+      ctx.fillRect(x + 1, y + 1, 14, 1);
+      ctx.fillRect(x + 1, y + 1, 1, 14);
+    }
+  }
+  // Ornate gilded courtyard outer molding + 4 corner compass-rose stone medallions!
+  ctx.strokeStyle = realm.trimB;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(apronMin - 2, apronMin - 2, apronMax - apronMin + 4, apronMax - apronMin + 4);
+  for (const [mx, my] of [[156, 156], [S - 156, 156], [156, S - 156], [S - 156, S - 156]]) {
+    ctx.fillStyle = '#111014';
+    ctx.fillRect(mx - 18, my - 18, 36, 36);
+    ctx.fillStyle = realm.rimA;
+    ctx.fillRect(mx - 15, my - 15, 30, 30);
+    ctx.fillStyle = realm.trimA;
+    ctx.fillRect(mx - 14, my - 1, 28, 2);
+    ctx.fillRect(mx - 1, my - 14, 2, 28);
+    ctx.fillStyle = realm.goldD;
+    ctx.fillRect(mx - 5, my - 5, 10, 10);
+  }
 
-  // 2. Cobblestone Battlefield Approaches leading into North & South Board Gates!
-  for (let y = 24; y < S - 24; y += 6) {
-    if (y > 140 && y < 372) continue;
-    for (let x = 224; x < 288; x += 10) {
+  // Deep pixel drop-shadow right beneath the 10x10 stone board platform
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+  ctx.fillRect(216, 216, 340, 340);
+
+  // 3. Monumental Cobblestone Causeway Bridges & Battlement Parapets (North & South Approaches!)
+  for (let y = 32; y < S - 32; y += 8) {
+    if (y > 206 && y < S - 206) continue;
+    // Battlement stone bridge walls flanking the causeway
+    ctx.fillStyle = '#100f12';
+    ctx.fillRect(326, y, 14, 8);
+    ctx.fillRect(428, y, 14, 8);
+    ctx.fillStyle = (y % 16 === 0) ? realm.rimHi : realm.rimA;
+    ctx.fillRect(328, y + 1, 10, 6);
+    ctx.fillRect(430, y + 1, 10, 6);
+    if (y % 32 === 0) {
+      ctx.fillStyle = realm.trimA;
+      ctx.fillRect(330, y + 2, 6, 4);
+      ctx.fillRect(432, y + 2, 6, 4);
+    }
+    // Cobblestone bridge road paving
+    for (let x = 344; x < 424; x += 12) {
       const jitterX = Math.floor((rand() - 0.5) * 4);
-      const stoneW = 7 + Math.floor(rand() * 3);
-      const stoneH = 4 + Math.floor(rand() * 2);
+      const stoneW = 9 + Math.floor(rand() * 3);
+      const stoneH = 5 + Math.floor(rand() * 2);
       ctx.fillStyle = realm.rimB;
       ctx.fillRect(x + jitterX, y, stoneW + 1, stoneH + 1);
       ctx.fillStyle = rand() > 0.5 ? realm.rimHi : realm.rimA;
@@ -401,45 +470,46 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
     }
   }
 
-  // 3. Carved West & East Stone Fallen-Spoils Trays flanking the board (exact world x = ±5.18!)
-  for (const tx of [126, 360]) {
+  // 4. Carved West & East Stone Fallen-Spoils Trays flanking the board (exact world x = ±5.18!)
+  for (const tx of [188, 540]) {
     ctx.fillStyle = '#0d0c0e';
-    ctx.fillRect(tx, 172, 26, 168);
+    ctx.fillRect(tx, 258, 40, 252);
     ctx.fillStyle = realm.rimA;
-    ctx.fillRect(tx + 2, 174, 22, 164);
+    ctx.fillRect(tx + 3, 261, 34, 246);
     ctx.fillStyle = realm.trimA;
-    ctx.fillRect(tx + 2, 174, 22, 2);
-    ctx.fillRect(tx + 2, 336, 22, 2);
-    ctx.fillRect(tx === 126 ? tx + 2 : tx + 22, 174, 2, 164);
-    for (let sy = 190; sy < 332; sy += 20) {
+    ctx.fillRect(tx + 3, 261, 34, 3);
+    ctx.fillRect(tx + 3, 504, 34, 3);
+    ctx.fillRect(tx === 188 ? tx + 3 : tx + 34, 261, 3, 246);
+    for (let sy = 285; sy < 498; sy += 30) {
       ctx.fillStyle = realm.rimB;
-      ctx.fillRect(tx + 4, sy, 18, 1);
+      ctx.fillRect(tx + 6, sy, 28, 2);
     }
   }
 
-  // 4. Pixel Grass Tufts / Embers / Star-Tiles & Wildflower Clusters across the Clearing!
+  // 5. Lush Grass Tufts, Wildflowers, Stepping Stones & Scattered Embers across the Clearing!
   const flowers = realm.flower;
-  for (let i = 0; i < 220; i++) {
-    const fx = 52 + Math.floor(rand() * (S - 104));
-    const fy = 52 + Math.floor(rand() * (S - 104));
-    if (fx > 120 && fx < 392 && fy > 136 && fy < 376) continue;
-    const dist = Math.hypot((fx - 256) / 256, (fy - 256) / 256);
-    if (dist > 0.78) continue;
+  for (let i = 0; i < 360; i++) {
+    const fx = 64 + Math.floor(rand() * (S - 128));
+    const fy = 64 + Math.floor(rand() * (S - 128));
+    if (fx > 168 && fx < S - 168 && fy > 168 && fy < S - 168) continue;
+    if (fx > 322 && fx < 446) continue;
+    const dist = Math.hypot((fx - half) / half, (fy - half) / half);
+    if (dist > 0.80 || Math.abs(dist - 0.67) < 0.075) continue;
 
     if (realm.hasMoss) {
       ctx.fillStyle = '#3f7344';
-      ctx.fillRect(fx, fy, 2, 4);
+      ctx.fillRect(fx, fy, 2, 5);
       ctx.fillStyle = '#6eb558';
-      ctx.fillRect(fx - 2, fy + 1, 2, 3);
-      ctx.fillRect(fx + 2, fy + 1, 2, 2);
+      ctx.fillRect(fx - 2, fy + 1, 2, 4);
+      ctx.fillRect(fx + 2, fy + 1, 2, 3);
     } else {
       ctx.fillStyle = realm.rimHi;
-      ctx.fillRect(fx, fy, 2, 2);
+      ctx.fillRect(fx, fy, 3, 3);
     }
 
-    if (rand() < 0.30) {
+    if (rand() < 0.34) {
       ctx.fillStyle = flowers[Math.floor(rand() * flowers.length)];
-      ctx.fillRect(fx, fy - 1, 2, 2);
+      ctx.fillRect(fx, fy - 1, 3, 3);
     }
   }
 

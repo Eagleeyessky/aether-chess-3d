@@ -674,30 +674,6 @@ export function createPixelSparkSprite() {
   return tex;
 }
 
-export function createCoordTexture(label, colorHex = '#e6c278') {
-  const key = `coord_${label}_${colorHex}`;
-  if (textureCache.has(key)) return textureCache.get(key);
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, size, size);
-  ctx.font = '700 132px "IBM Plex Mono", "Cinzel", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = colorHex;
-  ctx.shadowColor = 'rgba(0,0,0,0.75)';
-  ctx.shadowBlur = 12;
-  ctx.fillText(label, size / 2, size / 2);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = Math.min(maxTextureAnisotropy, 8);
-  textureCache.set(key, tex);
-  return tex;
-}
-
 // Single 4x4 Glyph Atlas containing A-H & 1-8 so all 32 board coordinates render in 1 single draw call!
 export function createCoordAtlasTexture(colorHex = '#e6c278') {
   const key = `coord_atlas_${colorHex}`;

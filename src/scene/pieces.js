@@ -1166,14 +1166,14 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
   });
 
   const whiteArmor = new MatCtor({
-    color: 0x9aa6b8,
-    emissive: 0x090c12,
-    emissiveIntensity: 0.14,
-    metalness: 0.72,
-    roughness: 0.28,
+    color: 0xa6b3c6,
+    emissive: 0x0a0e16,
+    emissiveIntensity: 0.16,
+    metalness: 0.78,
+    roughness: 0.24,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    ...stdOnly({ clearcoat: 0.25, clearcoatRoughness: 0.24 }),
+    normalScale: new THREE.Vector2(0.92, 0.92),
+    ...stdOnly({ clearcoat: 0.30, clearcoatRoughness: 0.20 }),
   });
 
   const whiteCloth = new THREE.MeshStandardMaterial({
@@ -1213,14 +1213,14 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
   });
 
   const blackArmor = new MatCtor({
-    color: 0x4b5469,
+    color: 0x556078,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.22,
-    metalness: 0.76,
-    roughness: 0.24,
+    emissiveIntensity: 0.24,
+    metalness: 0.80,
+    roughness: 0.22,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    ...stdOnly({ clearcoat: 0.32, clearcoatRoughness: 0.20 }),
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    ...stdOnly({ clearcoat: 0.36, clearcoatRoughness: 0.18 }),
   });
 
   const blackCloth = new THREE.MeshStandardMaterial({

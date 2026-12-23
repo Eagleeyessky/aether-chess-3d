@@ -334,14 +334,6 @@ export const CAMERA_PRESETS = {
     azimuthOffset: 0,
     fov: 35,
   },
-  board2d: {
-    id: 'board2d',
-    name: '2D Board',
-    distance: 11.4,
-    elevation: 80,
-    azimuthOffset: 0,
-    fov: 36,
-  },
   lichess: {
     id: 'lichess',
     name: 'Lichess Flat',

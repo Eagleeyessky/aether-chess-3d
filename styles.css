@@ -218,15 +218,7 @@ html, body {
   white-space: nowrap;
 }
 
-.top-modes {
-  display: flex;
-  background: var(--bg-inset);
-  padding: 2px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-}
-
-/* 3-Way Engine Switcher: 3D | HD-2D | 2D */
+/* 3-Way Engine Switcher: 3D | HD-2D | Lichess */
 .engine-pill {
   display: flex;
   align-items: center;

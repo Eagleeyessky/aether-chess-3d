@@ -5,7 +5,7 @@ import { TACTICAL_PUZZLES } from './config/puzzles.js';
 import { SoundEngine } from './audio/soundEngine.js';
 import { ChessScene } from './scene/chessScene.js';
 import { LichessClient } from './lichess/api.js';
-import { UIController } from './ui/uiController.js';
+import { UIController, formatClock } from './ui/uiController.js';
 import {
   evaluatePosition,
   findBestLocalMove,
@@ -377,7 +377,7 @@ class AetherChessApp {
 
   selectTheme(id) {
     this.settings.theme = id;
-    if (THEMES[id]?.autoPixelMode && !this.settings.pixelMode) {
+    if (THEMES[id]?.autoPixelMode && !this.settings.pixelMode && !this.settings.lichessMode) {
       this.settings.pixelMode = true;
       this.settings.soundPack = 'conquest';
     }
@@ -387,10 +387,15 @@ class AetherChessApp {
   }
 
   togglePixelConquestMode() {
-    if (!this.settings.pixelMode) {
+    if (!this.settings.pixelMode || this.settings.lichessMode) {
       this.settings.prevThemeBeforeConquest = this.settings.theme;
       this.settings.prevSoundBeforeConquest = this.settings.soundPack;
       this.settings.pixelMode = true;
+      this.settings.lichessMode = false;
+      if (this.settings.cameraPreset === 'lichess') {
+        this.settings.cameraPreset = 'classic';
+        this.scene.setCameraPreset('classic', false);
+      }
       this.settings.theme = 'conquest';
       this.settings.soundPack = 'conquest';
       this.saveSettings();
@@ -401,7 +406,7 @@ class AetherChessApp {
     } else {
       this.settings.pixelMode = false;
       this.settings.lichessMode = false;
-      if (this.settings.cameraPreset === 'lichess' || this.settings.cameraPreset === 'board2d') {
+      if (this.settings.cameraPreset === 'lichess') {
         this.settings.cameraPreset = 'classic';
         this.scene.setCameraPreset('classic', false);
       }
@@ -893,8 +898,8 @@ class AetherChessApp {
     }
     if (!this.isPlayersTurn()) return false;
     const prevPly = this.moveHistory.length;
-    this.attemptUserMove(fromSq, toSq);
-    return this.moveHistory.length > prevPly;
+    const ok = this.attemptUserMove(fromSq, toSq);
+    return ok && (this.moveHistory.length > prevPly || !!this.pendingPromoResolve);
   }
 
   queuePremove(from, to) {
@@ -1608,7 +1613,8 @@ class AetherChessApp {
 
   // ==================== SANDBOX & BRANCHING ====================
 
-  startSandboxMode(fen = null, cascade = true) {
+  startSandboxMode(fen = null, cascade = true, { keepBlunder = false } = {}) {
+    if (!keepBlunder && this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'sandbox';
     this.ui.setModeUI('sandbox');
     this.match.source = 'sandbox';
@@ -1946,6 +1952,7 @@ class AetherChessApp {
         this.match.clocks.active = false;
         this.ui.showBanner('FLAG FALLEN', 'BLACK WINS ON TIME', 3200);
         this.sound.playGameOver(this.match.myColor === 'b');
+        this.refreshHUD();
       }
     } else if (turn === 'b' && this.match.clocks.b != null) {
       this.match.clocks.b = Math.max(0, this.match.clocks.b - dt);
@@ -1958,6 +1965,7 @@ class AetherChessApp {
         this.match.clocks.active = false;
         this.ui.showBanner('FLAG FALLEN', 'WHITE WINS ON TIME', 3200);
         this.sound.playGameOver(this.match.myColor === 'w');
+        this.refreshHUD();
       }
     }
 
@@ -1966,20 +1974,10 @@ class AetherChessApp {
     const botMs = topIsBlack ? this.match.clocks.w : this.match.clocks.b;
     const maxMs = this.match.clocks.initialMs || 600000;
 
-    this.ui.el.clockTop.textContent = topMs == null ? '--:--' : this.formatMs(topMs);
-    this.ui.el.clockBottom.textContent = botMs == null ? '--:--' : this.formatMs(botMs);
+    this.ui.el.clockTop.textContent = formatClock(topMs);
+    this.ui.el.clockBottom.textContent = formatClock(botMs);
     this.ui.el.clockBarTop.style.width = `${topMs == null ? 100 : Math.min(100, (topMs / maxMs) * 100)}%`;
     this.ui.el.clockBarBottom.style.width = `${botMs == null ? 100 : Math.min(100, (botMs / maxMs) * 100)}%`;
-  }
-
-  formatMs(ms) {
-    const s = Math.max(0, ms / 1000);
-    if (s < 20) {
-      const whole = Math.floor(s);
-      const tenths = Math.floor((s - whole) * 10);
-      return `0:${String(whole).padStart(2, '0')}.${tenths}`;
-    }
-    return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   }
 
   async showBestMoveHint() {
@@ -2178,7 +2176,13 @@ class AetherChessApp {
         }
         this.viewPly = this.moveHistory.length;
         this.match.gameOver = false;
+        this.selectedSquare = null;
+        this.scene.setSelectedSquare(null);
+        this.scene.setHintArrow(null, null);
         this.scene.syncPosition(this.chess.board(), { cascade: false });
+        const last = this.moveHistory[this.moveHistory.length - 1];
+        this.scene.setLastMove(last?.from, last?.to);
+        this.scene.setCheckSquare(this.chess.inCheck() ? findKingSquare(this.chess, this.chess.turn()) : null);
         this.saveLocalSession();
         this.refreshHUD();
       }
@@ -2462,7 +2466,9 @@ class AetherChessApp {
     bindSetting('qol-threat', 'showThreatRadar');
     bindSetting('qol-heatmap', 'showHeatmap');
     bindSetting('qol-blindfold', 'blindfoldMode');
-    bindSetting('qol-pixel', 'pixelMode');
+    document.getElementById('qol-pixel').addEventListener('change', (e) => {
+      this.setVisualEngineMode(e.target.checked ? 'hd2d' : '3d');
+    });
     document.getElementById('qol-lichess-mode').addEventListener('change', (e) => {
       this.setVisualEngineMode(e.target.checked ? 'lichess' : '3d');
     });
@@ -2605,10 +2611,13 @@ class AetherChessApp {
   cycleCamera() {
     const idx = CAMERA_ORDER.indexOf(this.settings.cameraPreset);
     const next = CAMERA_ORDER[(idx + 1) % CAMERA_ORDER.length];
+    const wasLichess = !!this.settings.lichessMode;
     this.settings.cameraPreset = next;
     this.settings.lichessMode = next === 'lichess';
-    if (next === 'lichess' && !this.settings.pixelMode) {
+    if (next === 'lichess') {
       this.settings.pixelMode = true;
+    } else if (wasLichess) {
+      this.settings.pixelMode = false;
     }
     this.saveSettings();
     this.scene.setCameraPreset(next, false);

@@ -199,6 +199,7 @@ export class ChessScene {
 
     // Selection & overlays
     this.selectedSquare = null;
+    this._lastLegalMoves = [];
     this._selOuterGear = null;
     this._selInnerGear = null;
     this.legalTargets = new Map();
@@ -221,7 +222,6 @@ export class ChessScene {
     this.shakeIntensity = 0;
     this.fovPunch = 0;
     this.baseFov = 42;
-    this.hitStopTimer = 0;
     this.elapsed = 0;
     this.paused = false;
 
@@ -434,7 +434,7 @@ export class ChessScene {
     this.scene.add(this.keyLight);
 
     // Crisp non-shadowing Rim DirectionalLight gives every 3D warrior dramatic silhouette edge lighting at ~0ms GPU cost!
-    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isMobile ? 0.88 : 0.65);
+    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isMobile ? 1.15 : 0.88);
     this.rimDirLight.position.set(-8.5, 8.2, -10.5);
     this.rimDirLight.castShadow = false;
     this.scene.add(this.rimDirLight);
@@ -619,21 +619,44 @@ export class ChessScene {
       this.dioramaPillars.push(g);
     }
 
-    // ==================== NUANCED, COHESIVE 3D BATTLEFIELD WORLD (6 MERGED DRAW CALLS!) ====================
-    // Grounded Continuous Valley Terrain Basin (eliminates any "floating platform" feeling!)
-    const terrainGeo = new THREE.PlaneGeometry(116, 116, 28, 28);
+    // ==================== RICH, LAYERED 3D IMPERIAL CITADEL & VALLEY WORLD (8 MERGED DRAW CALLS!) ====================
+    // 0. Celestial Horizon Sun / Moon Disc + Halo behind the Northern Citadel!
+    this.celestialGroup = new THREE.Group();
+    this.celestialGroup.position.set(0, 17.5, -52);
+    this.celestialCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8, fog: false });
+    this.celestialHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xf5b84d,
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+      depthWrite: false,
+    });
+    const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 28), this.celestialCoreMat);
+    const sunHalo = new THREE.Mesh(new THREE.RingGeometry(4.6, 8.8, 32), this.celestialHaloMat);
+    this.celestialGroup.add(sunDisc, sunHalo);
+    this.dioramaGroup.add(this.celestialGroup);
+
+    // Grounded Continuous Valley Terrain Basin with River Moat Depression & Rolling Foothills!
+    const terrainGeo = new THREE.PlaneGeometry(124, 124, 34, 34);
     terrainGeo.rotateX(-Math.PI / 2);
     const tPos = terrainGeo.attributes.position;
     for (let i = 0; i < tPos.count; i++) {
       const vx = tPos.getX(i);
       const vz = tPos.getZ(i);
       const r = Math.hypot(vx, vz);
-      let vy = -2.86;
-      if (r > 18.5) {
-        const outer = Math.min(1, (r - 18.5) / 28);
-        const ridge = Math.sin(vx * 0.14 + 0.6) * Math.cos(vz * 0.13 - 0.4) * 1.9 +
-                      Math.sin((vx + vz) * 0.08) * 1.1;
-        vy = -2.86 + outer * outer * 2.8 + ridge * outer;
+      let vy = -2.88;
+      // Carve subtle moat channel around r = 21..25 so reflective moat water sits naturally inside earthen banks!
+      if (r > 19.2 && r < 25.8 && Math.abs(vx) > 4.0) {
+        const moatT = 1 - Math.abs(r - 22.4) / 3.4;
+        vy -= Math.max(0, moatT) * 1.15;
+      }
+      if (r > 24.5) {
+        const outer = Math.min(1, (r - 24.5) / 28);
+        const ridge = Math.sin(vx * 0.14 + 0.6) * Math.cos(vz * 0.13 - 0.4) * 2.1 +
+                      Math.sin((vx + vz) * 0.085) * 1.25;
+        vy = -2.88 + outer * outer * 3.4 + ridge * outer;
       }
       tPos.setY(i, vy);
     }
@@ -641,17 +664,45 @@ export class ChessScene {
     this.arenaGroundMat = new THREE.MeshStandardMaterial({
       color: 0x161e26,
       metalness: 0.08,
-      roughness: 0.92,
+      roughness: 0.90,
       flatShading: true,
     });
-    const terrainMesh = new THREE.Mesh(terrainGeo, this.arenaGroundMat);
-    this.dioramaGroup.add(terrainMesh);
+    this.dioramaGroup.add(new THREE.Mesh(terrainGeo, this.arenaGroundMat));
+
+    // Shimmering Valley Moat River Ring beneath the Causeway Bridges!
+    const moatRingGeo = new THREE.RingGeometry(19.0, 26.2, 48);
+    moatRingGeo.rotateX(-Math.PI / 2);
+    this.arenaWaterMat = new THREE.MeshStandardMaterial({
+      color: 0x123244,
+      emissive: 0x071824,
+      emissiveIntensity: 0.35,
+      metalness: 0.72,
+      roughness: 0.18,
+    });
+    const moatMesh = new THREE.Mesh(moatRingGeo, this.arenaWaterMat);
+    moatMesh.position.y = -3.12;
+    this.dioramaGroup.add(moatMesh);
+
+    // Soft Drifting Valley Horizon Mist Band (adds deep atmospheric perspective around the mountains!)
+    const mistGeo = new THREE.CylinderGeometry(36, 40, 6.2, 32, 1, true);
+    this.arenaMistMat = new THREE.MeshBasicMaterial({
+      color: 0x263452,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.arenaMistRing = new THREE.Mesh(mistGeo, this.arenaMistMat);
+    this.arenaMistRing.position.y = 0.8;
+    this.dioramaGroup.add(this.arenaMistRing);
 
     const arenaStoneBucket = [];
     const arenaGoldBucket = [];
     const arenaWhiteRoofBucket = [];
     const arenaBlackRoofBucket = [];
     const arenaFoliageBucket = [];
+    const arenaFlameBucket = [];
     const _am = new THREE.Matrix4();
     const _ap = new THREE.Vector3();
     const _aq = new THREE.Quaternion();
@@ -666,31 +717,78 @@ export class ChessScene {
       bucket.push(normalizeStaticGeo(geo, _am));
     };
 
-    // 1. Grand Circular Tiered Stone Citadel Terrace + North/South Causeway Bridges!
-    const plazaUpper = new THREE.CylinderGeometry(11.6, 12.6, 0.55, 16);
-    const plazaLower = new THREE.CylinderGeometry(17.8, 19.2, 0.90, 16);
+    // 1. Grand Circular Tiered Imperial War-Council Terrace + Sculpted Colonnade Arches!
+    const plazaUpper = new THREE.CylinderGeometry(11.8, 12.8, 0.58, 20);
+    const plazaLower = new THREE.CylinderGeometry(18.0, 19.6, 0.94, 20);
+    const plazaGoldBand = new THREE.TorusGeometry(12.0, 0.10, 6, 32);
+    plazaGoldBand.rotateX(Math.PI / 2);
     pushArena(arenaStoneBucket, plazaUpper, 0, -1.78, 0);
-    pushArena(arenaStoneBucket, plazaLower, 0, -2.42, 0);
+    pushArena(arenaStoneBucket, plazaLower, 0, -2.44, 0);
+    pushArena(arenaGoldBucket, plazaGoldBand, 0, -1.49, 0);
     plazaUpper.dispose();
     plazaLower.dispose();
+    plazaGoldBand.dispose();
 
-    // Stone Causeway Bridges & Low Battlement Rails linking Terrace to Both Faction Strongholds
-    const causewayRoad = new THREE.BoxGeometry(5.6, 0.48, 4.6);
-    const causewayRail = new THREE.BoxGeometry(0.45, 0.85, 4.6);
+    // 8 Carved Colonnade Archway Columns ringing the Upper Terrace (leaves N/S/E/W stairways wide open!)
+    const colShaft = new THREE.CylinderGeometry(0.32, 0.40, 3.2, 8);
+    const colCap = new THREE.BoxGeometry(0.95, 0.28, 0.95);
+    const colBase = new THREE.BoxGeometry(1.05, 0.34, 1.05);
+    const colFinial = new THREE.OctahedronGeometry(0.24, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const cx = Math.cos(a) * 12.1;
+      const cz = Math.sin(a) * 12.1;
+      pushArena(arenaStoneBucket, colBase, cx, -1.36, cz, 0, -a, 0);
+      pushArena(arenaStoneBucket, colShaft, cx, 0.35, cz);
+      pushArena(arenaStoneBucket, colCap, cx, 2.02, cz, 0, -a, 0);
+      pushArena(arenaGoldBucket, colFinial, cx, 2.42, cz);
+    }
+    colShaft.dispose();
+    colCap.dispose();
+    colBase.dispose();
+    colFinial.dispose();
+
+    // Stone Arched Causeway Bridges with Piers & Battlements spanning the Moat to Both Strongholds!
+    const causewayRoad = new THREE.BoxGeometry(5.6, 0.52, 8.6);
+    const causewayRail = new THREE.BoxGeometry(0.46, 0.92, 8.6);
+    const bridgePier = new THREE.CylinderGeometry(0.62, 0.85, 2.2, 8);
+    const brazierPost = new THREE.CylinderGeometry(0.24, 0.34, 1.45, 8);
+    const brazierBowl = new THREE.CylinderGeometry(0.44, 0.22, 0.32, 8);
+    const brazierFlame = new THREE.OctahedronGeometry(0.32, 0);
     for (const sz of [-1, 1]) {
-      pushArena(arenaStoneBucket, causewayRoad, 0, -2.28, sz * 18.4);
-      pushArena(arenaStoneBucket, causewayRail, -2.75, -1.78, sz * 18.4);
-      pushArena(arenaStoneBucket, causewayRail,  2.75, -1.78, sz * 18.4);
+      pushArena(arenaStoneBucket, causewayRoad, 0, -2.26, sz * 21.0);
+      pushArena(arenaStoneBucket, causewayRail, -2.75, -1.72, sz * 21.0);
+      pushArena(arenaStoneBucket, causewayRail,  2.75, -1.72, sz * 21.0);
+      for (const bz of [19.5, 23.0]) {
+        pushArena(arenaStoneBucket, bridgePier, -2.4, -3.15, sz * bz);
+        pushArena(arenaStoneBucket, bridgePier,  2.4, -3.15, sz * bz);
+        // Warm Glowing Torch Braziers lining the bridge approaches!
+        for (const bx of [-2.85, 2.85]) {
+          pushArena(arenaStoneBucket, brazierPost, bx, -1.02, sz * bz);
+          pushArena(arenaGoldBucket, brazierBowl, bx, -0.22, sz * bz);
+          pushArena(arenaFlameBucket, brazierFlame, bx, 0.20, sz * bz, 0, 0, 0, 0.9, 1.45, 0.9);
+        }
+      }
+    }
+    // 4 Cardinal Stairway Torch Braziers right around the upper plaza stairs!
+    for (const [bx, bz] of [[-3.1, 11.4], [3.1, 11.4], [-3.1, -11.4], [3.1, -11.4]]) {
+      pushArena(arenaStoneBucket, brazierPost, bx, -0.95, bz);
+      pushArena(arenaGoldBucket, brazierBowl, bx, -0.15, bz);
+      pushArena(arenaFlameBucket, brazierFlame, bx, 0.28, bz, 0, 0, 0, 0.9, 1.45, 0.9);
     }
     causewayRoad.dispose();
     causewayRail.dispose();
+    bridgePier.dispose();
+    brazierPost.dispose();
+    brazierBowl.dispose();
+    brazierFlame.dispose();
 
     // 4 Cardinal Monumental Stepped Stone Approaches (N/S/E/W)
     const stepGeo = new THREE.BoxGeometry(5.2, 0.28, 1.15);
     for (let dir = 0; dir < 4; dir++) {
       const a = (dir * Math.PI) / 2;
       for (let st = 0; st < 3; st++) {
-        const dist = 11.4 + st * 1.15;
+        const dist = 11.5 + st * 1.15;
         pushArena(arenaStoneBucket, stepGeo, Math.sin(a) * dist, -1.62 - st * 0.22, Math.cos(a) * dist, 0, a, 0);
       }
     }
@@ -704,7 +802,7 @@ export class ChessScene {
     bastionRing.rotateX(Math.PI / 2);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
-      const rWall = 17.5;
+      const rWall = 17.6;
       pushArena(arenaStoneBucket, wallSeg, Math.cos(a) * rWall, -1.38, Math.sin(a) * rWall, 0, -a + Math.PI / 2, 0);
       for (const mOff of [-2.1, 0, 2.1]) {
         const mx = Math.cos(a) * rWall - Math.sin(a) * mOff;
@@ -713,8 +811,8 @@ export class ChessScene {
       }
       if (i % 2 === 0) {
         const ba = a + Math.PI / 16;
-        pushArena(arenaStoneBucket, bastion, Math.cos(ba) * 18.0, -0.95, Math.sin(ba) * 18.0);
-        pushArena(arenaGoldBucket, bastionRing, Math.cos(ba) * 18.0, 0.42, Math.sin(ba) * 18.0);
+        pushArena(arenaStoneBucket, bastion, Math.cos(ba) * 18.2, -0.95, Math.sin(ba) * 18.2);
+        pushArena(arenaGoldBucket, bastionRing, Math.cos(ba) * 18.2, 0.42, Math.sin(ba) * 18.2);
       }
     }
     wallSeg.dispose();
@@ -722,54 +820,89 @@ export class ChessScene {
     bastion.dispose();
     bastionRing.dispose();
 
-    // 2. Southern Horizon — Western European Kingdom Twin Gothic Keep Towers & Knight War-Camp Pavilions!
-    const keepBody = new THREE.CylinderGeometry(1.45, 1.75, 7.6, 10);
-    const keepSpire = new THREE.ConeGeometry(1.85, 4.4, 10);
-    const keepGateArch = new THREE.BoxGeometry(8.8, 2.6, 1.4);
-    const keepFinial = new THREE.SphereGeometry(0.28, 8, 8);
-    const tentBase = new THREE.CylinderGeometry(1.35, 1.55, 1.3, 8);
-    const tentRoof = new THREE.ConeGeometry(1.62, 1.8, 8);
-    for (const sx of [-6.8, 6.8]) {
-      pushArena(arenaStoneBucket, keepBody, sx, 1.6, 19.6);
-      pushArena(arenaWhiteRoofBucket, keepSpire, sx, 7.5, 19.6);
-      pushArena(arenaGoldBucket, keepFinial, sx, 9.75, 19.6);
+    // 2. Southern Horizon — Grand Western European Castle Complex, Gothic Cathedral Keep & Siege Camp!
+    const keepBody = new THREE.CylinderGeometry(1.55, 1.85, 8.2, 10);
+    const keepSpire = new THREE.ConeGeometry(1.98, 4.8, 10);
+    const outerTurret = new THREE.CylinderGeometry(1.15, 1.38, 6.2, 8);
+    const outerSpire = new THREE.ConeGeometry(1.48, 3.4, 8);
+    const cathedralHall = new THREE.BoxGeometry(10.5, 5.2, 4.2);
+    const cathedralRoof = new THREE.ConeGeometry(2.6, 6.4, 8);
+    const curtainWall = new THREE.BoxGeometry(28.0, 3.2, 1.35);
+    const roseWindow = new THREE.TorusGeometry(1.15, 0.16, 8, 16);
+    const keepFinial = new THREE.SphereGeometry(0.30, 8, 8);
+    const tentBase = new THREE.CylinderGeometry(1.38, 1.58, 1.35, 8);
+    const tentRoof = new THREE.ConeGeometry(1.66, 1.85, 8);
+
+    // Curtain wall + Central Gothic Cathedral Keep + Rose Window + Spire
+    pushArena(arenaStoneBucket, curtainWall, 0, -0.9, 26.2);
+    pushArena(arenaStoneBucket, cathedralHall, 0, 1.6, 28.4);
+    pushArena(arenaWhiteRoofBucket, cathedralRoof, 0, 7.2, 28.4);
+    pushArena(arenaGoldBucket, roseWindow, 0, 2.2, 26.25);
+    pushArena(arenaGoldBucket, keepFinial, 0, 10.6, 28.4);
+    // Twin Main Keep Towers & Outer Flanking Watchtowers
+    for (const sx of [-7.0, 7.0]) {
+      pushArena(arenaStoneBucket, keepBody, sx, 1.7, 25.8);
+      pushArena(arenaWhiteRoofBucket, keepSpire, sx, 8.1, 25.8);
+      pushArena(arenaGoldBucket, keepFinial, sx, 10.6, 25.8);
     }
-    pushArena(arenaStoneBucket, keepGateArch, 0, -0.5, 20.0);
-    // Flanking Western War-Camp Royal Pavilions (South flanks)
-    for (const [tx, tz] of [[-12.2, 16.5], [-15.0, 13.8], [12.2, 16.5], [15.0, 13.8]]) {
+    for (const sx of [-13.8, 13.8]) {
+      pushArena(arenaStoneBucket, outerTurret, sx, 0.7, 25.5);
+      pushArena(arenaWhiteRoofBucket, outerSpire, sx, 5.4, 25.5);
+      pushArena(arenaGoldBucket, keepFinial, sx, 7.2, 25.5, 0, 0, 0, 0.8, 0.8, 0.8);
+    }
+    // Western Royal Siege Camp Pavilions (South flanks)
+    for (const [tx, tz] of [[-12.2, 17.5], [-15.4, 14.5], [-18.2, 21.8], [12.2, 17.5], [15.4, 14.5], [18.2, 21.8]]) {
       pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
-      pushArena(arenaWhiteRoofBucket, tentRoof, tx, -0.55, tz);
-      pushArena(arenaGoldBucket, keepFinial, tx, 0.42, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+      pushArena(arenaWhiteRoofBucket, tentRoof, tx, -0.52, tz);
+      pushArena(arenaGoldBucket, keepFinial, tx, 0.46, tz, 0, 0, 0, 0.6, 0.6, 0.6);
     }
     keepBody.dispose();
     keepSpire.dispose();
-    keepGateArch.dispose();
+    outerTurret.dispose();
+    outerSpire.dispose();
+    cathedralHall.dispose();
+    cathedralRoof.dispose();
+    roseWindow.dispose();
 
-    // 3. Northern Horizon — Ottoman Imperial Domed Citadel, Twin Minarets & Sultanate Camp Tents!
-    const pavilionBase = new THREE.CylinderGeometry(3.2, 3.6, 4.2, 12);
-    const imperialDome = new THREE.SphereGeometry(3.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    const domeFinial = new THREE.ConeGeometry(0.24, 1.4, 6);
-    const minaret = new THREE.CylinderGeometry(0.46, 0.68, 9.8, 10);
-    const minaretCap = new THREE.ConeGeometry(0.58, 2.6, 10);
-    const minaretBalc = new THREE.TorusGeometry(0.68, 0.14, 6, 12);
+    // 3. Northern Horizon — Monumental Ottoman Multi-Dome Imperial Palace, 4 Minarets & Sultanate Camp!
+    const pavilionBase = new THREE.CylinderGeometry(4.0, 4.5, 5.2, 14);
+    const imperialDome = new THREE.SphereGeometry(3.95, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const halfDome = new THREE.SphereGeometry(2.35, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const domeFinial = new THREE.ConeGeometry(0.28, 1.85, 6);
+    const minaret = new THREE.CylinderGeometry(0.46, 0.70, 11.4, 10);
+    const minaretCap = new THREE.ConeGeometry(0.60, 2.9, 10);
+    const minaretBalc = new THREE.TorusGeometry(0.72, 0.14, 6, 12);
     minaretBalc.rotateX(Math.PI / 2);
-    const ottoTentDome = new THREE.SphereGeometry(1.52, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
-    pushArena(arenaStoneBucket, pavilionBase, 0, 0.1, -20.2);
-    pushArena(arenaBlackRoofBucket, imperialDome, 0, 2.15, -20.2);
-    pushArena(arenaGoldBucket, domeFinial, 0, 5.85, -20.2);
-    for (const sx of [-6.4, 6.4]) {
-      pushArena(arenaStoneBucket, minaret, sx, 2.8, -19.8);
-      pushArena(arenaGoldBucket, minaretBalc, sx, 6.4, -19.8);
-      pushArena(arenaBlackRoofBucket, minaretCap, sx, 8.95, -19.8);
+    const ottoTentDome = new THREE.SphereGeometry(1.56, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56);
+
+    pushArena(arenaStoneBucket, curtainWall, 0, -0.9, -26.2);
+    pushArena(arenaStoneBucket, pavilionBase, 0, 0.5, -27.2);
+    pushArena(arenaBlackRoofBucket, imperialDome, 0, 3.05, -27.2);
+    pushArena(arenaGoldBucket, domeFinial, 0, 7.65, -27.2);
+    // Cascading Ottoman Half-Domes flanking the Grand Dome!
+    for (const sx of [-4.6, 4.6]) {
+      pushArena(arenaStoneBucket, tentBase, sx, -0.3, -27.0, 0, 0, 0, 1.55, 2.4, 1.55);
+      pushArena(arenaBlackRoofBucket, halfDome, sx, 1.25, -27.0);
+      pushArena(arenaGoldBucket, keepFinial, sx, 3.72, -27.0, 0, 0, 0, 0.75, 0.75, 0.75);
     }
-    // Flanking Ottoman Imperial Domed Tents (North flanks)
-    for (const [tx, tz] of [[-12.2, -16.5], [-15.0, -13.8], [12.2, -16.5], [15.0, -13.8]]) {
+    // 4 Imperial Pencil Minarets with Dual Şerefe Balconies!
+    for (const [mx, mz, mh] of [[-7.6, -25.4, 1.0], [7.6, -25.4, 1.0], [-13.6, -26.4, 0.85], [13.6, -26.4, 0.85]]) {
+      pushArena(arenaStoneBucket, minaret, mx, 2.8 * mh, mz, 0, 0, 0, 1, mh, 1);
+      pushArena(arenaGoldBucket, minaretBalc, mx, 5.2 * mh, mz);
+      pushArena(arenaGoldBucket, minaretBalc, mx, 7.6 * mh, mz);
+      pushArena(arenaBlackRoofBucket, minaretCap, mx, 9.6 * mh, mz);
+      pushArena(arenaGoldBucket, keepFinial, mx, 11.15 * mh, mz, 0, 0, 0, 0.65, 0.65, 0.65);
+    }
+    // Sultanate Imperial Otağ Domed Camp Tents (North flanks)
+    for (const [tx, tz] of [[-12.2, -17.5], [-15.4, -14.5], [-18.2, -21.8], [12.2, -17.5], [15.4, -14.5], [18.2, -21.8]]) {
       pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
-      pushArena(arenaBlackRoofBucket, ottoTentDome, tx, -1.42, tz);
-      pushArena(arenaGoldBucket, keepFinial, tx, 0.12, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+      pushArena(arenaBlackRoofBucket, ottoTentDome, tx, -1.40, tz);
+      pushArena(arenaGoldBucket, keepFinial, tx, 0.16, tz, 0, 0, 0, 0.6, 0.6, 0.6);
     }
+    curtainWall.dispose();
     pavilionBase.dispose();
     imperialDome.dispose();
+    halfDome.dispose();
     domeFinial.dispose();
     minaret.dispose();
     minaretCap.dispose();
@@ -779,34 +912,39 @@ export class ChessScene {
     ottoTentDome.dispose();
     keepFinial.dispose();
 
-    // 4. Sculpted Valley Cypress & Pine Groves flanking the East & West slopes!
+    // 4. Sculpted Valley Cypress & Pine Groves + Craggy Rock Outcrops along the East & West Riverbanks!
     const treeTrunk = new THREE.CylinderGeometry(0.18, 0.28, 1.4, 6);
-    const treeCrownA = new THREE.ConeGeometry(1.15, 3.6, 7);
-    const treeCrownB = new THREE.ConeGeometry(0.88, 2.8, 7);
-    for (let i = 0; i < 24; i++) {
-      // Cluster along East & West valley ridges (leaving N/S stronghold sightlines clean!)
+    const treeCrownA = new THREE.ConeGeometry(1.18, 3.8, 7);
+    const treeCrownB = new THREE.ConeGeometry(0.86, 2.9, 7);
+    const rockGeo = new THREE.DodecahedronGeometry(1.65, 0);
+    for (let i = 0; i < 42; i++) {
       const side = i % 2 === 0 ? -1 : 1;
-      const a = (side > 0 ? 0 : Math.PI) + (((i >> 1) / 11) - 0.5) * 1.45;
-      const r = 20.5 + ((i * 5) % 9);
-      const sc = 0.78 + ((i * 7) % 5) * 0.14;
+      const a = (side > 0 ? 0 : Math.PI) + (((i >> 1) / 20) - 0.5) * 1.85;
+      const r = 26.5 + ((i * 7) % 13);
+      const sc = 0.72 + ((i * 5) % 6) * 0.14;
       const tx = Math.cos(a) * r;
       const tz = Math.sin(a) * r;
-      pushArena(arenaStoneBucket, treeTrunk, tx, -2.2, tz, 0, 0, 0, sc, sc, sc);
-      pushArena(arenaFoliageBucket, treeCrownA, tx, -0.5 + sc * 0.5, tz, 0, a, 0, sc, sc, sc);
-      pushArena(arenaFoliageBucket, treeCrownB, tx, 0.9 + sc * 0.8, tz, 0, a + 0.5, 0, sc, sc, sc);
+      pushArena(arenaStoneBucket, treeTrunk, tx, -2.1, tz, 0, 0, 0, sc, sc, sc);
+      pushArena(arenaFoliageBucket, treeCrownA, tx, -0.35 + sc * 0.5, tz, 0, a, 0, sc, sc, sc);
+      pushArena(arenaFoliageBucket, treeCrownB, tx, 1.1 + sc * 0.85, tz, 0, a + 0.5, 0, sc, sc, sc);
+      if (i % 4 === 0) {
+        pushArena(arenaStoneBucket, rockGeo, tx + side * 2.1, -2.2, tz + 1.2, a, i, 0, sc * 0.95, sc * 0.62, sc * 0.88);
+      }
     }
     treeTrunk.dispose();
     treeCrownA.dispose();
     treeCrownB.dispose();
+    rockGeo.dispose();
 
-    // 5. Distant 360-Degree Sculpted Mountain Valley Peaks & Cliff Crags
-    const peakGeo = new THREE.ConeGeometry(6.8, 14.5, 6);
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + 0.15;
-      const r = 34 + ((i * 7) % 13);
-      const hScale = 0.72 + ((i * 11) % 9) * 0.11;
-      const wScale = 0.85 + ((i * 5) % 6) * 0.14;
-      pushArena(arenaStoneBucket, peakGeo, Math.cos(a) * r, -2.4 + hScale * 4.2, Math.sin(a) * r, 0, a * 1.7, 0, wScale, hScale, wScale);
+    // 5. Dual-Tier 360-Degree Sculpted Alpine Foothills & Tall Horizon Mountain Range!
+    const peakGeo = new THREE.ConeGeometry(7.2, 16.0, 6);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + 0.11;
+      const outerTier = i % 2 === 0;
+      const r = outerTier ? (44 + ((i * 7) % 12)) : (34 + ((i * 5) % 8));
+      const hScale = (outerTier ? 1.05 : 0.62) + ((i * 11) % 7) * 0.11;
+      const wScale = (outerTier ? 1.15 : 0.82) + ((i * 5) % 5) * 0.12;
+      pushArena(arenaStoneBucket, peakGeo, Math.cos(a) * r, -2.6 + hScale * 4.5, Math.sin(a) * r, 0, a * 1.7, 0, wScale, hScale, wScale);
     }
     peakGeo.dispose();
 
@@ -829,19 +967,19 @@ export class ChessScene {
       color: 0xc9963b,
       emissive: 0x3b2406,
       emissiveIntensity: 0.35,
-      metalness: 0.82,
-      roughness: 0.28,
+      metalness: 0.84,
+      roughness: 0.26,
     });
     this.arenaWhiteRoofMat = new THREE.MeshStandardMaterial({
       color: 0x244a8a,
-      metalness: 0.18,
-      roughness: 0.58,
+      metalness: 0.20,
+      roughness: 0.54,
       flatShading: true,
     });
     this.arenaBlackRoofMat = new THREE.MeshStandardMaterial({
       color: 0x7c1b2e,
-      metalness: 0.22,
-      roughness: 0.52,
+      metalness: 0.24,
+      roughness: 0.48,
       flatShading: true,
     });
     this.arenaFoliageMat = new THREE.MeshStandardMaterial({
@@ -850,12 +988,16 @@ export class ChessScene {
       roughness: 0.86,
       flatShading: true,
     });
+    this.arenaFlameMat = new THREE.MeshBasicMaterial({
+      color: 0xffb347,
+    });
 
     mergeArena(arenaStoneBucket, this.arenaStoneMat);
     mergeArena(arenaGoldBucket, this.arenaGoldMat);
     mergeArena(arenaWhiteRoofBucket, this.arenaWhiteRoofMat);
     mergeArena(arenaBlackRoofBucket, this.arenaBlackRoofMat);
     mergeArena(arenaFoliageBucket, this.arenaFoliageMat);
+    mergeArena(arenaFlameBucket, this.arenaFlameMat);
 
     this.scene.add(this.dioramaGroup);
   }
@@ -1262,8 +1404,6 @@ export class ChessScene {
       ...(this.isMobile ? {} : { clearcoat: 0.42, clearcoatRoughness: 0.16 }),
       normalScale: new THREE.Vector2(0.95, 0.95),
     });
-    this.lightTilePixelMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-    this.darkTilePixelMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
 
     this.lightTilesInstanced = new THREE.InstancedMesh(tileGeo, this.lightTileMat, 32);
     this.lightTilesInstanced.receiveShadow = true;
@@ -1669,13 +1809,26 @@ export class ChessScene {
 
     this.ambientLight.color.setHex(theme.ambientColor);
     this.ambientLight.intensity = theme.ambientIntensity * (this.isMobile ? 0.72 : 0.66);
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(theme.keyLightColor);
+      this.hemiLight.groundColor.setHex(theme.bgBottom);
+    }
     this.keyLight.color.setHex(theme.keyLightColor);
-    this.keyLight.intensity = theme.keyLightIntensity * (this.isMobile ? 1.02 : 0.98);
+    this.keyLight.intensity = theme.keyLightIntensity * (this.isMobile ? 1.05 : 1.0);
     this.rimLight1.color.setHex(theme.rimLight1Color);
     this.rimLight1.intensity = theme.rimLight1Intensity;
     this.rimLight2.color.setHex(theme.rimLight2Color);
     this.rimLight2.intensity = theme.rimLight2Intensity;
     if (this.rimDirLight) this.rimDirLight.color.setHex(theme.rimLight2Color);
+    if (this.celestialCoreMat) this.celestialCoreMat.color.setHex(theme.keyLightColor);
+    if (this.celestialHaloMat) this.celestialHaloMat.color.setHex(theme.particleColorA);
+    if (this.arenaWaterMat) {
+      const waterTint = theme.id === 'cyber' ? 0x0b2648 : theme.id === 'arcane' ? 0x3b1822 : theme.id === 'conquest' ? 0x12383a : theme.id === 'walnut' ? 0x162b30 : 0x102240;
+      this.arenaWaterMat.color.setHex(waterTint);
+      this.arenaWaterMat.emissive.setHex(waterTint);
+    }
+    if (this.arenaMistMat) this.arenaMistMat.color.setHex(theme.bgBottom).lerp(new THREE.Color(theme.particleColorB), 0.25);
+    if (this.arenaFlameMat) this.arenaFlameMat.color.setHex(theme.id === 'cyber' ? 0x00f5ff : theme.id === 'arcane' ? 0xff6b2b : 0xffb84d);
     if (this.arenaGroundMat) {
       const groundTint = theme.id === 'conquest' ? 0x182b23 : theme.id === 'walnut' ? 0x201812 : theme.id === 'cyber' ? 0x0c0b1e : theme.id === 'arcane' ? 0x1c1218 : 0x121828;
       this.arenaGroundMat.color.setHex(groundTint);
@@ -1705,10 +1858,6 @@ export class ChessScene {
       this.lightTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.45 : theme.textureStyle === 'holo' ? 0.65 : 0.12;
     }
     this.lightTileMat.needsUpdate = true;
-    if (this.lightTilePixelMat) {
-      this.lightTilePixelMat.map = lightMaps.map;
-      this.lightTilePixelMat.needsUpdate = true;
-    }
 
     const darkMaps = createTileMaterialMaps(theme.textureStyle, false);
     this.darkTileMat.map = darkMaps.map;
@@ -1720,10 +1869,6 @@ export class ChessScene {
       this.darkTileMat.clearcoat = theme.textureStyle === 'marble' ? 0.55 : theme.textureStyle === 'holo' ? 0.72 : 0.15;
     }
     this.darkTileMat.needsUpdate = true;
-    if (this.darkTilePixelMat) {
-      this.darkTilePixelMat.map = darkMaps.map;
-      this.darkTilePixelMat.needsUpdate = true;
-    }
 
     this.frameMat.color.setHex(theme.boardFrameColor);
     this.trimMat.color.setHex(theme.boardTrimColor);
@@ -1831,6 +1976,12 @@ export class ChessScene {
     for (const bg of this.bannerGroups) bg.visible = !isPixel;
     if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel && !isLichess;
     if (this.ambientMotes) this.ambientMotes.visible = !isLichess;
+    if (isLichess && this.hoverMesh) this.hoverMesh.visible = false;
+
+    // Re-render active selection & legal target overlays in the new mode so 3D gears / pixel runes / Lichess dots never mix!
+    if (this.selectedSquare) {
+      this.setSelectedSquare(this.selectedSquare, this._lastLegalMoves || []);
+    }
   }
 
   ensurePixelBoardTextures(themeId) {
@@ -1891,20 +2042,30 @@ export class ChessScene {
       this.ensurePixelBoardTextures(this.theme.id);
     }
 
+    // Complete/snap any running move animations cleanly so pieces never freeze mid-air across mode swaps!
+    const pending = this.activeAnims.splice(0, this.activeAnims.length);
+    for (const a of pending) {
+      if (a.type === 'knockback') {
+        this.piecesGroup.remove(a.mesh);
+      } else if (a.onComplete) {
+        a.onComplete();
+      } else if (a.to && a.mesh) {
+        a.mesh.position.copy(a.to);
+        resetPieceRig(a.mesh);
+      }
+    }
+
     // 1. Swap all standing board pieces cleanly in place
     const entries = Array.from(this.pieceMeshes.entries());
     for (const [sq, oldMesh] of entries) {
       const { type, color } = oldMesh.userData;
-      const pos = oldMesh.position.clone();
+      const pos = squareToWorld(sq);
       this.piecesGroup.remove(oldMesh);
       const nextMesh = this.createPieceVisual(type, color);
       nextMesh.position.copy(pos);
       nextMesh.userData.square = sq;
       this.piecesGroup.add(nextMesh);
       this.pieceMeshes.set(sq, nextMesh);
-      for (const a of this.activeAnims) {
-        if (a.mesh === oldMesh) a.mesh = nextMesh;
-      }
       if (this.dragState && this.dragState.mesh === oldMesh) {
         this.dragState.mesh = nextMesh;
       }
@@ -2199,7 +2360,7 @@ export class ChessScene {
   }
 
   spawnMoveBadge(sq, kind) {
-    if (!sq || !kind) return;
+    if (!sq || !kind || this.settings.lichessMode) return;
     this.vfx.spawnMoveBadge(squareToWorld(sq), kind);
   }
 
@@ -2336,11 +2497,13 @@ export class ChessScene {
           impactDone = true;
           const capPos = squareToWorld(capturedSq);
           launchKnockback(capturedMesh, capPos);
-          this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
-          if (!this.isMobile) this.triggerTileWave(capPos, 0.16, 13.5);
-          this.recoilTile(capturedSq, -0.16);
-          this.triggerShake(0.24);
-          this.triggerFovPunch(-1.6);
+          if (!isLichess) {
+            this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
+            if (!this.isMobile) this.triggerTileWave(capPos, 0.16, 13.5);
+            this.recoilTile(capturedSq, -0.16);
+            this.triggerShake(0.24);
+            this.triggerFovPunch(-1.6);
+          }
           if (onImpact) onImpact('capture');
         }
       },
@@ -2368,12 +2531,14 @@ export class ChessScene {
           impactDone = true;
           const capPos = squareToWorld(capturedSq);
           launchKnockback(capturedMesh, capPos);
-          this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
-          this.triggerShake(0.24);
-          this.triggerFovPunch(-1.6);
+          if (!isLichess) {
+            this.vfx.spawnPieceFinisher(move.piece, fromPos, capPos, capturedMesh.userData.color, moveDir);
+            this.triggerShake(0.24);
+            this.triggerFovPunch(-1.6);
+          }
           if (onImpact) onImpact('capture');
         } else {
-          this.vfx.spawnShockwave(toPos, trailColor, 0.95, 0.32, 0.06);
+          if (!isLichess) this.vfx.spawnShockwave(toPos, trailColor, 0.95, 0.32, 0.06);
           if (onImpact) onImpact('land');
         }
 
@@ -2382,25 +2547,27 @@ export class ChessScene {
           const promotedMesh = this.createPieceVisual(move.promotion, move.color);
           promotedMesh.position.copy(toPos);
           promotedMesh.userData.square = move.to;
-          promotedMesh.scale.setScalar(0.1);
           this.piecesGroup.add(promotedMesh);
           this.pieceMeshes.set(move.to, promotedMesh);
 
-          this.vfx.spawnPromotionBeam(toPos);
-          this.triggerTileWave(toPos, 0.30, 10.5);
-          this.triggerShake(0.32);
-          this.triggerFovPunch(-3.0);
+          if (!isLichess) {
+            promotedMesh.scale.setScalar(0.1);
+            this.vfx.spawnPromotionBeam(toPos);
+            this.triggerTileWave(toPos, 0.30, 10.5);
+            this.triggerShake(0.32);
+            this.triggerFovPunch(-3.0);
 
-          this.activeAnims.push({
-            type: 'ascend',
-            mesh: promotedMesh,
-            duration: Math.max(0.15, 0.72 * speedMul),
-            elapsed: 0,
-            basePos: toPos.clone(),
-          });
+            this.activeAnims.push({
+              type: 'ascend',
+              mesh: promotedMesh,
+              duration: Math.max(0.15, 0.72 * speedMul),
+              elapsed: 0,
+              basePos: toPos.clone(),
+            });
+          }
         }
 
-        if (isCheck && kingSquare) {
+        if (isCheck && kingSquare && !isLichess) {
           const kPos = squareToWorld(kingSquare);
           const sources = attackerSquares.length ? attackerSquares : [move.to];
           sources.forEach((attSq) => {
@@ -2411,13 +2578,13 @@ export class ChessScene {
           this.triggerFovPunch(-1.8);
         }
 
-        if (isCheckmate && kingSquare) {
+        if (isCheckmate && kingSquare && !isLichess) {
           this.playCheckmateFinale(kingSquare);
         }
       },
     });
 
-    // Castling Twin-Portal Energy Bridge & Vault
+    // Castling Rook / Chariot Run-Across (articulated rolling wheels / banner wave in 3D & HD-2D; crisp flat slide in Lichess!)
     if (isCastleK || isCastleQ) {
       const rank = move.color === 'w' ? '1' : '8';
       const rookFrom = (isCastleK ? 'h' : 'a') + rank;
@@ -2426,7 +2593,11 @@ export class ChessScene {
       if (rookMesh) {
         const rFromPos = squareToWorld(rookFrom);
         const rToPos = squareToWorld(rookTo);
-        this.vfx.spawnCastleBridge(fromPos, rFromPos, this.theme.promoColor);
+        const rDir = new THREE.Vector3().subVectors(rToPos, rFromPos).normalize();
+        const rDist = rFromPos.distanceTo(rToPos);
+        if (!isLichess && this.settings.animSpeed !== 'instant') {
+          this.vfx.spawnCastleBridge(fromPos, rFromPos, this.theme.promoColor);
+        }
 
         this.pieceMeshes.delete(rookFrom);
         this.pieceMeshes.set(rookTo, rookMesh);
@@ -2434,21 +2605,36 @@ export class ChessScene {
 
         this.activeAnims.push({
           mesh: rookMesh,
+          pieceType: 'r',
+          pieceColor: move.color,
           from: rFromPos,
           to: rToPos,
-          duration: Math.max(0.08, 0.58 * speedMul),
+          prevPos: rFromPos.clone(),
+          moveDist: rDist,
+          isRun: true,
+          wheelAngle: 0,
+          travelYaw: Math.atan2(rDir.x, rDir.z),
+          moveDir: rDir,
+          duration: isLichess ? 0.15 : Math.max(0.08, 0.48 * speedMul),
           elapsed: 0,
-          arcHeight: 1.9,
+          arcHeight: isLichess ? 0.02 : 0.05,
           isKnight: false,
-          spinY: Math.PI * 2,
+          isRook: true,
+          isPawn: false,
+          isSliding: true,
+          isCapture: false,
           trailColor: this.theme.promoColor,
           trailTimer: 0,
           ghostMarks: [],
           onComplete: () => {
+            resetPieceRig(rookMesh);
+            if (rookMesh.userData && rookMesh.userData.isPixelSprite) {
+              setPixelPieceAnimFrame(rookMesh, null);
+            }
             rookMesh.position.copy(rToPos);
             rookMesh.rotation.set(0, rookMesh.userData.baseRotationY || 0, 0);
-            this.recoilTile(rookTo, -0.14);
-            this.vfx.spawnShockwave(rToPos, this.theme.promoColor, 1.55, 0.48, 0.07);
+            this.recoilTile(rookTo, -0.12);
+            if (!isLichess) this.vfx.spawnShockwave(rToPos, this.theme.promoColor, 1.35, 0.42, 0.07);
           },
         });
       }
@@ -2483,6 +2669,7 @@ export class ChessScene {
 
   setSelectedSquare(sq, legalMoves = []) {
     this.selectedSquare = sq;
+    this._lastLegalMoves = sq ? legalMoves : [];
     this._selOuterGear = null;
     this._selInnerGear = null;
     this.legalTargets.clear();
@@ -2910,7 +3097,7 @@ export class ChessScene {
       if (this.hoveredSquare) {
         const hp = squareToWorld(this.hoveredSquare);
         this.hoverMesh.position.set(hp.x, 0.022, hp.z);
-        this.hoverMesh.visible = true;
+        this.hoverMesh.visible = !this.settings.lichessMode;
         const canPick = this.pieceMeshes.has(this.hoveredSquare) && this.cb.canInteractPiece?.(this.hoveredSquare);
         dom.style.cursor = canPick ? 'grab' : 'default';
       } else {
@@ -3104,13 +3291,6 @@ export class ChessScene {
       }
     }
 
-    // Crisp micro hit-stop freeze on heavy warrior capture impact
-    if (this.hitStopTimer > 0) {
-      this.hitStopTimer -= rawDt;
-      this.renderFrame();
-      return;
-    }
-
     const dt = rawDt;
     this.elapsed += dt;
     const damp = 1 - Math.exp(-14 * dt);
@@ -3167,8 +3347,18 @@ export class ChessScene {
         this._pixelOverheadTilt = overheadTilt;
       }
     } else {
-      // Rotate cosmic backdrop, astrolabe rings, corner obelisk crystals & 3D monoliths (3D mode only!)
+      // Rotate cosmic backdrop, astrolabe rings, drifting valley mist, braziers, corner crystals & 3D monoliths!
       if (this.starfield) this.starfield.rotation.y += dt * 0.011;
+      if (this.arenaMistRing) this.arenaMistRing.rotation.y += dt * 0.018;
+      if (this.celestialGroup) this.celestialGroup.lookAt(this.camera.position);
+      if (this.arenaFlameMat) {
+        const pulse = 0.86 + Math.sin(this.elapsed * 9.0) * 0.14;
+        this.arenaFlameMat.color.setRGB(
+          this.theme.id === 'cyber' ? 0.0 : pulse,
+          this.theme.id === 'cyber' ? 0.92 * pulse : 0.68 * pulse,
+          this.theme.id === 'cyber' ? 1.0 * pulse : 0.25 * pulse
+        );
+      }
       if (this.ringsGroup.visible) {
         for (const ring of this.astrolabeRings) ring.rotation.z += ring.userData.rotSpeed * dt;
       }
@@ -3317,6 +3507,13 @@ export class ChessScene {
             sp.scale.set(mesh.userData.spriteBaseScale, mesh.userData.spriteBaseScale * breathe, mesh.userData.spriteBaseScale);
           }
         }
+      } else if (!isPixelMode && !this._animatingMeshes.has(mesh) && mesh.userData.rig) {
+        // Subtle living idle breeze on standing 3D Fortress pennants, Chariot war-standards & resting steeds!
+        const rig = mesh.userData.rig;
+        const phase = sq.charCodeAt(0) * 0.7 + sq.charCodeAt(1) * 1.1;
+        if (rig.pennant) rig.pennant.rotation.y = Math.sin(this.elapsed * 3.8 + phase) * 0.16;
+        if (rig.standards) rig.standards.rotation.x = Math.sin(this.elapsed * 2.9 + phase) * 0.04;
+        if (rig.horseHead) rig.horseHead.rotation.x = Math.sin(this.elapsed * 1.9 + phase) * 0.045;
       }
       if (!this._animatingMeshes.has(mesh) && mesh !== draggingMesh) {
         const meta = this.tileMap.get(sq);
