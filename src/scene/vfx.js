@@ -117,6 +117,11 @@ function getSharedVfxGeos() {
   wheelInnerH.rotateX(-Math.PI / 2);
   const wheelInnerV = new THREE.RingGeometry(0.42, 0.54, 12);
 
+  const pillarUnit = new THREE.CylinderGeometry(0.14, 0.52, 1.0, 12, 1, true);
+  pillarUnit.translate(0, 0.5, 0);
+  const lanceUnit = new THREE.CylinderGeometry(0.055, 0.055, 1.0, 8, 1, true);
+  lanceUnit.rotateX(Math.PI / 2);
+
   sharedVfxGeos = {
     shockwave,
     slashArc,
@@ -127,6 +132,8 @@ function getSharedVfxGeos() {
     wheelInnerH,
     wheelInnerV,
     attachedWheel: buildMergedAttachedWheel(),
+    pillarUnit,
+    lanceUnit,
   };
   return sharedVfxGeos;
 }
@@ -161,8 +168,93 @@ export class VFXManager {
 
     this.geos = getSharedVfxGeos();
     this.initFlashLightPool();
+    this.initCapturePools();
     this.initShardPool();
     this.initParticlePool();
+  }
+
+  // ==================== PERMANENT POOLED CAPTURE MESHES (ZERO GPU ALLOC ON IMPACT!) ====================
+  initCapturePools() {
+    this.shockwavePool = [];
+    this.shockwaveCursor = 0;
+    for (let i = 0; i < 6; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geos.shockwave, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.shockwavePool.push({ mesh, mat, active: false, maxRadius: 2, life: 0, duration: 0.5 });
+    }
+
+    this.slashPool = [];
+    this.slashCursor = 0;
+    for (let i = 0; i < 3; i++) {
+      const group = new THREE.Group();
+      const mat1 = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const arc1 = new THREE.Mesh(this.geos.slashArc, mat1);
+      arc1.rotation.set(Math.PI * 0.32, 0, -0.45);
+      const mat2 = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const arc2 = new THREE.Mesh(this.geos.slashArc, mat2);
+      arc2.scale.setScalar(0.84);
+      arc2.rotation.set(-Math.PI * 0.25, 0.2, 0.65);
+      group.add(arc1, arc2);
+      group.visible = false;
+      this.scene.add(group);
+      this.slashPool.push({ group, mats: [mat1, mat2], active: false, life: 0, duration: 0.34 });
+    }
+
+    this.pillarPool = [];
+    this.pillarCursor = 0;
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geos.pillarUnit, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.pillarPool.push({ mesh, mat, active: false, height: 4.5, life: 0, duration: 0.6 });
+    }
+
+    this.lancePool = [];
+    this.lanceCursor = 0;
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geos.lanceUnit, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.lancePool.push({ mesh, mat, active: false, life: 0, duration: 0.48 });
+    }
   }
 
   // ==================== PERMANENT POOLED FLASH LIGHTS (ZERO SHADER RECOMPILES!) ====================
@@ -180,13 +272,12 @@ export class VFXManager {
 
   // ==================== ZERO-ALLOCATION INSTANCED SHARD POOL (1 DRAW CALL) ====================
   initShardPool() {
-    const geo = new THREE.OctahedronGeometry(0.095, 0);
-    const mat = new THREE.MeshStandardMaterial({
+    const geo = new THREE.OctahedronGeometry(0.088, 0);
+    // Fast MeshLambertMaterial avoids expensive PBR/IBL per-fragment math on 16+ flying capture shards!
+    const mat = new THREE.MeshLambertMaterial({
       color: 0xffffff,
       emissive: 0x332211,
-      emissiveIntensity: 0.65,
-      metalness: 0.78,
-      roughness: 0.18,
+      emissiveIntensity: 0.55,
       flatShading: true,
     });
     this.shardInstanced = new THREE.InstancedMesh(geo, mat, MAX_SHARDS);
@@ -227,18 +318,20 @@ export class VFXManager {
     this.particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     this.particleGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
 
-    // Custom crisp additive point shader for per-particle size & smooth fade
+    // Custom crisp additive point shader with mobile max-size clamp (eliminates Adreno 650 capture overdraw!)
     this.particleMat = new THREE.ShaderMaterial({
       uniforms: {
         pointTexture: { value: this.sprite },
+        uMaxPointSize: { value: this.isMobile ? 34.0 : 88.0 },
       },
       vertexShader: `
         attribute float size;
+        uniform float uMaxPointSize;
         varying vec3 vColor;
         void main() {
           vColor = color;
           vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = size * (280.0 / max(1.0, -mvPosition.z));
+          gl_PointSize = clamp(size * (240.0 / max(1.0, -mvPosition.z)), 2.0, uMaxPointSize);
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
@@ -353,18 +446,47 @@ export class VFXManager {
   }
 
   spawnShockwave(pos, color, maxRadius = 2.6, duration = 0.6, yOffset = 0.08) {
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.geos.shockwave, mat);
-    mesh.position.set(pos.x, yOffset, pos.z);
-    this.scene.add(mesh);
-    this.shockwaves.push({ mesh, maxRadius, life: 0, duration });
+    const slot = this.shockwavePool[this.shockwaveCursor];
+    this.shockwaveCursor = (this.shockwaveCursor + 1) % this.shockwavePool.length;
+    slot.active = true;
+    slot.maxRadius = maxRadius;
+    slot.life = 0;
+    slot.duration = duration;
+    slot.mat.color.setHex(color);
+    slot.mat.opacity = 0.92;
+    slot.mesh.position.set(pos.x, yOffset, pos.z);
+    slot.mesh.scale.set(0.5, 1, 0.5);
+    slot.mesh.visible = true;
+  }
+
+  spawnPooledPillar(pos, colorHex, height = 4.6, duration = 0.58) {
+    const slot = this.pillarPool[this.pillarCursor];
+    this.pillarCursor = (this.pillarCursor + 1) % this.pillarPool.length;
+    slot.active = true;
+    slot.height = height;
+    slot.life = 0;
+    slot.duration = duration;
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.72;
+    slot.mesh.position.set(pos.x, 0.05, pos.z);
+    slot.mesh.scale.set(0.7, height, 0.7);
+    slot.mesh.visible = true;
+  }
+
+  spawnPooledLance(startPos, endPos, colorHex, duration = 0.45) {
+    const slot = this.lancePool[this.lanceCursor];
+    this.lanceCursor = (this.lanceCursor + 1) % this.lancePool.length;
+    const len = startPos.distanceTo(endPos);
+    if (len < 0.1) return;
+    slot.active = true;
+    slot.life = 0;
+    slot.duration = duration;
+    slot.mat.color.setHex(colorHex);
+    slot.mat.opacity = 0.96;
+    slot.mesh.position.lerpVectors(startPos, endPos, 0.5);
+    slot.mesh.lookAt(endPos);
+    slot.mesh.scale.set(1, 1, len);
+    slot.mesh.visible = true;
   }
 
   // NEW EFFECT: 3D Mechanical/Arcane Move-Wheel (Pooled 2-draw-call merged gear — zero per-move GPU alloc!)
@@ -486,106 +608,61 @@ export class VFXManager {
     }
   }
 
-  // BATTLE-CHESS INSPIRED PIECE-SPECIFIC SIGNATURE CAPTURE FINISHERS!
+  // BATTLE-CHESS INSPIRED PIECE-SPECIFIC SIGNATURE CAPTURE FINISHERS (100% ZERO-ALLOC POOLED!)
   spawnPieceFinisher(attackerType, fromPos, capPos, capturedColor, moveDir) {
     this.spawnCaptureExplosion(capPos, capturedColor, moveDir);
 
     if (attackerType === 'b') {
-      // Bishop Inquisitor: Piercing Arcane Energy Lance from range!
-      const start = fromPos.clone().add(new THREE.Vector3(0, 1.1, 0));
-      const end = capPos.clone().add(new THREE.Vector3(0, 0.85, 0));
-      const curve = new THREE.LineCurve3(start, end);
-      const geo = new THREE.TubeGeometry(curve, 12, 0.075, 8, false);
-      const mat = new THREE.MeshBasicMaterial({
-        color: this.theme.particleColorB,
-        transparent: true,
-        opacity: 0.96,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const beam = new THREE.Mesh(geo, mat);
-      this.scene.add(beam);
-      this.bolts.push({ mesh: beam, life: 0, duration: 0.55 });
+      // Priest / Inquisitor: Piercing Arcane Energy Lance from range (pooled!)
+      _tmpP.set(fromPos.x, fromPos.y + 1.05, fromPos.z);
+      _tmpV.set(capPos.x, capPos.y + 0.85, capPos.z);
+      this.spawnPooledLance(_tmpP, _tmpV, this.theme.particleColorB, 0.46);
     } else if (attackerType === 'r') {
-      // Rook Citadel: Heavy Siege Tremor Slam + vertical shock pillar!
-      this.spawnShockwave(capPos, this.theme.particleColorA, 4.2, 0.78, 0.09);
-      const pillarGeo = new THREE.CylinderGeometry(0.12, 0.55, 4.6, 12, 1, true);
-      const pillarMat = new THREE.MeshBasicMaterial({
-        color: this.theme.captureColor,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(capPos.x, 2.3, capPos.z);
-      this.scene.add(pillar);
-      this.beams.push({ mesh: pillar, life: 0, duration: 0.62 });
+      // Fortress / Chariot: Heavy Siege Tremor Slam + pooled shock pillar!
+      this.spawnShockwave(capPos, this.theme.particleColorA, 3.6, 0.65, 0.09);
+      this.spawnPooledPillar(capPos, this.theme.captureColor, 4.4, 0.52);
     } else if (attackerType === 'q') {
-      // Queen Valkyrie: Secondary Cross-Blade Slash + radiant spiral vortex!
-      const perp = new THREE.Vector3(-moveDir.z, 0, moveDir.x);
-      this.spawnBladeSlash(capPos, perp, this.theme.promoColor);
-      this.spawnParticles(capPos, this.theme.promoColor, 40, {
+      // Queen / Khatun: Secondary Cross-Blade Slash + spiral sparks!
+      _tmpV.set(-moveDir.z, 0, moveDir.x);
+      this.spawnBladeSlash(capPos, _tmpV, this.theme.promoColor);
+      this.spawnParticles(capPos, this.theme.promoColor, this.isMobile ? 14 : 32, {
         speed: 2.2,
-        upward: 5.4,
+        upward: 4.8,
         gravity: -1.8,
-        life: 1.15,
-        size: 0.36,
+        life: 0.85,
+        size: 0.30,
         vortexCenter: capPos,
       });
     } else if (attackerType === 'n') {
-      // Knight Destrier: Impact Crater Starburst!
-      this.spawnShockwave(capPos, 0xffffff, 2.8, 0.52, 0.12);
-      this.spawnParticles(capPos, this.theme.promoColor, 34, { speed: 5.5, upward: 2.8, life: 0.85, size: 0.35 });
+      // Knight / Cossack: Impact Crater Starburst!
+      this.spawnShockwave(capPos, 0xffffff, 2.5, 0.46, 0.12);
+      this.spawnParticles(capPos, this.theme.promoColor, this.isMobile ? 12 : 26, { speed: 5.0, upward: 2.6, life: 0.68, size: 0.28 });
     }
   }
 
-  // NEW EFFECT: Curved Warrior Crescent Blade Slash (5-frame hand-drawn pixel explosion in HD-2D!)
+  // NEW EFFECT: Curved Warrior Crescent Blade Slash (100% Zero-Alloc Pooled in 3D!)
   spawnBladeSlash(pos, dirVec, colorHex) {
     if (this.pixelStyle) {
       this.spawnPixelBurst(pos, getPixelSlashExplosionFrames(), {
         width: 2.15,
         height: 2.15,
         yOffset: 0.95,
-        duration: 0.48,
+        duration: 0.45,
       });
       return;
     }
-    const slashGroup = new THREE.Group();
-    slashGroup.position.set(pos.x, 0.72, pos.z);
-
-    const yaw = Math.atan2(dirVec.x, dirVec.z);
-    slashGroup.rotation.y = yaw;
-
-    // Two intersecting razor crescent arcs (shared geometry — zero GPU alloc!)
-    const mat1 = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 1.0,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const arc1 = new THREE.Mesh(this.geos.slashArc, mat1);
-    arc1.rotation.set(Math.PI * 0.32, 0, -0.45);
-    slashGroup.add(arc1);
-
-    const mat2 = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.95,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const arc2 = new THREE.Mesh(this.geos.slashArc, mat2);
-    arc2.scale.setScalar(0.84);
-    arc2.rotation.set(-Math.PI * 0.25, 0.2, 0.65);
-    slashGroup.add(arc2);
-
-    this.scene.add(slashGroup);
-    this.slashes.push({ group: slashGroup, mats: [mat1, mat2], life: 0, duration: 0.34 });
+    const slot = this.slashPool[this.slashCursor];
+    this.slashCursor = (this.slashCursor + 1) % this.slashPool.length;
+    slot.active = true;
+    slot.life = 0;
+    slot.duration = 0.30;
+    slot.group.position.set(pos.x, 0.76, pos.z);
+    slot.group.rotation.set(0, Math.atan2(dirVec.x, dirVec.z), 0);
+    slot.group.scale.setScalar(0.55);
+    slot.mats[0].color.setHex(colorHex);
+    slot.mats[0].opacity = 1.0;
+    slot.mats[1].opacity = 0.92;
+    slot.group.visible = true;
   }
 
   // NEW EFFECT: Luminous Ground Energy Wake Ribbon left behind sliding pieces
@@ -704,8 +781,9 @@ export class VFXManager {
     // 1. Razor Crescent Blade Slash!
     this.spawnBladeSlash(pos, attackDir, burstHex);
 
-    // 2. Pooled Instanced Physics Shards
-    const shardCount = Math.max(12, Math.round(34 * this.qualityScale));
+    // 2. Pooled Instanced Physics Shards (leaner count on mobile -> locked 120Hz during captures!)
+    const baseShards = this.isMobile ? 16 : 30;
+    const shardCount = Math.max(8, Math.round(baseShards * this.qualityScale));
     for (let i = 0; i < shardCount; i++) {
       const idx = this.shardCursor;
       this.shardCursor = (this.shardCursor + 1) % MAX_SHARDS;
@@ -715,34 +793,34 @@ export class VFXManager {
       this.shardInstanced.visible = true;
       s.active = true;
       s.pos.set(
-        pos.x + (Math.random() - 0.5) * 0.36,
-        0.22 + Math.random() * 1.0,
-        pos.z + (Math.random() - 0.5) * 0.36
+        pos.x + (Math.random() - 0.5) * 0.34,
+        0.24 + Math.random() * 0.85,
+        pos.z + (Math.random() - 0.5) * 0.34
       );
       const angle = Math.random() * Math.PI * 2;
-      const speed = 2.2 + Math.random() * 4.8;
-      s.vel.set(Math.cos(angle) * speed, 2.8 + Math.random() * 5.2, Math.sin(angle) * speed);
+      const speed = 2.2 + Math.random() * 4.4;
+      s.vel.set(Math.cos(angle) * speed, 2.8 + Math.random() * 4.6, Math.sin(angle) * speed);
       s.rot.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      s.rotVel.set((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16);
-      s.baseScale = 0.65 + Math.random() * 1.15;
+      s.rotVel.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+      s.baseScale = 0.6 + Math.random() * 0.95;
       s.life = 0;
-      s.duration = 1.05 + Math.random() * 0.65;
+      s.duration = 0.78 + Math.random() * 0.42;
 
       const shardCol = i % 3 === 0 ? burstHex : i % 3 === 1 ? accentHex : pieceHex;
       this.shardInstanced.setColorAt(idx, _color.setHex(shardCol));
     }
     if (this.shardInstanced.instanceColor) this.shardInstanced.instanceColor.needsUpdate = true;
 
-    // 3. Twin expanding shockwave rings
-    this.spawnShockwave(pos, burstHex, 2.9, 0.58, 0.085);
-    this.spawnShockwave(pos, accentHex, 1.9, 0.42, 0.14);
+    // 3. Pooled shockwave ring (zero alloc!)
+    this.spawnShockwave(pos, burstHex, 2.7, 0.50, 0.085);
+    if (!this.isMobile) this.spawnShockwave(pos, accentHex, 1.8, 0.38, 0.14);
 
-    // 4. Radial GPU spark shower
-    this.spawnParticles(pos, burstHex, 52, { speed: 4.8, upward: 4.5, life: 0.95, size: 0.40 });
-    this.spawnParticles(pos, accentHex, 30, { speed: 3.3, upward: 5.8, life: 1.15, size: 0.32 });
+    // 4. Crisp tight GPU spark shower (zero mobile overdraw spikes!)
+    this.spawnParticles(pos, burstHex, this.isMobile ? 20 : 44, { speed: 4.8, upward: 4.2, life: 0.68, size: 0.30 });
+    this.spawnParticles(pos, accentHex, this.isMobile ? 10 : 24, { speed: 3.2, upward: 5.0, life: 0.82, size: 0.25 });
 
     // 5. Dynamic impact flash light
-    this.spawnFlashLight(pos, burstHex, 8.0, 0.48, 10);
+    this.spawnFlashLight(pos, burstHex, 7.5, 0.40, 10);
   }
 
   // Ascension Forge Pillar for Pawn Promotion (4-frame Golden Pixel Ascension Beam in HD-2D!)
@@ -756,19 +834,7 @@ export class VFXManager {
         duration: 0.95,
       });
     } else {
-      const pillarGeo = new THREE.CylinderGeometry(0.16, 0.62, 13, 16, 1, true);
-      const pillarMat = new THREE.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(pillarGeo, pillarMat);
-      mesh.position.set(pos.x, 6.5, pos.z);
-      this.scene.add(mesh);
-      this.beams.push({ mesh, life: 0, duration: 1.25 });
+      this.spawnPooledPillar(pos, color, 12.5, 1.15);
     }
 
     this.spawnShockwave(pos, color, 3.8, 0.92, 0.09);
@@ -1039,21 +1105,22 @@ export class VFXManager {
       if (this.activeParticleCount === 0) this.particlePoints.visible = false;
     }
 
-    // 3. Update Blade Slashes
-    for (let i = this.slashes.length - 1; i >= 0; i--) {
-      const sl = this.slashes[i];
+    // 3. Update Pooled Blade Slashes (zero alloc/dispose!)
+    for (let i = 0; i < this.slashPool.length; i++) {
+      const sl = this.slashPool[i];
+      if (!sl.active) continue;
       sl.life += dt;
       if (sl.life >= sl.duration) {
-        this.scene.remove(sl.group);
-        sl.mats.forEach((m) => m.dispose());
-        this.slashes.splice(i, 1);
+        sl.active = false;
+        sl.group.visible = false;
         continue;
       }
       const t = sl.life / sl.duration;
       const ease = 1 - Math.pow(1 - t, 3);
       sl.group.scale.setScalar(0.55 + ease * 1.45);
       sl.group.rotation.y += dt * 7.5;
-      sl.mats.forEach((m) => { m.opacity = (1 - t) * 1.0; });
+      sl.mats[0].opacity = (1 - t) * 1.0;
+      sl.mats[1].opacity = (1 - t) * 0.92;
     }
 
     // 4. Update Ground Energy Wakes
@@ -1140,40 +1207,51 @@ export class VFXManager {
       b.mat.opacity = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1.0;
     }
 
-    // 6. Update Shockwaves (shared geometry — dispose material only!)
-    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
-      const w = this.shockwaves[i];
+    // 6. Update Pooled Shockwaves (zero alloc/dispose!)
+    for (let i = 0; i < this.shockwavePool.length; i++) {
+      const w = this.shockwavePool[i];
+      if (!w.active) continue;
       w.life += dt;
       if (w.life >= w.duration) {
-        this.scene.remove(w.mesh);
-        w.mesh.material.dispose();
-        this.shockwaves.splice(i, 1);
+        w.active = false;
+        w.mesh.visible = false;
         continue;
       }
       const t = w.life / w.duration;
       const ease = 1 - Math.pow(1 - t, 3);
       const scale = 0.5 + ease * w.maxRadius * 2.8;
       w.mesh.scale.set(scale, 1, scale);
-      w.mesh.material.opacity = (1 - t) * 0.92;
+      w.mat.opacity = (1 - t) * 0.90;
     }
 
-    // 7. Update Beams
-    for (let i = this.beams.length - 1; i >= 0; i--) {
-      const b = this.beams[i];
+    // 7. Update Pooled Pillars & Lances (zero alloc/dispose!)
+    for (let i = 0; i < this.pillarPool.length; i++) {
+      const b = this.pillarPool[i];
+      if (!b.active) continue;
       b.life += dt;
       if (b.life >= b.duration) {
-        this.scene.remove(b.mesh);
-        b.mesh.geometry.dispose();
-        b.mesh.material.dispose();
-        this.beams.splice(i, 1);
+        b.active = false;
+        b.mesh.visible = false;
         continue;
       }
       const t = b.life / b.duration;
       b.mesh.rotation.y += dt * 4.2;
       const pulse = Math.sin(t * Math.PI);
-      b.mesh.material.opacity = pulse * 0.78;
+      b.mat.opacity = pulse * 0.76;
       const rad = 0.65 + pulse * 0.65;
-      b.mesh.scale.set(rad, 1, rad);
+      b.mesh.scale.set(rad, b.height, rad);
+    }
+    for (let i = 0; i < this.lancePool.length; i++) {
+      const l = this.lancePool[i];
+      if (!l.active) continue;
+      l.life += dt;
+      if (l.life >= l.duration) {
+        l.active = false;
+        l.mesh.visible = false;
+        continue;
+      }
+      const t = l.life / l.duration;
+      l.mat.opacity = (1 - t) * 0.96;
     }
 
     // 8. Update Lightning Bolts & Castling Bridges

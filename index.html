@@ -52,41 +52,45 @@
     <div id="eval-source" class="edge-eval-src">LOC</div>
   </aside>
 
-  <!-- TOP FLOATING COMMAND HEADER (Unified Slim Rail — 3D / HD-2D / 2D Switcher Front & Center!) -->
+  <!-- MINIMAL FLOATING TOP RAIL (Translucent Glass — Maximum Battlefield View!) -->
   <header id="top-hud-bar" class="top-command-bar">
     <div class="top-bar-left">
-      <div class="brand-lockup">
-        <span class="unit-title">Crownbreaker</span>
-        <button id="fps-pill" class="fps-tag hidden" title="Live FPS & Display Hz (click to toggle)">60 FPS</button>
+      <div class="mode-dropdown-wrap">
+        <button id="btn-mode-menu" class="key-btn mode-trigger" title="Switch Game Mode">
+          <span class="brand-crest">♛</span>
+          <span id="lbl-mode-active">Play</span>
+          <span class="caret">▾</span>
+        </button>
+        <nav class="top-modes" id="mode-tabs">
+          <button class="mode-link active" data-mode="play">Play</button>
+          <button class="mode-link" data-mode="tv">TV</button>
+          <button class="mode-link" data-mode="puzzle">Puzzle</button>
+          <button class="mode-link" data-mode="cinema">Cinema</button>
+          <button class="mode-link" data-mode="sandbox">Sandbox</button>
+        </nav>
       </div>
-      <nav class="top-modes" id="mode-tabs">
-        <button class="mode-link active" data-mode="play">Play</button>
-        <button class="mode-link" data-mode="tv">TV</button>
-        <button class="mode-link" data-mode="puzzle">Puzzle</button>
-        <button class="mode-link" data-mode="cinema">Cinema</button>
-        <button class="mode-link" data-mode="sandbox">Sandbox</button>
-      </nav>
+      <button id="fps-pill" class="fps-tag hidden" title="Live FPS & Display Hz (click to toggle)">60</button>
     </div>
 
-    <!-- 3-Way Visual Engine Switcher: 3D Direct | HD-2D Conquest | Locked Lichess -->
+    <!-- Clean 3-Way Engine Switcher: 3D | HD-2D | Lichess -->
     <div id="engine-switch" class="engine-pill" role="group" aria-label="Visual Engine Mode">
-      <button class="eng-btn active" data-engine="3d" title="Stutter-Free 3D Sculpted Warriors">3D</button>
-      <button id="btn-pixel-mode" class="eng-btn" data-engine="hd2d" title="Songs of Conquest HD-2D Pixel Mode (X)">HD-2D</button>
-      <button class="eng-btn" data-engine="lichess" title="Locked Flat Lichess Mode — Board Never Moves">Lichess</button>
+      <button class="eng-btn active" data-engine="3d" title="3D Sculpted Warriors">3D</button>
+      <button id="btn-pixel-mode" class="eng-btn" data-engine="hd2d" title="Songs of Conquest HD-2D Mode (X)">HD-2D</button>
+      <button class="eng-btn" data-engine="lichess" title="Locked Flat Lichess Mode">Lichess</button>
     </div>
 
     <div id="top-right-bar" class="top-bar-right">
       <button id="btn-lichess-auth" class="key-btn auth-key" title="Connect Lichess Account">
         <span class="pip offline" id="auth-dot"></span>
-        <span id="auth-label">Lichess</span>
+        <span id="auth-label" class="hide-sm">Lichess</span>
       </button>
       <button id="btn-toggle-ledger" class="key-btn" title="Notation, Opening Book & Chat (Tab)">
-        <span>Ledger</span>
+        <span>☰</span>
         <span id="chat-badge" class="dot-badge hidden">0</span>
       </button>
       <button id="btn-settings" class="key-btn" title="Settings & Hardware Profile">⚙</button>
       <button id="btn-cmd-palette" class="key-btn hide-sm" title="Command Palette (Ctrl+K)">⌘K</button>
-      <button id="btn-zen" class="key-btn hide-sm" title="Pure Board View (Z)">Zen</button>
+      <button id="btn-zen" class="key-btn" title="Pure Board View (Z)">⛶</button>
     </div>
   </header>
 
@@ -140,9 +144,9 @@
       <div id="ctrl-play" class="unit-footer">
         <div class="unit-status-line" id="game-status-bar">White to move</div>
         <div class="unit-mini-btns" id="live-game-actions">
-          <button id="btn-takeback" class="mini-key" title="Undo / Takeback">Undo</button>
-          <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">Draw</button>
-          <button id="btn-resign" class="mini-key danger" title="Resign / Abort">Resign</button>
+          <button id="btn-takeback" class="mini-key" title="Undo / Takeback">↶</button>
+          <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">½</button>
+          <button id="btn-resign" class="mini-key danger" title="Resign / Abort">⚑</button>
         </div>
       </div>
     </div>
@@ -232,45 +236,39 @@
     </div>
   </div>
 
-  <!-- BOTTOM-CENTER: Revamped Ergonomic 2.0 Thumb & Tactical Instrument Dock -->
+  <!-- BOTTOM-CENTER: Ultra-Minimal Translucent Floating Pill Dock -->
   <footer id="bottom-dock" class="hardware-dock">
-    <!-- Secondary Expandable Tools Shelf (Inline on Desktop, 1-Tap Expandable on Phones!) -->
+    <!-- Secondary Expandable Tools Shelf (1-Tap Expand via ...) -->
     <div id="dock-extra" class="dock-extra">
       <form id="san-form" class="dock-san" autocomplete="off">
-        <input id="san-input" type="text" placeholder="Type move (e4, Nf3) [/]" />
+        <input id="san-input" type="text" placeholder="Move (e4, Nf3) [/]" />
       </form>
       <button id="nav-first" class="dock-key" title="First Move (Up)">|‹</button>
       <button id="nav-last" class="dock-key" title="Latest Move (Down)">›|</button>
-      <button id="btn-cam-cycle" class="dock-key" title="Cycle Camera Angle (C)">Cam: <span id="lbl-cam-short">Classic</span></button>
-      <button id="btn-heatmap" class="dock-key" title="Territory Control Heatmap (V)">Heatmap</button>
-      <button id="btn-threat-quick" class="dock-key" title="Hanging-Piece Threat Radar">Radar</button>
-      <button id="btn-shortcuts" class="dock-key" title="Keyboard & Touch Controls (?)">Controls</button>
-    </div>
-
-    <!-- Primary Single-Row Thumb Action Deck -->
-    <div class="dock-primary">
-      <button id="btn-new-game" class="dock-key accent-key" title="New Match or Lichess Lobby">+ New</button>
-      <button id="btn-undo-dock" class="dock-key" title="Quick Undo / Takeback">↶ Undo</button>
-      <button id="btn-hint" class="dock-key" title="Best-Move Tactical Hint (H)">✦ Hint</button>
-
-      <span class="dock-sep"></span>
-
-      <div class="dock-scrub">
-        <button id="nav-prev" class="dock-key icon-key" title="Previous Move (Left)">‹</button>
-        <button id="nav-next" class="dock-key icon-key" title="Next Move (Right)">›</button>
-      </div>
-
-      <span class="dock-sep"></span>
-
       <button id="btn-theme-cycle" class="dock-key" title="Cycle Realm Theme (T)"><span id="lbl-theme-short">Celestial</span></button>
+      <button id="btn-cam-cycle" class="dock-key" title="Cycle Camera Angle (C)">Cam: <span id="lbl-cam-short">Classic</span></button>
       <button id="btn-flip" class="dock-key" title="Flip Board (F)">Flip</button>
-      <button id="btn-lock-cam" class="dock-key" title="Lock / Unlock Board Camera so it Never Moves (L)">🔓 Lock</button>
       <button id="btn-recenter" class="dock-key" title="Recenter Camera (R)">Center</button>
       <button id="btn-mute" class="dock-key icon-key" title="Mute Audio (M)">
         <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
         <svg id="icon-sound-off" class="hidden" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13 6.5L16.5 11.5M16.5 6.5L13 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
       </button>
-      <button id="btn-more-tools" class="dock-key" title="More Tactical Tools (SAN, Camera, Heatmap, Radar)">⋯</button>
+      <button id="btn-heatmap" class="dock-key" title="Territory Control Heatmap (V)">Heatmap</button>
+      <button id="btn-threat-quick" class="dock-key" title="Hanging-Piece Threat Radar">Radar</button>
+      <button id="btn-shortcuts" class="dock-key" title="Keyboard & Touch Controls (?)">?</button>
+    </div>
+
+    <!-- Primary Minimal Single-Row Floating Pill -->
+    <div class="dock-primary">
+      <button id="btn-new-game" class="dock-key accent-key" title="New Match or Lichess Lobby">+ New</button>
+      <button id="btn-undo-dock" class="dock-key" title="Undo / Takeback">↶</button>
+      <button id="btn-hint" class="dock-key" title="Best-Move Tactical Hint (H)">✦</button>
+      <div class="dock-scrub">
+        <button id="nav-prev" class="dock-key icon-key" title="Previous Move (Left)">‹</button>
+        <button id="nav-next" class="dock-key icon-key" title="Next Move (Right)">›</button>
+      </div>
+      <button id="btn-lock-cam" class="dock-key" title="Lock / Unlock Board Camera (L)">🔓</button>
+      <button id="btn-more-tools" class="dock-key" title="Flip, Theme, Camera, Sound & Tools">⋯</button>
     </div>
   </footer>
 
@@ -502,7 +500,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 2.4 Settings</h2>
+        <h2>Crownbreaker 2.5 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 

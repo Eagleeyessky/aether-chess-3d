@@ -240,12 +240,12 @@ class AetherChessApp {
     const threatQuick = document.getElementById('btn-threat-quick');
     if (threatQuick) threatQuick.classList.toggle('active', this.settings.showThreatRadar);
 
-    // Sync Camera Lock button & setting
+    // Sync Camera Lock button & setting (compact icon on minimal pill!)
     const isCamLocked = !!(this.settings.cameraLocked || this.settings.lichessMode);
     const lockBtn = document.getElementById('btn-lock-cam');
     if (lockBtn) {
       lockBtn.classList.toggle('active', isCamLocked);
-      lockBtn.textContent = isCamLocked ? '🔒 Locked' : '🔓 Lock';
+      lockBtn.textContent = isCamLocked ? '🔒' : '🔓';
     }
 
     // Sync 3-Way Engine Switcher: '3d' | 'hd2d' | 'lichess'
@@ -2009,9 +2009,25 @@ class AetherChessApp {
   // ==================== UI & KEYBOARD WIRING ====================
 
   bindUIEvents() {
+    // Minimal Mode Dropdown Menu Toggle
+    const modeBtn = document.getElementById('btn-mode-menu');
+    const modeWrap = modeBtn ? modeBtn.closest('.mode-dropdown-wrap') : null;
+    if (modeBtn && modeWrap) {
+      modeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        modeWrap.classList.toggle('open');
+      });
+      document.addEventListener('click', (e) => {
+        if (!modeWrap.contains(e.target)) modeWrap.classList.remove('open');
+      });
+    }
+
     this.ui.el.modeTabs.forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = btn.dataset.mode;
+        if (modeWrap) modeWrap.classList.remove('open');
+        const lbl = document.getElementById('lbl-mode-active');
+        if (lbl) lbl.textContent = btn.textContent;
         if (m === 'play') {
           this.mode = 'play';
           this.ui.setModeUI('play');

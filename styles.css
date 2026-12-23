@@ -129,24 +129,59 @@ html, body {
 .edge-eval-num { bottom: 14px; color: var(--ink); }
 .edge-eval-src { bottom: 28px; font-size: 8.5px; opacity: 0.7; }
 
-/* ==================== TOP FLOATING COMMAND HEADER (2.0) ==================== */
+/* ==================== MINIMAL TRANSLUCENT TOP FLOATING RAIL ==================== */
 .top-command-bar {
   position: fixed;
-  top: calc(10px + env(safe-area-inset-top, 0px));
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  right: calc(14px + env(safe-area-inset-right, 0px));
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
   z-index: 22;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 5px 8px;
-  background: rgba(18, 20, 25, 0.90);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  gap: 6px;
+  padding: 4px 6px;
+  background: rgba(11, 13, 18, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
+
+.mode-dropdown-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.mode-trigger {
+  border-radius: 999px !important;
+  padding: 4px 10px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+  font-size: 11px !important;
+}
+.brand-crest { color: var(--accent); font-size: 13px; line-height: 1; }
+.caret { opacity: 0.65; font-size: 9px; }
+
+.top-modes {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  flex-direction: column;
+  min-width: 118px;
+  background: rgba(15, 17, 23, 0.94);
+  backdrop-filter: blur(10px);
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hi);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+  z-index: 40;
+}
+.mode-dropdown-wrap.open .top-modes { display: flex; }
+.top-modes .mode-link { text-align: left; padding: 6px 9px; width: 100%; }
 
 .top-bar-left, .top-bar-right {
   display: flex;
@@ -223,17 +258,19 @@ html, body {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* ==================== TOP-LEFT SLIM COLLAPSIBLE MATCH & CLOCK UNIT ==================== */
+/* ==================== TOP-LEFT ULTRA-MINIMAL CORNER MATCH CARD ==================== */
 .clock-unit {
   position: fixed;
-  top: calc(58px + env(safe-area-inset-top, 0px));
-  left: calc(14px + env(safe-area-inset-left, 0px));
-  width: 248px;
+  top: calc(50px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  width: 196px;
   z-index: 18;
-  background: rgba(18, 20, 25, 0.88);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: rgba(11, 13, 18, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
   overflow: hidden;
   transition: transform 0.28s ease, opacity 0.22s ease;
 }
@@ -313,8 +350,8 @@ html, body {
 .clock-unit.collapsed .unit-mini-head { border-bottom: none; }
 
 .seat-row {
-  padding: 9px 11px 7px;
-  border-bottom: 1px solid var(--border);
+  padding: 6px 8px 5px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   transition: background 0.2s ease;
 }
 
@@ -521,12 +558,14 @@ html, body {
 .dock-primary {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 7px;
-  background: rgba(18, 20, 25, 0.92);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(11, 13, 18, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
   max-width: 100%;
   overflow-x: auto;
 }
@@ -538,10 +577,11 @@ html, body {
   justify-content: center;
   gap: 5px;
   padding: 6px 8px;
-  background: rgba(20, 22, 28, 0.95);
-  border: 1px solid var(--border-hi);
-  border-radius: 8px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.58);
+  background: rgba(13, 15, 21, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
 }
 
 .hardware-dock.tools-open .dock-extra {
@@ -1109,33 +1149,30 @@ body.pixel-mode .context-tray {
   .two-col { grid-template-columns: 1fr; }
   .hide-sm { display: none !important; }
   .top-command-bar {
-    flex-wrap: wrap;
-    padding: 5px 7px;
-    gap: 5px;
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    right: calc(10px + env(safe-area-inset-right, 0px));
+    flex-wrap: nowrap;
+    padding: 4px 6px;
+    gap: 4px;
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
   }
-  .unit-title { font-size: 16px; }
-  .eng-btn { padding: 4px 6.5px; font-size: 10px; }
-  .top-modes { order: 3; width: 100%; justify-content: space-between; }
-  .top-modes .mode-link { flex: 1; text-align: center; padding: 5px 4px; font-size: 11px; }
+  .eng-btn { padding: 3px 7px; font-size: 10px; }
   .clock-unit {
-    width: 214px;
-    top: calc(92px + env(safe-area-inset-top, 0px));
-    left: calc(10px + env(safe-area-inset-left, 0px));
+    width: 176px;
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
   }
-  .seat-row { padding: 6px 8px 5px; }
-  .seat-clock { font-size: 12.5px; min-width: 56px; padding: 2px 5px; }
-  .dock-primary { gap: 4px; padding: 5px 6px; }
-  .dock-key { height: 34px; padding: 0 9px; font-size: 11.5px; }
-  .dock-key.icon-key { width: 34px; }
+  .seat-row { padding: 5px 7px 4px; }
+  .seat-clock { font-size: 12px; min-width: 50px; padding: 1px 4px; }
+  .dock-primary { gap: 4px; padding: 4px 6px; }
+  .dock-key { height: 30px; padding: 0 9px; font-size: 11.5px; border-radius: 999px; }
+  .dock-key.icon-key { width: 30px; }
   .gameover-bar { flex-direction: column; gap: 6px; padding: 8px 10px; }
   .ledger-drawer {
-    top: calc(92px + env(safe-area-inset-top, 0px));
-    right: calc(10px + env(safe-area-inset-right, 0px));
-    left: calc(10px + env(safe-area-inset-left, 0px));
+    top: calc(50px + env(safe-area-inset-top, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    left: calc(8px + env(safe-area-inset-left, 0px));
     width: auto;
-    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
   }
 
   /* Native Lichess Portrait Docked Match Strip — leaves the entire center board 100% unobstructed! */
@@ -1143,8 +1180,8 @@ body.pixel-mode .context-tray {
     left: calc(8px + env(safe-area-inset-left, 0px));
     right: calc(8px + env(safe-area-inset-right, 0px));
     width: auto;
-    top: calc(86px + env(safe-area-inset-top, 0px));
-    border-radius: 7px;
+    top: calc(48px + env(safe-area-inset-top, 0px));
+    border-radius: 8px;
   }
   body.lichess-mode .clock-unit .unit-body {
     display: grid;
