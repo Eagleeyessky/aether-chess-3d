@@ -59,11 +59,17 @@ export class LichessClient {
     this.account = null;
   }
 
-  // OAuth2 PKCE Redirect Login
+  getOAuthRedirectUri() {
+    const isNative = !!(typeof window !== 'undefined' && (window.CrownbreakerNative || window.Capacitor));
+    return isNative ? 'crownbreaker://oauth' : `${window.location.origin}${window.location.pathname}`;
+  }
+
+  // OAuth2 PKCE Redirect Login (uses native system browser + crownbreaker://oauth deep link on Android!)
   async startOAuthLogin() {
     const { verifier, challenge } = await generatePKCE();
-    sessionStorage.setItem(STORAGE_PKCE_KEY, verifier);
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    try { localStorage.setItem(STORAGE_PKCE_KEY, verifier); } catch { /* ignore */ }
+    try { sessionStorage.setItem(STORAGE_PKCE_KEY, verifier); } catch { /* ignore */ }
+    const redirectUri = this.getOAuthRedirectUri();
     const params = new URLSearchParams({
       response_type: 'code',
       client_id: CLIENT_ID,
@@ -72,23 +78,32 @@ export class LichessClient {
       code_challenge_method: 'S256',
       code_challenge: challenge,
     });
-    window.location.href = `${LICHESS_HOST}/oauth?${params.toString()}`;
+    const authUrl = `${LICHESS_HOST}/oauth?${params.toString()}`;
+    if (window.CrownbreakerNative && typeof window.CrownbreakerNative.openExternalUrl === 'function') {
+      window.CrownbreakerNative.openExternalUrl(authUrl);
+    } else {
+      window.location.href = authUrl;
+    }
   }
 
-  // Handle OAuth2 redirect callback (?code=...)
-  async handleOAuthCallbackIfPresent() {
-    const url = new URL(window.location.href);
+  // Handle OAuth2 redirect callback (?code=...) from either web URL or Android deep-link URL
+  async handleOAuthCallbackUrl(rawUrl) {
+    const url = new URL(rawUrl);
     const code = url.searchParams.get('code');
     if (!code) return false;
 
-    const verifier = sessionStorage.getItem(STORAGE_PKCE_KEY);
+    const verifier = localStorage.getItem(STORAGE_PKCE_KEY) || sessionStorage.getItem(STORAGE_PKCE_KEY);
     if (!verifier) return false;
 
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
-    // Clean URL immediately
-    url.searchParams.delete('code');
-    url.searchParams.delete('state');
-    window.history.replaceState({}, document.title, url.toString());
+    const redirectUri = rawUrl.startsWith('crownbreaker://')
+      ? 'crownbreaker://oauth'
+      : `${url.origin}${url.pathname}`;
+
+    if (!rawUrl.startsWith('crownbreaker://')) {
+      url.searchParams.delete('code');
+      url.searchParams.delete('state');
+      window.history.replaceState({}, document.title, url.toString());
+    }
 
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -109,11 +124,16 @@ export class LichessClient {
     const data = await resp.json();
     if (data.access_token) {
       this.setToken(data.access_token);
-      sessionStorage.removeItem(STORAGE_PKCE_KEY);
+      try { localStorage.removeItem(STORAGE_PKCE_KEY); } catch { /* ignore */ }
+      try { sessionStorage.removeItem(STORAGE_PKCE_KEY); } catch { /* ignore */ }
       await this.fetchAccount();
       return true;
     }
     return false;
+  }
+
+  async handleOAuthCallbackIfPresent() {
+    return this.handleOAuthCallbackUrl(window.location.href);
   }
 
   async fetchAccount() {

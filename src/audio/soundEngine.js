@@ -4,8 +4,9 @@ export class SoundEngine {
     this.ctx = null;
     this.muted = false;
     this.volume = 0.72;
-    this.pack = 'crystalline'; // 'crystalline' | 'wood' | 'synth'
+    this.pack = 'crystalline'; // 'crystalline' | 'wood' | 'synth' | 'conquest'
     this._noiseCache = new Map();
+    this.compressor = null;
   }
 
   ensureContext() {
@@ -17,6 +18,16 @@ export class SoundEngine {
         this.ctx = new AudioCtx({ latencyHint: 'interactive' });
       } catch {
         this.ctx = new AudioCtx();
+      }
+      // Master DynamicsCompressor prevents speaker clipping on simultaneous Capture + Check + Promotion hits!
+      if (this.ctx.createDynamicsCompressor) {
+        this.compressor = this.ctx.createDynamicsCompressor();
+        this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+        this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+        this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+        this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+        this.compressor.release.setValueAtTime(0.14, this.ctx.currentTime);
+        this.compressor.connect(this.ctx.destination);
       }
     }
     if (this.ctx.state === 'suspended') {
@@ -38,7 +49,7 @@ export class SoundEngine {
     const master = ctx.createGain();
     master.gain.value = this.muted ? 0 : this.volume;
 
-    let dest = ctx.destination;
+    const dest = this.compressor || ctx.destination;
     if (ctx.createStereoPanner) {
       const panner = ctx.createStereoPanner();
       panner.pan.value = pan;

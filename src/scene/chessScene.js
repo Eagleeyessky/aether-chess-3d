@@ -303,6 +303,19 @@ export class ChessScene {
     this.renderer.toneMappingExposure = 1.14;
     this.container.appendChild(this.renderer.domElement);
 
+    // Android 13 WebView WebGL context-loss recovery (prevents black screen after switching apps!)
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.paused = true;
+    }, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.paused = false;
+      this.shadowDirty = true;
+      this.resize();
+      this.updateSettings({});
+      this.clock.getDelta();
+    }, false);
+
     // Studio HDR Environment Map for razor-sharp armor & gold metallic reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
@@ -2205,40 +2218,34 @@ export class ChessScene {
     this.threatGroup.visible = this.settings.showThreatRadar;
   }
 
-  // NEW QOL VISUAL: 3D Square Control Territory Heatmap
+  // NEW QOL VISUAL: Zero-Allocation 3D Square Control Territory Heatmap (shared geometry + 3 cached materials!)
   setControlHeatmap(controlMap) {
     this.vfx.clearGroup(this.heatmapGroup);
     if (!controlMap) return;
 
-    const geo = new THREE.PlaneGeometry(0.88, 0.88);
-    geo.rotateX(-Math.PI / 2);
-
-    for (const [sq, val] of Object.entries(controlMap)) {
-      // val: 'w' (White controls), 'b' (Black controls), 'contested' (Both attack)
-      let color = 0x48e5c2;
-      let opacity = 0.24;
-      if (val === 'w') {
-        color = 0x48e5c2;
-        opacity = 0.24;
-      } else if (val === 'b') {
-        color = 0xff4769;
-        opacity = 0.24;
-      } else if (val === 'contested') {
-        color = 0xc77dff;
-        opacity = 0.30;
-      } else {
-        continue;
-      }
-      const mesh = new THREE.Mesh(
-        geo,
+    if (!this._heatmapGeo) {
+      this._heatmapGeo = new THREE.PlaneGeometry(0.88, 0.88);
+      this._heatmapGeo.rotateX(-Math.PI / 2);
+      const makeMat = (color, opacity) =>
         new THREE.MeshBasicMaterial({
           color,
           transparent: true,
           opacity,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-        })
-      );
+        });
+      this._heatmapMats = {
+        w: makeMat(0x48e5c2, 0.24),
+        b: makeMat(0xff4769, 0.24),
+        contested: makeMat(0xc77dff, 0.30),
+      };
+    }
+
+    for (const [sq, val] of Object.entries(controlMap)) {
+      const mat = this._heatmapMats[val];
+      if (!mat) continue;
+      const mesh = new THREE.Mesh(this._heatmapGeo, mat);
+      mesh.userData = { sharedGeo: true, sharedMat: true };
       const pos = squareToWorld(sq);
       mesh.position.set(pos.x, 0.011, pos.z);
       this.heatmapGroup.add(mesh);

@@ -391,7 +391,7 @@ export class UIController {
 
   renderExplorer(data, onHoverMove, onClickMove) {
     if (!data) {
-      this.el.explorerMoves.innerHTML = '<div class="whisper-copy">Out of opening codex.</div>';
+      this.el.explorerMoves.innerHTML = '<div class="muted-note">Out of opening codex.</div>';
       return;
     }
     if (data.opening && data.opening.name) {
@@ -399,7 +399,7 @@ export class UIController {
     }
     const moves = data.moves || [];
     if (moves.length === 0) {
-      this.el.explorerMoves.innerHTML = '<div class="whisper-copy">Uncharted territory.</div>';
+      this.el.explorerMoves.innerHTML = '<div class="muted-note">Uncharted territory.</div>';
       return;
     }
 

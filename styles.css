@@ -996,6 +996,69 @@ body.pixel-mode .context-tray {
   border-color: #4f442d;
 }
 
+/* Post-Game Accuracy Report & Blunder Trainer */
+.blunder-bar {
+  border-color: var(--danger);
+  box-shadow: 0 12px 32px rgba(212, 83, 79, 0.25);
+}
+.summary-scores {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.acc-card {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.acc-side {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.acc-pct {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--accent);
+  line-height: 1;
+}
+.acc-bar {
+  height: 5px;
+  background: var(--bg-inset);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.acc-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width 0.35s ease;
+}
+.sum-breakdown {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 6px 12px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 12px;
+  align-items: center;
+}
+.sum-val-l { text-align: right; font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+.sum-val-r { text-align: left; font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+.sum-lbl { text-align: center; color: var(--ink-muted); font-size: 11px; }
+.sum-lbl.great { color: #5cb88a; }
+.sum-lbl.inacc { color: #d8b552; }
+.sum-lbl.mistake { color: #e08d3c; }
+.sum-lbl.blunder { color: #e25656; }
+
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #32343c; border-radius: 3px; }
@@ -1036,5 +1099,32 @@ body.pixel-mode .context-tray {
     left: calc(10px + env(safe-area-inset-left, 0px));
     width: auto;
     bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Native Lichess Portrait Docked Match Strip — leaves the entire center board 100% unobstructed! */
+  body.lichess-mode .clock-unit {
+    left: calc(8px + env(safe-area-inset-left, 0px));
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    width: auto;
+    top: calc(86px + env(safe-area-inset-top, 0px));
+    border-radius: 7px;
+  }
+  body.lichess-mode .clock-unit .unit-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  body.lichess-mode .clock-unit .seat-row {
+    padding: 5px 7px;
+    border-bottom: 1px solid var(--border);
+  }
+  body.lichess-mode .clock-unit #player-top {
+    border-right: 1px solid var(--border);
+  }
+  body.lichess-mode .clock-unit .seat-elo { display: none; }
+  body.lichess-mode .clock-unit .seat-name { font-size: 11.5px; }
+  body.lichess-mode .clock-unit .seat-clock { font-size: 12px; min-width: 48px; padding: 2px 4px; }
+  body.lichess-mode .clock-unit .unit-footer {
+    grid-column: 1 / -1;
+    padding: 4px 8px;
   }
 }

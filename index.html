@@ -11,7 +11,7 @@
   <title>Crownbreaker — 3D Lichess War-Table</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
@@ -205,13 +205,24 @@
   <!-- Floating Zen Restore Button -->
   <button id="btn-exit-zen" class="key-btn zen-restore hidden">Exit Zen (Z)</button>
 
-  <!-- Floating Game-Over Quick Action Bar (Instant Rematch / Review / New Match!) -->
+  <!-- Floating Game-Over Quick Action Bar (Instant Rematch / Accuracy Report / Review / New Match!) -->
   <div id="gameover-bar" class="gameover-bar hidden">
     <span id="gameover-title" class="gameover-title">Match Concluded</span>
     <div class="gameover-actions">
-      <button id="btn-rematch" class="key-btn accent-key">Rematch</button>
+      <button id="btn-game-summary" class="key-btn accent-key">Accuracy</button>
+      <button id="btn-rematch" class="key-btn">Rematch</button>
       <button id="btn-review-game" class="key-btn">Review</button>
-      <button id="btn-gameover-new" class="key-btn">New Match</button>
+      <button id="btn-gameover-new" class="key-btn">New</button>
+    </div>
+  </div>
+
+  <!-- Floating Blunder Retry Trainer Strip -->
+  <div id="blunder-bar" class="gameover-bar blunder-bar hidden">
+    <span id="blunder-prompt" class="gameover-title">Retry Blunder #1</span>
+    <div class="gameover-actions">
+      <button id="btn-blunder-hint" class="key-btn">Hint</button>
+      <button id="btn-blunder-skip" class="key-btn">Skip</button>
+      <button id="btn-blunder-exit" class="key-btn danger">Done</button>
     </div>
   </div>
 
@@ -274,7 +285,10 @@
       <div class="spark-card" title="Click anywhere on the curve to jump to that move">
         <div class="spark-top">
           <span class="label-sm">Advantage Curve</span>
-          <button id="btn-branch-here" class="mini-key accent-key hidden">Branch Here</button>
+          <div class="notice-btns">
+            <button id="btn-ledger-summary" class="mini-key">Accuracy</button>
+            <button id="btn-branch-here" class="mini-key accent-key hidden">Branch Here</button>
+          </div>
         </div>
         <svg id="eval-sparkline" class="eval-sparkline" viewBox="0 0 260 44" preserveAspectRatio="none">
           <line x1="0" y1="22" x2="260" y2="22" stroke="#34373f" stroke-dasharray="3,3" stroke-width="1"/>
@@ -458,7 +472,7 @@
         <button id="btn-oauth-pkce" class="key-btn accent-key full lg">Sign in with Lichess (OAuth2)</button>
         <div class="sep-label"><span>or Personal Access Token</span></div>
         <p class="muted-note">
-          <a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:read&scopes[]=challenge:write&scopes[]=puzzle:read&description=Aether+Chess+3D" target="_blank" rel="noopener">Create a pre-scoped Lichess token ↗</a>
+          <a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:read&scopes[]=challenge:write&scopes[]=puzzle:read&description=Crownbreaker" target="_blank" rel="noopener">Create a pre-scoped Lichess token ↗</a>
         </p>
         <div class="row-2">
           <input id="pat-input" type="password" class="input-field" placeholder="Paste your Lichess personal access token" />
@@ -482,7 +496,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 2.2 Settings</h2>
+        <h2>Crownbreaker 2.3 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 
@@ -596,6 +610,37 @@
             <label class="toggle-row"><input id="qol-fps" type="checkbox" /> <span>Show Live FPS / Hz Counter</span></label>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Post-Game Accuracy Report & Blunder Trainer -->
+  <div id="modal-summary" class="modal-backdrop hidden">
+    <div class="sheet-modal wide summary-sheet">
+      <div class="modal-head">
+        <h2>Match Accuracy & Analysis</h2>
+        <button class="close-x" data-close="modal-summary">✕</button>
+      </div>
+      <div class="summary-scores">
+        <div class="acc-card">
+          <div class="acc-side"><span class="stone white"></span><span id="sum-white-name">White</span></div>
+          <div id="sum-white-acc" class="acc-pct">--%</div>
+          <div class="acc-bar"><div id="sum-white-bar" class="acc-bar-fill" style="width:0%"></div></div>
+        </div>
+        <div class="acc-card">
+          <div class="acc-side"><span class="stone black"></span><span id="sum-black-name">Black</span></div>
+          <div id="sum-black-acc" class="acc-pct">--%</div>
+          <div class="acc-bar"><div id="sum-black-bar" class="acc-bar-fill" style="width:0%"></div></div>
+        </div>
+      </div>
+      <div id="sum-breakdown" class="sum-breakdown"></div>
+      <div id="sum-blunders-wrap" class="sub-card">
+        <div class="label-sm">Key Mistakes & Blunders (Click to Inspect)</div>
+        <div id="sum-blunders-list" class="ongoing-list"></div>
+      </div>
+      <div class="row-2">
+        <button id="btn-retry-blunders" class="key-btn accent-key full lg">Retry My Blunders</button>
+        <button id="btn-summary-close" class="key-btn full lg" data-close="modal-summary">Back to Board</button>
       </div>
     </div>
   </div>

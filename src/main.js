@@ -64,6 +64,7 @@ class AetherChessApp {
     this.tvChannel = 'top';
     this.puzzleState = null;
     this.puzzleStreak = 0;
+    this.blunderRetry = null;
     this.cinemaState = { playing: false, timer: null, moves: [], index: 0, speed: 1.1 };
 
     // Initialize 3D War-Table Scene
@@ -417,6 +418,20 @@ class AetherChessApp {
   }
 
   async boot() {
+    // Native Android OAuth2 PKCE deep-link callback bridge (crownbreaker://oauth?code=...)
+    window.__crownbreakerOAuthCallback = async (callbackUrl) => {
+      try {
+        const ok = await this.lichess.handleOAuthCallbackUrl(callbackUrl);
+        if (ok && this.lichess.account) {
+          this.ui.hideModal('modal-auth');
+          this.onLichessConnected(this.lichess.account);
+          this.ui.toast(`Signed into Lichess as ${this.lichess.account.username}`);
+        }
+      } catch (err) {
+        this.ui.toast(`Lichess OAuth error: ${err.message}`);
+      }
+    };
+
     if (!this.tryRestoreLocalSession()) {
       this.startLocalGame({ opponent: 'ai-2', color: 'w', clockStr: '10+0', silent: true, cascade: true });
     }
@@ -955,6 +970,11 @@ class AetherChessApp {
       return;
     }
 
+    if (this.blunderRetry && this.blunderRetry.active) {
+      this.handleBlunderRetryMove(moveObj);
+      return;
+    }
+
     if (this.match.source === 'lichess' && this.match.lichessGameId) {
       const uci = moveObj.from + moveObj.to + (moveObj.promotion || '');
       const localApplied = this.applyMoveAnimated({
@@ -1024,6 +1044,7 @@ class AetherChessApp {
   // ==================== GAME MODES ====================
 
   startLocalGame({ opponent = 'ai-2', color = 'w', clockStr = '10+0', silent = false, cascade = true }) {
+    if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'play';
     this.ui.setModeUI('play');
 
@@ -1077,6 +1098,7 @@ class AetherChessApp {
   // ==================== LICHESS LIVE BOARD API ====================
 
   joinLichessGame(gameId) {
+    if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'play';
     this.ui.setModeUI('play');
     this.resetBoardState(null, { cascade: true });
@@ -1171,6 +1193,7 @@ class AetherChessApp {
   // ==================== ZERO-AUTH LICHESS TV ====================
 
   async startLichessTV(channel = 'top') {
+    if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'tv';
     this.tvChannel = channel;
     this.ui.setModeUI('tv');
@@ -1304,6 +1327,7 @@ class AetherChessApp {
   // ==================== OFFICIAL LICHESS PUZZLES ====================
 
   async startPuzzleMode(next = false) {
+    if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'puzzle';
     this.ui.setModeUI('puzzle');
     this.resetBoardState(null, { cascade: false });
@@ -1421,6 +1445,7 @@ class AetherChessApp {
   // ==================== CINEMA IMMORTAL ARCHIVES ====================
 
   startCinemaMode(gameId = null) {
+    if (this.blunderRetry) this.exitBlunderRetry();
     this.mode = 'cinema';
     this.ui.setModeUI('cinema');
     const game = CLASSIC_GAMES.find((g) => g.id === gameId) || CLASSIC_GAMES[0];
@@ -1517,6 +1542,229 @@ class AetherChessApp {
     this.ui.toast(`Branched into Sandbox from Ply ${this.viewPly}`);
   }
 
+  // ==================== POST-GAME ACCURACY REPORT & BLUNDER TRAINER ====================
+
+  computeGameAnalysis() {
+    const winPct = (cp) => 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1500, Math.min(1500, cp)))) - 1);
+    const stats = {
+      w: { accSum: 0, count: 0, great: 0, good: 0, inacc: 0, mistake: 0, blunder: 0 },
+      b: { accSum: 0, count: 0, great: 0, good: 0, inacc: 0, mistake: 0, blunder: 0 },
+    };
+    const blunders = [];
+    const replay = this.initialFen ? new Chess(this.initialFen) : new Chess();
+
+    for (let i = 0; i < this.moveHistory.length; i++) {
+      const mv = this.moveHistory[i];
+      const fenBefore = replay.fen();
+      replay.move({ from: mv.from, to: mv.to, promotion: mv.promotion });
+
+      const cpBefore = this.evalHistory[i] ?? 0;
+      const cpAfter = this.evalHistory[i + 1] ?? cpBefore;
+      const side = mv.color;
+      const wBefore = side === 'w' ? winPct(cpBefore) : 100 - winPct(cpBefore);
+      const wAfter = side === 'w' ? winPct(cpAfter) : 100 - winPct(cpAfter);
+      const winDrop = Math.max(0, wBefore - wAfter);
+      const cpDrop = side === 'w' ? (cpBefore - cpAfter) : (cpAfter - cpBefore);
+
+      const moveAcc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * winDrop) - 3.1669));
+      const s = stats[side];
+      s.accSum += moveAcc;
+      s.count++;
+
+      let kind = 'good';
+      if (winDrop >= 18 || cpDrop >= 260) {
+        s.blunder++;
+        kind = 'blunder';
+      } else if (winDrop >= 10 || cpDrop >= 145) {
+        s.mistake++;
+        kind = 'mistake';
+      } else if (winDrop >= 5.5 || cpDrop >= 75) {
+        s.inacc++;
+        kind = 'inacc';
+      } else if (wAfter - wBefore >= 6 && i >= 4) {
+        s.great++;
+        kind = 'great';
+      } else {
+        s.good++;
+      }
+
+      if (kind === 'blunder' || kind === 'mistake') {
+        blunders.push({
+          ply: i + 1,
+          moveNo: Math.floor(i / 2) + 1,
+          side,
+          san: mv.san,
+          from: mv.from,
+          to: mv.to,
+          kind,
+          cpBefore,
+          cpAfter,
+          cpDrop: Math.round(cpDrop),
+          fenBefore,
+        });
+      }
+    }
+
+    return {
+      whiteAcc: stats.w.count ? Math.round((stats.w.accSum / stats.w.count) * 10) / 10 : 100,
+      blackAcc: stats.b.count ? Math.round((stats.b.accSum / stats.b.count) * 10) / 10 : 100,
+      stats,
+      blunders,
+    };
+  }
+
+  openGameSummary() {
+    if (this.moveHistory.length === 0) {
+      this.ui.toast('Play a few moves first to generate an Accuracy Report.');
+      return;
+    }
+    const report = this.computeGameAnalysis();
+    const { whiteAcc, blackAcc, stats, blunders } = report;
+
+    document.getElementById('sum-white-name').textContent = this.match.white.name || 'White';
+    document.getElementById('sum-black-name').textContent = this.match.black.name || 'Black';
+    document.getElementById('sum-white-acc').textContent = `${whiteAcc.toFixed(1)}%`;
+    document.getElementById('sum-black-acc').textContent = `${blackAcc.toFixed(1)}%`;
+    document.getElementById('sum-white-bar').style.width = `${whiteAcc}%`;
+    document.getElementById('sum-black-bar').style.width = `${blackAcc}%`;
+
+    const rows = [
+      ['Great / Sharp (!)', stats.w.great, stats.b.great, 'great'],
+      ['Good Moves', stats.w.good, stats.b.good, ''],
+      ['Inaccuracies (?!)', stats.w.inacc, stats.b.inacc, 'inacc'],
+      ['Mistakes (?)', stats.w.mistake, stats.b.mistake, 'mistake'],
+      ['Blunders (??)', stats.w.blunder, stats.b.blunder, 'blunder'],
+    ];
+    document.getElementById('sum-breakdown').innerHTML = rows
+      .map(([lbl, wv, bv, cls]) => `<span class="sum-val-l">${wv}</span><span class="sum-lbl ${cls}">${lbl}</span><span class="sum-val-r">${bv}</span>`)
+      .join('');
+
+    const myColor = this.match.source === 'local-human' ? null : this.match.myColor;
+    const myBlunders = myColor ? blunders.filter((b) => b.side === myColor) : blunders;
+    const listEl = document.getElementById('sum-blunders-list');
+    listEl.innerHTML = '';
+
+    if (blunders.length === 0) {
+      listEl.innerHTML = '<div class="muted-note">Clean game! No major mistakes or blunders detected.</div>';
+    } else {
+      for (const b of blunders.slice(0, 8)) {
+        const row = document.createElement('div');
+        row.className = 'ongoing-item';
+        const tag = b.kind === 'blunder' ? '??' : '?';
+        row.innerHTML = `<span>${b.moveNo}.${b.side === 'b' ? '..' : ''} <strong>${b.san}${tag}</strong> (${b.side === 'w' ? 'White' : 'Black'})</span><span style="color:var(--danger)">-${(b.cpDrop / 100).toFixed(1)}</span>`;
+        row.addEventListener('click', () => {
+          this.ui.hideModal('modal-summary');
+          this.jumpToPly(b.ply);
+        });
+        listEl.appendChild(row);
+      }
+    }
+
+    const retryBtn = document.getElementById('btn-retry-blunders');
+    if (myBlunders.length > 0) {
+      retryBtn.disabled = false;
+      retryBtn.textContent = `Retry My Blunders (${myBlunders.length})`;
+      retryBtn.onclick = () => {
+        this.ui.hideModal('modal-summary');
+        this.startBlunderRetry(myBlunders);
+      };
+    } else {
+      retryBtn.disabled = true;
+      retryBtn.textContent = 'No Blunders to Retry!';
+      retryBtn.onclick = null;
+    }
+
+    this.ui.showModal('modal-summary');
+  }
+
+  startBlunderRetry(items) {
+    if (!items || items.length === 0) return;
+    this.blunderRetry = { active: true, items, index: 0, fixed: 0, checking: false };
+    document.getElementById('gameover-bar').classList.add('hidden');
+    this.loadBlunderDrillStep();
+  }
+
+  loadBlunderDrillStep() {
+    if (!this.blunderRetry || !this.blunderRetry.active) return;
+    const { items, index, fixed } = this.blunderRetry;
+    if (index >= items.length) {
+      this.exitBlunderRetry();
+      this.ui.showBanner('DRILL COMPLETE', `Repaired ${fixed}/${items.length} Blunders!`, 2600);
+      this.sound.playGameOver(true);
+      this.scene.vfx.spawnVictoryFireworks();
+      return;
+    }
+    const cur = items[index];
+    this.mode = 'sandbox';
+    this.ui.setModeUI('sandbox');
+    this.match.source = 'sandbox';
+    this.resetBoardState(cur.fenBefore, { cascade: false });
+    this.orientation = cur.side;
+    this.scene.setOrientation(cur.side, false);
+    this.scene.setHintArrow(null, null);
+
+    const bar = document.getElementById('blunder-bar');
+    const prompt = document.getElementById('blunder-prompt');
+    bar.classList.remove('hidden');
+    prompt.textContent = `Blunder ${index + 1}/${items.length}: You played ${cur.san} — Find a stronger move!`;
+    this.ui.toast(`Move ${cur.moveNo}: Avoid ${cur.san} and find a stronger strike!`);
+  }
+
+  async handleBlunderRetryMove(moveObj) {
+    if (!this.blunderRetry || this.blunderRetry.checking) return;
+    const cur = this.blunderRetry.items[this.blunderRetry.index];
+    if (moveObj.from === cur.from && moveObj.to === cur.to) {
+      this.sound.playIllegal();
+      this.ui.toast(`That was your original ${cur.san} — try a better move!`);
+      this.scene.triggerShake(0.15);
+      return;
+    }
+
+    this.blunderRetry.checking = true;
+    const prevFen = this.chess.fen();
+    this.applyMoveAnimated({ from: moveObj.from, to: moveObj.to, promotion: moveObj.promotion });
+
+    try {
+      const reply = await findBestLocalMove(Chess, this.chess.fen(), 3, { timeBudgetMs: 360, useBook: false });
+      const evalAfter = reply && typeof reply.evalCp === 'number' ? reply.evalCp : evaluatePosition(this.chess);
+      const improved = cur.side === 'w'
+        ? evalAfter >= cur.cpAfter + 90 || evalAfter >= cur.cpBefore - 85
+        : evalAfter <= cur.cpAfter - 90 || evalAfter <= cur.cpBefore + 85;
+
+      if (improved) {
+        this.blunderRetry.fixed++;
+        this.sound.playPromote(moveObj.to);
+        this.ui.showBanner('BLUNDER FIXED!', `${moveObj.san} saves the position!`, 1400);
+        this.blunderRetry.index++;
+        setTimeout(() => {
+          if (this.blunderRetry) {
+            this.blunderRetry.checking = false;
+            this.loadBlunderDrillStep();
+          }
+        }, 1100);
+      } else {
+        this.sound.playIllegal();
+        this.ui.toast(`${moveObj.san} still loses advantage — try another move or tap Hint!`);
+        setTimeout(() => {
+          if (!this.blunderRetry) return;
+          this.chess = new Chess(prevFen);
+          this.moveHistory = [];
+          this.viewPly = 0;
+          this.scene.syncPosition(this.chess.board(), { cascade: false });
+          this.refreshHUD();
+          this.blunderRetry.checking = false;
+        }, 700);
+      }
+    } catch {
+      this.blunderRetry.checking = false;
+    }
+  }
+
+  exitBlunderRetry() {
+    this.blunderRetry = null;
+    document.getElementById('blunder-bar').classList.add('hidden');
+  }
+
   // ==================== COMMAND PALETTE ====================
 
   openCommandPalette() {
@@ -1527,6 +1775,7 @@ class AetherChessApp {
       { label: 'Watch Lichess TV (Blitz)', category: 'Lichess', run: () => this.startLichessTV('blitz') },
       { label: 'Solve Official Lichess Daily Puzzle', category: 'Lichess', run: () => this.startPuzzleMode(false) },
       { label: 'Connect / Manage Lichess Account', category: 'Lichess', run: () => this.ui.showModal('modal-auth') },
+      { label: 'Post-Game Accuracy Report & Blunder Trainer', category: 'Analysis', run: () => this.openGameSummary() },
       { label: 'Lichess Locked Flat Mode (Board Never Moves)', category: 'View', run: () => this.setVisualEngineMode('lichess') },
       { label: 'Lock / Unlock Board Camera [L]', category: 'View', run: () => this.toggleCameraLock() },
       { label: 'Songs of Conquest — Toggle HD-2D Pixel Mode [X]', category: 'HD-2D', run: () => this.togglePixelConquestMode() },
@@ -1758,7 +2007,21 @@ class AetherChessApp {
       this.ui.toast(`Threat Radar ${this.settings.showThreatRadar ? 'ON' : 'OFF'}`);
     });
 
-    // Floating Game-Over Action Bar (Instant Rematch / Review / New Match)
+    // Floating Game-Over Action Bar (Accuracy Report / Instant Rematch / Review / New Match)
+    document.getElementById('btn-game-summary').addEventListener('click', () => this.openGameSummary());
+    document.getElementById('btn-ledger-summary').addEventListener('click', () => this.openGameSummary());
+    document.getElementById('btn-blunder-hint').addEventListener('click', () => this.showBestMoveHint());
+    document.getElementById('btn-blunder-skip').addEventListener('click', () => {
+      if (this.blunderRetry) {
+        this.blunderRetry.index++;
+        this.blunderRetry.checking = false;
+        this.loadBlunderDrillStep();
+      }
+    });
+    document.getElementById('btn-blunder-exit').addEventListener('click', () => {
+      this.exitBlunderRetry();
+      this.ui.toast('Exited Blunder Trainer');
+    });
     document.getElementById('btn-rematch').addEventListener('click', () => {
       const opp = this.match.source === 'local-human' ? 'human' : `ai-${this.match.aiLevel || 2}`;
       const nextColor = this.match.myColor === 'w' ? 'b' : 'w';

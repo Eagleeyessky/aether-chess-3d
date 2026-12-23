@@ -48,8 +48,20 @@ if (fs.existsSync(manifestPath)) {
       '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />'
     );
   }
+  // Add deep-link intent-filter for native Lichess OAuth2 PKCE callback (crownbreaker://oauth)
+  if (!m.includes('android:scheme="crownbreaker"')) {
+    const oauthIntent = `
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="crownbreaker" android:host="oauth" />
+            </intent-filter>
+        </activity>`;
+    m = m.replace(/<\/activity>/, oauthIntent);
+  }
   fs.writeFileSync(manifestPath, m);
-  console.log('Updated AndroidManifest.xml with Android 13 Game Mode, largeHeap, Predictive Back, and VIBRATE.');
+  console.log('Updated AndroidManifest.xml with Android 13 Game Mode, largeHeap, Predictive Back, OAuth deep-link, and VIBRATE.');
 }
 
 // 4. Write True 120Hz Android 13 Immersive MainActivity.java
@@ -58,13 +70,16 @@ fs.mkdirSync(path.dirname(mainActPath), { recursive: true });
 
 const mainActJava = `package com.crownbreaker.chess;
 
+import android.content.Intent;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
@@ -73,15 +88,40 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import org.json.JSONObject;
 
 public class MainActivity extends BridgeActivity {
     private long lastBackPressMs = 0L;
+    private String pendingOAuthUrl = null;
+
+    private class CrownbreakerNativeBridge {
+        @JavascriptInterface
+        public void openExternalUrl(String url) {
+            runOnUiThread(() -> {
+                try {
+                    Intent browserIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    browserIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(browserIntent);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         enableFlagshipDisplayMode();
         registerAndroid13BackHandler();
+        captureOAuthIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureOAuthIntent(intent);
+        deliverPendingOAuth();
     }
 
     @Override
@@ -102,6 +142,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         requestHighestRefreshRate();
         applyImmersiveSystemBars();
+        deliverPendingOAuth();
     }
 
     @Override
@@ -116,6 +157,7 @@ public class MainActivity extends BridgeActivity {
     private void tuneWebViewFor120Hz() {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView wv = this.bridge.getWebView();
+            wv.addJavascriptInterface(new CrownbreakerNativeBridge(), "CrownbreakerNative");
             wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             wv.setVerticalScrollBarEnabled(false);
@@ -126,7 +168,27 @@ public class MainActivity extends BridgeActivity {
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            deliverPendingOAuth();
         }
+    }
+
+    private void captureOAuthIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data != null && "crownbreaker".equals(data.getScheme()) && "oauth".equals(data.getHost())) {
+            pendingOAuthUrl = data.toString();
+        }
+    }
+
+    private void deliverPendingOAuth() {
+        if (pendingOAuthUrl == null || this.bridge == null || this.bridge.getWebView() == null) return;
+        final String urlToSend = pendingOAuthUrl;
+        pendingOAuthUrl = null;
+        WebView wv = this.bridge.getWebView();
+        wv.postDelayed(() -> wv.evaluateJavascript(
+            "(function(){ if(typeof window.__crownbreakerOAuthCallback==='function'){ window.__crownbreakerOAuthCallback(" + JSONObject.quote(urlToSend) + "); } })()",
+            null
+        ), 280);
     }
 
     private void enableFlagshipDisplayMode() {
