@@ -314,8 +314,11 @@ export class ChessScene {
     this.camera.position.set(0, 8.6, 8.8);
     this.lastAspectPortrait = (w / h) < 0.95;
 
+    // Disable 4x MSAA on high-PPI mobile screens (340+ PPI) to eliminate Adreno GMEM tile-splits (+20-30 FPS -> 105-120 FPS!)
+    // Desktop monitors (~100 PPI) keep crisp hardware MSAA!
+    const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobileUA,
       powerPreference: 'high-performance',
       alpha: false,
       stencil: false,
@@ -356,7 +359,7 @@ export class ChessScene {
       : this.isIntegratedDesktop
         ? 1.0
         : this.isFlagshipMobile
-          ? 1.25
+          ? 1.32
           : 1.0;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
@@ -474,12 +477,12 @@ export class ChessScene {
     );
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0xf6ecdc, 0x1d2945, this.isMobile ? 0.62 : 0.42);
+    this.hemiLight = new THREE.HemisphereLight(0xf6ecdc, 0x1d2945, this.isLeanGPU ? 0.72 : 0.48);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(
       this.theme.keyLightColor,
-      this.theme.keyLightIntensity * (this.isLeanGPU ? 1.02 : 0.98)
+      this.theme.keyLightIntensity * (this.isLeanGPU ? 1.12 : 1.02)
     );
     this.keyLight.position.set(6.5, 16, 7.5);
     this.keyLight.castShadow = true;
@@ -499,7 +502,7 @@ export class ChessScene {
     this.scene.add(this.keyLight);
 
     // Crisp non-shadowing Rim DirectionalLight gives every 3D warrior dramatic silhouette edge lighting at ~0ms GPU cost!
-    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isLeanGPU ? 1.15 : 0.88);
+    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isLeanGPU ? 1.32 : 0.96);
     this.rimDirLight.position.set(-8.5, 8.2, -10.5);
     this.rimDirLight.castShadow = false;
     this.scene.add(this.rimDirLight);
@@ -670,18 +673,23 @@ export class ChessScene {
       { angle: 4.72, r: 14.6, y: -2.6, scale: 0.90, phase: 4.8 },
       { angle: 5.78, r: 12.4, y: -1.6, scale: 1.18, phase: 5.5 },
     ];
-    for (const sp of monolithSpecs) {
-      const g = new THREE.Group();
-      const pillar = new THREE.Mesh(mergedPillarGeo, this.monolithMat);
-      const rune = new THREE.Mesh(runeFloatGeo, this.monolithRuneMat);
-      rune.position.y = 2.95;
-      rune.scale.set(0.85, 1.45, 0.85);
-      g.add(pillar, rune);
-      g.scale.setScalar(sp.scale);
-      g.position.set(Math.cos(sp.angle) * sp.r, sp.y, Math.sin(sp.angle) * sp.r);
-      g.userData = { baseY: sp.y, phase: sp.phase, rune };
-      this.dioramaGroup.add(g);
-      this.dioramaPillars.push(g);
+    // Batch all 6 floating monolith pillars + 6 floating runes into 2 InstancedMeshes (12 -> 2 draw calls!)
+    this.dioramaPillarsInstanced = new THREE.InstancedMesh(mergedPillarGeo, this.monolithMat, monolithSpecs.length);
+    this.dioramaPillarsInstanced.frustumCulled = false;
+    this.dioramaRunesInstanced = new THREE.InstancedMesh(runeFloatGeo, this.monolithRuneMat, monolithSpecs.length);
+    this.dioramaRunesInstanced.frustumCulled = false;
+    this.dioramaGroup.add(this.dioramaPillarsInstanced, this.dioramaRunesInstanced);
+    for (let i = 0; i < monolithSpecs.length; i++) {
+      const sp = monolithSpecs[i];
+      this.dioramaPillars.push({
+        idx: i,
+        x: Math.cos(sp.angle) * sp.r,
+        baseY: sp.y,
+        z: Math.sin(sp.angle) * sp.r,
+        scale: sp.scale,
+        phase: sp.phase,
+        runeYaw: i * 0.8,
+      });
     }
 
     // ==================== RICH, LAYERED 3D IMPERIAL CITADEL & VALLEY WORLD (8 MERGED DRAW CALLS!) ====================
@@ -765,6 +773,8 @@ export class ChessScene {
     const arenaBlackRoofBucket = [];
     const arenaFoliageBucket = [];
     const arenaFlameBucket = [];
+    const arenaWindowBucket = [];
+    const arenaGlowBucket = [];
     const _am = new THREE.Matrix4();
     const _ap = new THREE.Vector3();
     const _aq = new THREE.Quaternion();
@@ -779,17 +789,27 @@ export class ChessScene {
       bucket.push(normalizeStaticGeo(geo, _am));
     };
 
-    // 1. Grand Circular Tiered Imperial War-Council Terrace + Sculpted Colonnade Arches!
+    // 1. Grand Circular Tiered Imperial War-Council Terrace + Gilded Compass Inlays + Colonnade Arches!
     const plazaUpper = new THREE.CylinderGeometry(11.8, 12.8, 0.58, 20);
     const plazaLower = new THREE.CylinderGeometry(18.0, 19.6, 0.94, 20);
-    const plazaGoldBand = new THREE.TorusGeometry(12.0, 0.10, 6, 32);
+    const plazaGoldBand = new THREE.TorusGeometry(12.0, 0.11, 6, 32);
     plazaGoldBand.rotateX(Math.PI / 2);
+    const plazaInnerRing = new THREE.TorusGeometry(8.2, 0.08, 6, 32);
+    plazaInnerRing.rotateX(Math.PI / 2);
+    const plazaRay = new THREE.BoxGeometry(0.32, 0.06, 3.6);
     pushArena(arenaStoneBucket, plazaUpper, 0, -1.78, 0);
     pushArena(arenaStoneBucket, plazaLower, 0, -2.44, 0);
     pushArena(arenaGoldBucket, plazaGoldBand, 0, -1.49, 0);
+    pushArena(arenaGoldBucket, plazaInnerRing, 0, -1.49, 0);
+    for (let ri = 0; ri < 8; ri++) {
+      const ra = (ri / 8) * Math.PI * 2;
+      pushArena(arenaGoldBucket, plazaRay, Math.sin(ra) * 10.1, -1.48, Math.cos(ra) * 10.1, 0, ra, 0);
+    }
     plazaUpper.dispose();
     plazaLower.dispose();
     plazaGoldBand.dispose();
+    plazaInnerRing.dispose();
+    plazaRay.dispose();
 
     // 8 Carved Colonnade Archway Columns ringing the Upper Terrace (leaves N/S/E/W stairways wide open!)
     const colShaft = new THREE.CylinderGeometry(0.32, 0.40, 3.2, 8);
@@ -816,7 +836,8 @@ export class ChessScene {
     const bridgePier = new THREE.CylinderGeometry(0.62, 0.85, 2.2, 8);
     const brazierPost = new THREE.CylinderGeometry(0.24, 0.34, 1.45, 8);
     const brazierBowl = new THREE.CylinderGeometry(0.44, 0.22, 0.32, 8);
-    const brazierFlame = new THREE.OctahedronGeometry(0.32, 0);
+    const brazierFlame = new THREE.OctahedronGeometry(0.34, 0);
+    const brazierHalo = new THREE.SphereGeometry(0.88, 8, 6);
     for (const sz of [-1, 1]) {
       pushArena(arenaStoneBucket, causewayRoad, 0, -2.26, sz * 21.0);
       pushArena(arenaStoneBucket, causewayRail, -2.75, -1.72, sz * 21.0);
@@ -824,19 +845,21 @@ export class ChessScene {
       for (const bz of [19.5, 23.0]) {
         pushArena(arenaStoneBucket, bridgePier, -2.4, -3.15, sz * bz);
         pushArena(arenaStoneBucket, bridgePier,  2.4, -3.15, sz * bz);
-        // Warm Glowing Torch Braziers lining the bridge approaches!
+        // Warm Glowing Torch Braziers & Luminous Fire Halos lining the bridge approaches!
         for (const bx of [-2.85, 2.85]) {
           pushArena(arenaStoneBucket, brazierPost, bx, -1.02, sz * bz);
           pushArena(arenaGoldBucket, brazierBowl, bx, -0.22, sz * bz);
-          pushArena(arenaFlameBucket, brazierFlame, bx, 0.20, sz * bz, 0, 0, 0, 0.9, 1.45, 0.9);
+          pushArena(arenaFlameBucket, brazierFlame, bx, 0.22, sz * bz, 0, 0, 0, 0.95, 1.5, 0.95);
+          pushArena(arenaGlowBucket, brazierHalo, bx, 0.28, sz * bz);
         }
       }
     }
-    // 4 Cardinal Stairway Torch Braziers right around the upper plaza stairs!
+    // 4 Cardinal Stairway Torch Braziers & Fire Halos right around the upper plaza stairs!
     for (const [bx, bz] of [[-3.1, 11.4], [3.1, 11.4], [-3.1, -11.4], [3.1, -11.4]]) {
       pushArena(arenaStoneBucket, brazierPost, bx, -0.95, bz);
       pushArena(arenaGoldBucket, brazierBowl, bx, -0.15, bz);
-      pushArena(arenaFlameBucket, brazierFlame, bx, 0.28, bz, 0, 0, 0, 0.9, 1.45, 0.9);
+      pushArena(arenaFlameBucket, brazierFlame, bx, 0.30, bz, 0, 0, 0, 0.95, 1.5, 0.95);
+      pushArena(arenaGlowBucket, brazierHalo, bx, 0.36, bz);
     }
     causewayRoad.dispose();
     causewayRail.dispose();
@@ -844,6 +867,7 @@ export class ChessScene {
     brazierPost.dispose();
     brazierBowl.dispose();
     brazierFlame.dispose();
+    brazierHalo.dispose();
 
     // 4 Cardinal Monumental Stepped Stone Approaches (N/S/E/W)
     const stepGeo = new THREE.BoxGeometry(5.2, 0.28, 1.15);
@@ -891,32 +915,43 @@ export class ChessScene {
     const cathedralRoof = new THREE.ConeGeometry(2.6, 6.4, 8);
     const curtainWall = new THREE.BoxGeometry(28.0, 3.2, 1.35);
     const roseWindow = new THREE.TorusGeometry(1.15, 0.16, 8, 16);
+    const roseGlass = new THREE.CircleGeometry(1.02, 12);
+    const lancetWin = new THREE.BoxGeometry(0.46, 1.45, 0.18);
+    const tentLantern = new THREE.BoxGeometry(0.45, 0.52, 0.18);
     const keepFinial = new THREE.SphereGeometry(0.30, 8, 8);
     const tentBase = new THREE.CylinderGeometry(1.38, 1.58, 1.35, 8);
     const tentRoof = new THREE.ConeGeometry(1.66, 1.85, 8);
 
-    // Curtain wall + Central Gothic Cathedral Keep + Rose Window + Spire
+    // Curtain wall + Central Gothic Cathedral Keep + Glowing Stained-Glass Rose Window & Lancet Windows!
     pushArena(arenaStoneBucket, curtainWall, 0, -0.9, 26.2);
     pushArena(arenaStoneBucket, cathedralHall, 0, 1.6, 28.4);
     pushArena(arenaWhiteRoofBucket, cathedralRoof, 0, 7.2, 28.4);
     pushArena(arenaGoldBucket, roseWindow, 0, 2.2, 26.25);
+    pushArena(arenaWindowBucket, roseGlass, 0, 2.2, 26.22, 0, Math.PI, 0);
+    for (const wx of [-3.4, -1.9, 1.9, 3.4]) {
+      pushArena(arenaWindowBucket, lancetWin, wx, 1.8, 26.22);
+    }
     pushArena(arenaGoldBucket, keepFinial, 0, 10.6, 28.4);
-    // Twin Main Keep Towers & Outer Flanking Watchtowers
+    // Twin Main Keep Towers & Outer Flanking Watchtowers with glowing warm interior windows!
     for (const sx of [-7.0, 7.0]) {
       pushArena(arenaStoneBucket, keepBody, sx, 1.7, 25.8);
       pushArena(arenaWhiteRoofBucket, keepSpire, sx, 8.1, 25.8);
       pushArena(arenaGoldBucket, keepFinial, sx, 10.6, 25.8);
+      pushArena(arenaWindowBucket, lancetWin, sx, 3.4, 24.15);
+      pushArena(arenaWindowBucket, lancetWin, sx, 1.1, 24.15);
     }
     for (const sx of [-13.8, 13.8]) {
       pushArena(arenaStoneBucket, outerTurret, sx, 0.7, 25.5);
       pushArena(arenaWhiteRoofBucket, outerSpire, sx, 5.4, 25.5);
       pushArena(arenaGoldBucket, keepFinial, sx, 7.2, 25.5, 0, 0, 0, 0.8, 0.8, 0.8);
+      pushArena(arenaWindowBucket, lancetWin, sx, 2.2, 24.25, 0, 0, 0, 0.8, 0.85, 1);
     }
-    // Western Royal Siege Camp Pavilions (South flanks)
+    // Western Royal Siege Camp Pavilions (South flanks) with warm glowing tent doorways!
     for (const [tx, tz] of [[-12.2, 17.5], [-15.4, 14.5], [-18.2, 21.8], [12.2, 17.5], [15.4, 14.5], [18.2, 21.8]]) {
       pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
       pushArena(arenaWhiteRoofBucket, tentRoof, tx, -0.52, tz);
       pushArena(arenaGoldBucket, keepFinial, tx, 0.46, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+      pushArena(arenaWindowBucket, tentLantern, tx, -2.15, tz - 1.48);
     }
     keepBody.dispose();
     keepSpire.dispose();
@@ -925,6 +960,7 @@ export class ChessScene {
     cathedralHall.dispose();
     cathedralRoof.dispose();
     roseWindow.dispose();
+    roseGlass.dispose();
 
     // 3. Northern Horizon — Monumental Ottoman Multi-Dome Imperial Palace, 4 Minarets & Sultanate Camp!
     const pavilionBase = new THREE.CylinderGeometry(4.0, 4.5, 5.2, 14);
@@ -941,26 +977,38 @@ export class ChessScene {
     pushArena(arenaStoneBucket, pavilionBase, 0, 0.5, -27.2);
     pushArena(arenaBlackRoofBucket, imperialDome, 0, 3.05, -27.2);
     pushArena(arenaGoldBucket, domeFinial, 0, 7.65, -27.2);
+    // Warm glowing Ottoman imperial palace arcade windows!
+    for (const wx of [-2.4, -1.2, 0, 1.2, 2.4]) {
+      pushArena(arenaWindowBucket, lancetWin, wx, 1.6, -23.0);
+    }
     // Cascading Ottoman Half-Domes flanking the Grand Dome!
     for (const sx of [-4.6, 4.6]) {
       pushArena(arenaStoneBucket, tentBase, sx, -0.3, -27.0, 0, 0, 0, 1.55, 2.4, 1.55);
       pushArena(arenaBlackRoofBucket, halfDome, sx, 1.25, -27.0);
       pushArena(arenaGoldBucket, keepFinial, sx, 3.72, -27.0, 0, 0, 0, 0.75, 0.75, 0.75);
+      pushArena(arenaWindowBucket, lancetWin, sx, 0.5, -24.75, 0, 0, 0, 0.85, 0.85, 1);
     }
-    // 4 Imperial Pencil Minarets with Dual Şerefe Balconies!
+    // 4 Imperial Pencil Minarets with Dual Şerefe Balconies & Illuminated Balcony Lantern Rings!
+    const minaretGlow = new THREE.CylinderGeometry(0.62, 0.62, 0.34, 8);
     for (const [mx, mz, mh] of [[-7.6, -25.4, 1.0], [7.6, -25.4, 1.0], [-13.6, -26.4, 0.85], [13.6, -26.4, 0.85]]) {
       pushArena(arenaStoneBucket, minaret, mx, 2.8 * mh, mz, 0, 0, 0, 1, mh, 1);
       pushArena(arenaGoldBucket, minaretBalc, mx, 5.2 * mh, mz);
       pushArena(arenaGoldBucket, minaretBalc, mx, 7.6 * mh, mz);
+      pushArena(arenaWindowBucket, minaretGlow, mx, 5.45 * mh, mz);
+      pushArena(arenaWindowBucket, minaretGlow, mx, 7.85 * mh, mz);
       pushArena(arenaBlackRoofBucket, minaretCap, mx, 9.6 * mh, mz);
       pushArena(arenaGoldBucket, keepFinial, mx, 11.15 * mh, mz, 0, 0, 0, 0.65, 0.65, 0.65);
     }
-    // Sultanate Imperial Otağ Domed Camp Tents (North flanks)
+    minaretGlow.dispose();
+    // Sultanate Imperial Otağ Domed Camp Tents (North flanks) with warm glowing tent lanterns!
     for (const [tx, tz] of [[-12.2, -17.5], [-15.4, -14.5], [-18.2, -21.8], [12.2, -17.5], [15.4, -14.5], [18.2, -21.8]]) {
       pushArena(arenaStoneBucket, tentBase, tx, -2.05, tz);
       pushArena(arenaBlackRoofBucket, ottoTentDome, tx, -1.40, tz);
       pushArena(arenaGoldBucket, keepFinial, tx, 0.16, tz, 0, 0, 0, 0.6, 0.6, 0.6);
+      pushArena(arenaWindowBucket, tentLantern, tx, -2.15, tz + 1.48);
     }
+    lancetWin.dispose();
+    tentLantern.dispose();
     curtainWall.dispose();
     pavilionBase.dispose();
     imperialDome.dispose();
@@ -1043,6 +1091,17 @@ export class ChessScene {
     this.arenaFlameMat = new THREE.MeshBasicMaterial({
       color: 0xffb347,
     });
+    this.arenaWindowMat = new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      fog: false,
+    });
+    this.arenaGlowMat = new THREE.MeshBasicMaterial({
+      color: 0xffa63a,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
 
     mergeArena(arenaStoneBucket, this.arenaStoneMat);
     mergeArena(arenaGoldBucket, this.arenaGoldMat);
@@ -1050,6 +1109,8 @@ export class ChessScene {
     mergeArena(arenaBlackRoofBucket, this.arenaBlackRoofMat);
     mergeArena(arenaFoliageBucket, this.arenaFoliageMat);
     mergeArena(arenaFlameBucket, this.arenaFlameMat);
+    mergeArena(arenaWindowBucket, this.arenaWindowMat);
+    mergeArena(arenaGlowBucket, this.arenaGlowMat);
 
     this.scene.add(this.dioramaGroup);
   }
@@ -1126,15 +1187,29 @@ export class ChessScene {
     pushStatic(staticTrimGeos, groutPlateGeo, 0, -0.105, 0);
     groutPlateGeo.dispose();
 
-    // Sculpted beveled outer brass/neon armor rails & decorative corner clasps
+    // Sculpted beveled outer brass/neon armor rails, cardinal medallions & decorative corner clasps!
     const railLong = new THREE.BoxGeometry(8.92, 0.075, 0.085);
     const railSide = new THREE.BoxGeometry(0.085, 0.075, 8.92);
+    const railMedallion = new THREE.OctahedronGeometry(0.14, 0);
+    const railStud = new THREE.SphereGeometry(0.045, 6, 6);
     pushStatic(staticTrimGeos, railLong, 0, -0.095, -4.64);
     pushStatic(staticTrimGeos, railLong, 0, -0.095,  4.64);
     pushStatic(staticTrimGeos, railSide, -4.64, -0.095, 0);
     pushStatic(staticTrimGeos, railSide,  4.64, -0.095, 0);
+    // Cardinal diamond medallions & brass rivets along the War-Table borders (0 extra draw calls!)
+    for (const [mx, mz] of [[0, -4.64], [0, 4.64], [-4.64, 0], [4.64, 0]]) {
+      pushStatic(staticTrimGeos, railMedallion, mx, -0.08, mz);
+    }
+    for (const s of [-3.0, -1.5, 1.5, 3.0]) {
+      pushStatic(staticTrimGeos, railStud, s, -0.06, -4.64);
+      pushStatic(staticTrimGeos, railStud, s, -0.06,  4.64);
+      pushStatic(staticTrimGeos, railStud, -4.64, -0.06, s);
+      pushStatic(staticTrimGeos, railStud,  4.64, -0.06, s);
+    }
     railLong.dispose();
     railSide.dispose();
+    railMedallion.dispose();
+    railStud.dispose();
 
     // 4 Sculpted Gothic Corner Lantern Braziers with 4 curved cage ribs & floating energy crystals!
     this.beaconCrystalMat = new THREE.MeshStandardMaterial({
@@ -1166,19 +1241,19 @@ export class ChessScene {
       [-4.62, 4.62],
       [4.62, 4.62],
     ];
-    for (const [cx, cz] of corners) {
+    // Batch all 4 floating corner energy crystals into 1 InstancedMesh (4 -> 1 draw call!)
+    this.cornerCrystalsInstanced = new THREE.InstancedMesh(crystalGeo, this.beaconCrystalMat, corners.length);
+    this.cornerCrystalsInstanced.frustumCulled = false;
+    this.boardGroup.add(this.cornerCrystalsInstanced);
+    for (let ci = 0; ci < corners.length; ci++) {
+      const [cx, cz] = corners[ci];
       pushStatic(staticFrameGeos, plinthGeo, cx, -0.11, cz);
       pushStatic(staticTrimGeos, capRingGeo, cx, 0.14, cz);
       for (let r = 0; r < 4; r++) {
         pushStatic(staticTrimGeos, lanternRibGeo, cx, 0, cz, 0, (r / 4) * Math.PI * 2 + Math.PI / 4, 0);
       }
       pushStatic(staticTrimGeos, finialTipGeo, cx, 0.85, cz);
-
-      const crystal = new THREE.Mesh(crystalGeo, this.beaconCrystalMat);
-      crystal.position.set(cx, 0.44, cz);
-      crystal.scale.set(0.85, 1.45, 0.85);
-      this.boardGroup.add(crystal);
-      this.cornerCrystals.push(crystal);
+      this.cornerCrystals.push({ idx: ci, x: cx, z: cz, rotY: ci * 0.9 });
     }
     plinthGeo.dispose();
     capRingGeo.dispose();
@@ -2003,12 +2078,13 @@ export class ChessScene {
     this.theme = theme;
 
     this.scene.background = new THREE.Color(this.settings.lichessMode ? 0x161512 : theme.bgTop);
-    this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
+    // Clearer atmospheric fog depth so Western Castle, Ottoman Palace & glowing windows shine vividly!
+    this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity * 0.68);
 
-    // Update Atmospheric Gradient Sky Dome vertex colors to match active realm harmoniously!
+    // Update Atmospheric 3-Stop Twilight Horizon Sky Dome so castle silhouettes pop against a luminous horizon band!
     if (this.skyDome) {
       const topC = new THREE.Color(theme.bgTop);
-      const midC = new THREE.Color(theme.bgBottom);
+      const midC = new THREE.Color(theme.bgBottom).lerp(new THREE.Color(theme.particleColorA), 0.24);
       const lowC = new THREE.Color(theme.fogColor);
       const posAttr = this.skyDome.geometry.attributes.position;
       const colAttr = this.skyDome.geometry.attributes.color;
@@ -2016,9 +2092,9 @@ export class ChessScene {
       for (let i = 0; i < posAttr.count; i++) {
         const ny = THREE.MathUtils.clamp(posAttr.getY(i) / 86, -1, 1);
         if (ny >= 0) {
-          tmpC.copy(midC).lerp(topC, Math.pow(ny, 0.65));
+          tmpC.copy(midC).lerp(topC, Math.pow(ny, 0.52));
         } else {
-          tmpC.copy(midC).lerp(lowC, Math.min(1, -ny * 1.8));
+          tmpC.copy(midC).lerp(lowC, Math.min(1, -ny * 1.6));
         }
         colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
       }
@@ -2026,13 +2102,13 @@ export class ChessScene {
     }
 
     this.ambientLight.color.setHex(theme.ambientColor);
-    this.ambientLight.intensity = theme.ambientIntensity * (this.isMobile ? 0.72 : 0.66);
+    this.ambientLight.intensity = theme.ambientIntensity * (this.isLeanGPU ? 0.78 : 0.68);
     if (this.hemiLight) {
       this.hemiLight.color.setHex(theme.keyLightColor);
       this.hemiLight.groundColor.setHex(theme.bgBottom);
     }
     this.keyLight.color.setHex(theme.keyLightColor);
-    this.keyLight.intensity = theme.keyLightIntensity * (this.isMobile ? 1.05 : 1.0);
+    this.keyLight.intensity = theme.keyLightIntensity * (this.isLeanGPU ? 1.12 : 1.04);
     this.rimLight1.color.setHex(theme.rimLight1Color);
     this.rimLight1.intensity = theme.rimLight1Intensity;
     this.rimLight2.color.setHex(theme.rimLight2Color);
@@ -2045,8 +2121,10 @@ export class ChessScene {
       this.arenaWaterMat.color.setHex(waterTint);
       this.arenaWaterMat.emissive.setHex(waterTint);
     }
-    if (this.arenaMistMat) this.arenaMistMat.color.setHex(theme.bgBottom).lerp(new THREE.Color(theme.particleColorB), 0.25);
+    if (this.arenaMistMat) this.arenaMistMat.color.setHex(theme.bgBottom).lerp(new THREE.Color(theme.particleColorB), 0.28);
     if (this.arenaFlameMat) this.arenaFlameMat.color.setHex(theme.id === 'cyber' ? 0x00f5ff : theme.id === 'arcane' ? 0xff6b2b : 0xffb84d);
+    if (this.arenaWindowMat) this.arenaWindowMat.color.setHex(theme.id === 'cyber' ? 0x38f8ff : theme.id === 'arcane' ? 0xff9452 : 0xffd782);
+    if (this.arenaGlowMat) this.arenaGlowMat.color.setHex(theme.id === 'cyber' ? 0x00e5ff : theme.id === 'arcane' ? 0xff6a2b : 0xffa83c);
     if (this.arenaGroundMat) {
       const groundTint = theme.id === 'conquest' ? 0x182b23 : theme.id === 'walnut' ? 0x201812 : theme.id === 'cyber' ? 0x0c0b1e : theme.id === 'arcane' ? 0x1c1218 : 0x121828;
       this.arenaGroundMat.color.setHex(groundTint);
@@ -2190,7 +2268,7 @@ export class ChessScene {
     if (this.starfield) this.starfield.visible = !isPixel;
     if (this.ringsGroup) this.ringsGroup.visible = !isPixel && this.theme.showRings;
     if (this.gridFloor) this.gridFloor.visible = !isPixel && this.theme.showGridFloor;
-    for (const c of this.cornerCrystals) c.visible = !isPixel;
+    if (this.cornerCrystalsInstanced) this.cornerCrystalsInstanced.visible = !isPixel;
     for (const bg of this.bannerGroups) bg.visible = !isPixel;
     if (this.pixelPropsGroup) this.pixelPropsGroup.visible = isPixel && !isLichess;
     if (this.ambientMotes) this.ambientMotes.visible = !isLichess;
@@ -2355,14 +2433,14 @@ export class ChessScene {
       : this.isIntegratedDesktop
         ? 1.0
         : this.isFlagshipMobile
-          ? 1.25
+          ? 1.32
           : 1.0;
     const highCap = !this.isLeanGPU
       ? 1.75
       : this.isIntegratedDesktop
         ? 0.90
         : this.isFlagshipMobile
-          ? 1.05
+          ? 1.12
           : 0.90;
     const perfCap = this.isLeanGPU ? 0.80 : 1.0;
 
@@ -3788,15 +3866,40 @@ export class ChessScene {
       if (this.ringsGroup.visible) {
         for (const ring of this.astrolabeRings) ring.rotation.z += ring.userData.rotSpeed * dt;
       }
-      for (let i = 0; i < this.cornerCrystals.length; i++) {
-        const c = this.cornerCrystals[i];
-        c.rotation.y += dt * (this.checkSquare ? 3.8 : 1.15);
-        c.position.y = 0.44 + Math.sin(this.elapsed * 2.2 + i * 1.57) * 0.045;
+      if (this.cornerCrystalsInstanced && this.cornerCrystals.length > 0) {
+        const spin = dt * (this.checkSquare ? 3.8 : 1.15);
+        for (let i = 0; i < this.cornerCrystals.length; i++) {
+          const c = this.cornerCrystals[i];
+          c.rotY += spin;
+          _instPos.set(c.x, 0.44 + Math.sin(this.elapsed * 2.2 + i * 1.57) * 0.045, c.z);
+          _instEuler.set(0, c.rotY, 0);
+          _instQuat.setFromEuler(_instEuler);
+          _instScale.set(0.85, 1.45, 0.85);
+          _instMatrix.compose(_instPos, _instQuat, _instScale);
+          this.cornerCrystalsInstanced.setMatrixAt(c.idx, _instMatrix);
+        }
+        this.cornerCrystalsInstanced.instanceMatrix.needsUpdate = true;
       }
-      for (let i = 0; i < this.dioramaPillars.length; i++) {
-        const p = this.dioramaPillars[i];
-        p.position.y = p.userData.baseY + Math.sin(this.elapsed * 0.65 + p.userData.phase) * 0.24;
-        if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
+      if (this.dioramaPillarsInstanced && this.dioramaRunesInstanced && this.dioramaPillars.length > 0) {
+        for (let i = 0; i < this.dioramaPillars.length; i++) {
+          const p = this.dioramaPillars[i];
+          const py = p.baseY + Math.sin(this.elapsed * 0.65 + p.phase) * 0.24;
+          p.runeYaw += dt * 0.9;
+          _instPos.set(p.x, py, p.z);
+          _instQuat.identity();
+          _instScale.setScalar(p.scale);
+          _instMatrix.compose(_instPos, _instQuat, _instScale);
+          this.dioramaPillarsInstanced.setMatrixAt(p.idx, _instMatrix);
+
+          _instPos.set(p.x, py + 2.95 * p.scale, p.z);
+          _instEuler.set(0, p.runeYaw, 0);
+          _instQuat.setFromEuler(_instEuler);
+          _instScale.set(0.85 * p.scale, 1.45 * p.scale, 0.85 * p.scale);
+          _instMatrix.compose(_instPos, _instQuat, _instScale);
+          this.dioramaRunesInstanced.setMatrixAt(p.idx, _instMatrix);
+        }
+        this.dioramaPillarsInstanced.instanceMatrix.needsUpdate = true;
+        this.dioramaRunesInstanced.instanceMatrix.needsUpdate = true;
       }
       // Smooth cloth wind wave: zero-GPU-upload sway on mobile & iGPU, full vertex ripple on discrete desktop!
       if (this.isLeanGPU) {

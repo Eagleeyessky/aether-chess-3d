@@ -511,7 +511,7 @@ export function createTileMaterialMaps(style, isLight) {
   return pack;
 }
 
-// Brushed Damascus & Engraved Steel Armor Normal + Roughness Map Pack for Warrior Pieces
+// Brushed Damascus, Hammered Relief & Engraved Filigree Normal + Roughness + Brocade Cloth Pack for 3D Warriors
 export function createArmorMaps() {
   if (textureCache.has('armor_pbr')) return textureCache.get('armor_pbr');
   const size = 512;
@@ -529,30 +529,60 @@ export function createArmorMaps() {
 
   hctx.fillStyle = '#808080';
   hctx.fillRect(0, 0, size, size);
-  rctx.fillStyle = '#505050';
+  rctx.fillStyle = '#525252';
   rctx.fillRect(0, 0, size, size);
 
   // Fine directional brushed forged-steel grain
   for (let y = 0; y < size; y += 2) {
-    const v = 114 + Math.floor(rand() * 28);
+    const v = 112 + Math.floor(rand() * 32);
     hctx.fillStyle = `rgb(${v},${v},${v})`;
     hctx.fillRect(0, y, size, 1);
-    const rv = 58 + Math.floor(rand() * 44);
+    const rv = 56 + Math.floor(rand() * 44);
     rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
     rctx.fillRect(0, y, size, 2);
   }
 
-  // Subtle Damascus wave striations & hammered micro-dimples
-  hctx.strokeStyle = 'rgba(176,176,176,0.28)';
-  hctx.lineWidth = 2;
-  for (let i = -size; i < size * 2; i += 22) {
+  // Hammered micro-dimples for hand-forged museum miniature feel
+  for (let i = 0; i < 420; i++) {
+    const dx = rand() * size;
+    const dy = rand() * size;
+    const dr = 3 + rand() * 7;
+    const g = hctx.createRadialGradient(dx, dy, 0.5, dx, dy, dr);
+    const bright = rand() > 0.45 ? 'rgba(195,195,195,0.22)' : 'rgba(62,62,62,0.24)';
+    g.addColorStop(0, bright);
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    hctx.fillStyle = g;
+    hctx.fillRect(dx - dr, dy - dr, dr * 2, dr * 2);
+  }
+
+  // Damascus wave striations + subtle engraved Gothic diamond filigree lattice
+  hctx.strokeStyle = 'rgba(186,186,186,0.34)';
+  hctx.lineWidth = 2.2;
+  for (let i = -size; i < size * 2; i += 20) {
     hctx.beginPath();
     hctx.moveTo(i, 0);
     hctx.bezierCurveTo(i + 40, size * 0.33, i - 30, size * 0.66, i + 50, size);
     hctx.stroke();
   }
+  hctx.strokeStyle = 'rgba(54,54,54,0.30)';
+  hctx.lineWidth = 1.6;
+  const step = 64;
+  for (let i = -size; i < size * 2; i += step) {
+    hctx.beginPath(); hctx.moveTo(i, 0); hctx.lineTo(i + size, size); hctx.stroke();
+    hctx.beginPath(); hctx.moveTo(i + size, 0); hctx.lineTo(i, size); hctx.stroke();
+  }
 
-  const normalMap = heightCanvasToNormalTexture(heightCanvas, 1.85, false);
+  // Subtle embossed plate rivet dots at filigree intersections
+  for (let y = 0; y < size; y += step) {
+    for (let x = 0; x < size; x += step) {
+      hctx.fillStyle = 'rgba(225,225,225,0.45)';
+      hctx.beginPath();
+      hctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      hctx.fill();
+    }
+  }
+
+  const normalMap = heightCanvasToNormalTexture(heightCanvas, 2.25, false);
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
   normalMap.repeat.set(3, 3);
@@ -562,7 +592,33 @@ export function createArmorMaps() {
   roughnessMap.wrapT = THREE.RepeatWrapping;
   roughnessMap.repeat.set(3, 3);
 
-  const pack = { normalMap, roughnessMap };
+  // Woven Royal Brocade / Velvet Normal Map for warrior capes, tabards, kaftans & gowns!
+  const bSize = 256;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = bSize;
+  bCanvas.height = bSize;
+  const bctx = bCanvas.getContext('2d');
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, bSize, bSize);
+  for (let y = 0; y < bSize; y += 4) {
+    for (let x = 0; x < bSize; x += 4) {
+      const weave = (((x >> 2) + (y >> 2)) & 1) ? 168 : 92;
+      bctx.fillStyle = `rgb(${weave},${weave},${weave})`;
+      bctx.fillRect(x, y, 3, 3);
+    }
+  }
+  bctx.strokeStyle = 'rgba(215,215,215,0.42)';
+  bctx.lineWidth = 2;
+  for (let i = -bSize; i < bSize * 2; i += 32) {
+    bctx.beginPath(); bctx.moveTo(i, 0); bctx.lineTo(i + bSize, bSize); bctx.stroke();
+    bctx.beginPath(); bctx.moveTo(i + bSize, 0); bctx.lineTo(i, bSize); bctx.stroke();
+  }
+  const clothNormalMap = heightCanvasToNormalTexture(bCanvas, 1.75, false);
+  clothNormalMap.wrapS = THREE.RepeatWrapping;
+  clothNormalMap.wrapT = THREE.RepeatWrapping;
+  clothNormalMap.repeat.set(4, 4);
+
+  const pack = { normalMap, roughnessMap, clothNormalMap };
   textureCache.set('armor_pbr', pack);
   return pack;
 }

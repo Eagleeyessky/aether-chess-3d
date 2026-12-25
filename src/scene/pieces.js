@@ -238,9 +238,13 @@ function getWhitePawnBlueprint() {
   const chinStrap = new THREE.TorusGeometry(0.098, 0.012, 6, 14, Math.PI);
   const beard = new THREE.ConeGeometry(0.056, 0.088, 8);
 
-  // Split royal blue infantry tabard front/back + leather belt & buckle + hip pouch
+  // Split royal blue infantry tabard front/back + layered Gothic faulds + leather belt & hip scabbard
   const tabardFront = new THREE.BoxGeometry(0.165, 0.24, 0.036);
   const tabardBack = new THREE.BoxGeometry(0.175, 0.24, 0.036);
+  const fauldRing = new THREE.TorusGeometry(0.184, 0.015, 6, 18);
+  const nasalBar = new THREE.BoxGeometry(0.018, 0.11, 0.022);
+  const hipScabbard = new THREE.CylinderGeometry(0.018, 0.011, 0.34, 6);
+  const pauldronStud = new THREE.SphereGeometry(0.016, 6, 6);
   const belt = new THREE.TorusGeometry(0.174, 0.021, 8, 22);
   const buckle = new THREE.BoxGeometry(0.058, 0.054, 0.038);
   const pouch = new THREE.BoxGeometry(0.072, 0.078, 0.054);
@@ -306,10 +310,16 @@ function getWhitePawnBlueprint() {
       { geo: helmBrim, pos: [0, 0.88, 0], mat: 'armor' },
       { geo: helmBand, pos: [0, 0.90, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
       { geo: helmCrest, pos: [0, 1.00, 0], mat: 'accent' },
+      { geo: nasalBar, pos: [0, 0.855, 0.128], mat: 'accent' },
       { geo: chinStrap, pos: [0, 0.81, 0.02], rot: [Math.PI, 0, 0], mat: 'accent' },
-      // Pauldrons
+      // Layered Gothic waist faulds & left-hip broadsword scabbard
+      { geo: fauldRing, pos: [0, 0.40, 0], rot: [Math.PI / 2, 0, 0], mat: 'armor' },
+      { geo: hipScabbard, pos: [-0.18, 0.36, -0.02], rot: [0.58, 0.12, 0.32], mat: 'accent' },
+      // Studded Gothic Pauldrons
       { geo: pauldron, pos: [-0.19, 0.64, 0], rot: [0, 0, 0.52], mat: 'armor' },
       { geo: pauldron, pos: [0.19, 0.64, 0], rot: [0, 0, -0.52], mat: 'armor' },
+      { geo: pauldronStud, pos: [-0.24, 0.69, 0.04], mat: 'accent' },
+      { geo: pauldronStud, pos: [ 0.24, 0.69, 0.04], mat: 'accent' },
     ],
     rigJoints: [
       { name: 'legL', pivot: [-0.082, 0.34, 0], parts: makeLegJointParts(0.23, 'armor', 'cloth', 'accent') },
@@ -365,8 +375,11 @@ function getBlackPawnBlueprint() {
   const shirtV = new THREE.BoxGeometry(0.11, 0.20, 0.035);
   const brassButton = new THREE.SphereGeometry(0.016, 6, 6);
 
-  // Diagonal pirate leather baldric strap across chest + crimson knotted waist sash + hanging sash tail!
+  // Diagonal pirate leather baldric strap across chest + powder pouches + captain epaulettes + crimson knotted waist sash!
   const baldric = new THREE.TorusGeometry(0.192, 0.022, 8, 22);
+  const ammoPouch = new THREE.BoxGeometry(0.052, 0.058, 0.036);
+  const epaulette = new THREE.BoxGeometry(0.115, 0.028, 0.072);
+  const beltKnife = new THREE.ConeGeometry(0.018, 0.16, 4);
   const sashRing = new THREE.TorusGeometry(0.176, 0.036, 10, 22);
   const sashKnot = new THREE.SphereGeometry(0.048, 10, 8);
   const sashTailA = new THREE.BoxGeometry(0.068, 0.24, 0.028);
@@ -443,8 +456,13 @@ function getBlackPawnBlueprint() {
       { geo: brassButton, pos: [-0.086, 0.56, 0.188], mat: 'accent' },
       { geo: brassButton, pos: [ 0.092, 0.64, 0.192], mat: 'accent' },
       { geo: brassButton, pos: [ 0.086, 0.56, 0.188], mat: 'accent' },
-      // Diagonal chest baldric + crimson knotted sash + brass buckle + trailing sash tails!
+      // Diagonal chest baldric + powder pouches + captain shoulder epaulettes + crimson knotted sash + belt dirk!
       { geo: baldric, pos: [0, 0.59, 0.01], rot: [0.32, 0.12, 0.68], mat: 'accent' },
+      { geo: ammoPouch, pos: [-0.07, 0.64, 0.185], rot: [0, -0.18, 0.68], mat: 'armor' },
+      { geo: ammoPouch, pos: [ 0.04, 0.55, 0.192], rot: [0,  0.12, 0.68], mat: 'armor' },
+      { geo: epaulette, pos: [-0.195, 0.725, 0], rot: [0, 0,  0.22], mat: 'accent' },
+      { geo: epaulette, pos: [ 0.195, 0.725, 0], rot: [0, 0, -0.22], mat: 'accent' },
+      { geo: beltKnife, pos: [0.135, 0.44, 0.155], rot: [0.35, 0, -0.65], mat: 'blade' },
       { geo: sashRing, pos: [0, 0.47, 0], rot: [Math.PI / 2, 0, 0], mat: 'cloth' },
       { geo: beltBuckle, pos: [0, 0.47, 0.182], mat: 'accent' },
       { geo: sashKnot, pos: [-0.155, 0.45, 0.07], mat: 'cloth' },
@@ -560,6 +578,8 @@ function getWhiteRookBlueprint() {
   const cannonBarrel = new THREE.CylinderGeometry(0.024, 0.034, 0.24, 10);
   cannonBarrel.rotateX(Math.PI / 2);
   const gateSpike = new THREE.ConeGeometry(0.014, 0.055, 6);
+  const wallShield = new THREE.BoxGeometry(0.115, 0.145, 0.028);
+  const shieldTrim = new THREE.BoxGeometry(0.024, 0.11, 0.034);
 
   const parts = [
     { geo: body, mat: 'body' },
@@ -593,11 +613,14 @@ function getWhiteRookBlueprint() {
     parts.push({ geo: turretRoof, pos: [tx, 1.10, tz], mat: 'cloth' });
     parts.push({ geo: turretFinial, pos: [tx, 1.22, tz], mat: 'accent' });
   }
-  // 4 stone flying buttresses + glowing embrasure arrow slits
+  // 4 stone flying buttresses + glowing embrasure arrow slits + mounted royal heraldic shields!
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
     parts.push({ geo: buttressGeo, pos: [Math.cos(a) * 0.228, 0.16, Math.sin(a) * 0.228], rot: [0, -a, 0], mat: 'armor' });
     parts.push({ geo: slitGeo, pos: [Math.cos(a) * 0.244, 0.58, Math.sin(a) * 0.244], rot: [0, -a + Math.PI / 2, 0], mat: 'core' });
+    const sa = a + Math.PI / 4;
+    parts.push({ geo: wallShield, pos: [Math.cos(sa) * 0.305, 0.99, Math.sin(sa) * 0.305], rot: [0, -sa + Math.PI / 2, 0], mat: 'cloth' });
+    parts.push({ geo: shieldTrim, pos: [Math.cos(sa) * 0.312, 0.99, Math.sin(sa) * 0.312], rot: [0, -sa + Math.PI / 2, 0], mat: 'accent' });
   }
   // 8 crenellated merlons + stone machicolation corbels underneath parapet!
   for (let i = 0; i < 8; i++) {
@@ -654,8 +677,12 @@ function getBlackRookBlueprint() {
   const prowGem = new THREE.OctahedronGeometry(0.065, 0);
   const cabStud = new THREE.SphereGeometry(0.022, 6, 6);
 
-  // Armored Charioteer visible inside cab (torso + crested Ottoman/Bronze helm + face + glowing visor!)
+  // Armored Charioteer visible inside cab (torso + gilded scale pauldrons + flowing cloak + crested Ottoman helm!)
   const driverTorso = new THREE.CylinderGeometry(0.108, 0.114, 0.28, 12);
+  const driverPauldron = getPauldronGeo();
+  const driverCape = new THREE.BoxGeometry(0.24, 0.30, 0.032);
+  const prowTusk = new THREE.ConeGeometry(0.028, 0.19, 6);
+  const cabRib = new THREE.BoxGeometry(0.026, 0.50, 0.042);
   const driverHelm = new THREE.SphereGeometry(0.098, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62);
   const driverFace = new THREE.SphereGeometry(0.078, 10, 8);
   const driverSpike = new THREE.ConeGeometry(0.036, 0.16, 8);
@@ -702,8 +729,15 @@ function getBlackRookBlueprint() {
     { geo: cabStud, pos: [-0.15, 0.60, 0.26], mat: 'accent' },
     { geo: cabStud, pos: [ 0.15, 0.60, 0.26], mat: 'accent' },
     { geo: prowSpike, pos: [0, 0.56, 0.34], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-    // Armored Charioteer standing ready inside cab with raised Crescent War-Axe!
-    { geo: driverTorso, pos: [0, 0.96, -0.04], mat: 'cloth' },
+    { geo: prowTusk,  pos: [-0.14, 0.56, 0.32], rot: [Math.PI / 2 - 0.18, 0.24, 0], mat: 'blade' },
+    { geo: prowTusk,  pos: [ 0.14, 0.56, 0.32], rot: [Math.PI / 2 - 0.18, -0.24, 0], mat: 'blade' },
+    { geo: cabRib,    pos: [-0.19, 0.74, 0.22], rot: [0, 0.35, 0], mat: 'accent' },
+    { geo: cabRib,    pos: [ 0.19, 0.74, 0.22], rot: [0, -0.35, 0], mat: 'accent' },
+    // Armored Charioteer standing ready inside cab with gilded pauldrons, cloak & raised Crescent War-Axe!
+    { geo: driverTorso,    pos: [0, 0.96, -0.04], mat: 'cloth' },
+    { geo: driverCape,     pos: [0, 0.90, -0.17], rot: [0.22, 0, 0], mat: 'cloth' },
+    { geo: driverPauldron, pos: [-0.125, 1.06, -0.04], rot: [0, 0,  0.48], scale: [0.75, 0.7, 0.75], mat: 'accent' },
+    { geo: driverPauldron, pos: [ 0.125, 1.06, -0.04], rot: [0, 0, -0.48], scale: [0.75, 0.7, 0.75], mat: 'accent' },
     { geo: driverFace,  pos: [0, 1.155, -0.035], mat: 'skin' },
     { geo: driverHelm,  pos: [0, 1.185, -0.04], mat: 'armor' },
     { geo: driverSpike, pos: [0, 1.325, -0.04], mat: 'accent' },
@@ -846,13 +880,20 @@ function getWhiteKnightBlueprint() {
   const shield = new THREE.BoxGeometry(0.036, 0.33, 0.23);
   const shieldCrossV = new THREE.BoxGeometry(0.044, 0.23, 0.04);
   const shieldCrossH = new THREE.BoxGeometry(0.044, 0.04, 0.16);
+  const helmWing = new THREE.ConeGeometry(0.032, 0.18, 4);
+  const knightCape = new THREE.BoxGeometry(0.24, 0.42, 0.036);
+  const croupBarding = new THREE.SphereGeometry(0.168, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52);
 
   parts.push(
+    { geo: croupBarding, pos: [0, 0.54, -0.22], rot: [-Math.PI / 2, 0, 0], mat: 'armor' },
     { geo: riderTorso, pos: [0, 0.85, -0.02], mat: 'armor' },
+    { geo: knightCape, pos: [0, 0.80, -0.17], rot: [0.34, 0, 0], mat: 'cloth' },
     { geo: pauldron, pos: [-0.128, 0.98, -0.02], rot: [0, 0, 0.48], scale: [0.76, 0.72, 0.78], mat: 'armor' },
     { geo: pauldron, pos: [ 0.128, 0.98, -0.02], rot: [0, 0, -0.48], scale: [0.76, 0.72, 0.78], mat: 'armor' },
     { geo: riderHead, pos: [0, 1.11, -0.01], mat: 'armor' },
     { geo: helmCrown, pos: [0, 1.19, -0.01], mat: 'accent' },
+    { geo: helmWing, pos: [-0.115, 1.24, -0.03], rot: [-0.25, 0,  0.55], mat: 'accent' },
+    { geo: helmWing, pos: [ 0.115, 1.24, -0.03], rot: [-0.25, 0, -0.55], mat: 'accent' },
     { geo: visorBar, pos: [0, 1.12, 0.075], mat: 'core' },
     { geo: plume, pos: [0, 1.24, -0.10], rot: [-0.95, 0, 0], mat: 'cloth' },
     // Left heraldic heater shield with full gold cross
@@ -904,14 +945,23 @@ function getBlackKnightBlueprint() {
   const hilt = new THREE.CylinderGeometry(0.017, 0.021, 0.155, 8);
   const shashkaEar = new THREE.BoxGeometry(0.044, 0.032, 0.022);
   const scabbard = new THREE.CylinderGeometry(0.022, 0.016, 0.52, 8);
+  const quiver = new THREE.CylinderGeometry(0.042, 0.028, 0.34, 8);
+  const arrowFletch = new THREE.ConeGeometry(0.016, 0.08, 4);
+  const kindjal = new THREE.ConeGeometry(0.022, 0.18, 4);
+  const chestTassel = new THREE.ConeGeometry(0.035, 0.12, 6);
   const arm = new THREE.CylinderGeometry(0.036, 0.032, 0.24, 8);
 
   parts.push(
     { geo: saddleCloth, pos: [0, 0.56, -0.02], mat: 'cloth' },
     { geo: saddleTrim,  pos: [0, 0.47, -0.02], mat: 'accent' },
+    { geo: chestTassel, pos: [0, 0.44,  0.29], rot: [Math.PI, 0, 0], mat: 'accent' },
     { geo: riderTorso, pos: [0, 0.85, -0.03], mat: 'cloth' },
     { geo: riderBelt, pos: [0, 0.74, -0.03], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: kindjal,   pos: [0.02, 0.69, 0.11], rot: [Math.PI, 0, 0.32], mat: 'blade' },
     { geo: cloak, pos: [0, 0.82, -0.165], rot: [0.30, 0, 0], mat: 'armor' },
+    { geo: quiver, pos: [-0.12, 0.86, -0.18], rot: [0.28, 0, 0.38], mat: 'accent' },
+    { geo: arrowFletch, pos: [-0.17, 1.05, -0.14], rot: [0.28, 0, 0.38], mat: 'core' },
+    { geo: arrowFletch, pos: [-0.14, 1.06, -0.16], rot: [0.28, 0, 0.38], mat: 'cloth' },
     { geo: scabbard, pos: [-0.14, 0.72, -0.12], rot: [0.75, 0.25, 0.38], mat: 'accent' },
     // Cossack head (sculpted skin!), swooping mustache & tall shaggy Fur Papakha with drooping crimson crown!
     { geo: riderHead, pos: [0, 1.09, -0.02], mat: 'skin' },
@@ -964,6 +1014,10 @@ function getWhiteBishopBlueprint() {
   const lappet = new THREE.BoxGeometry(0.042, 0.28, 0.016);
 
   const stole = new THREE.BoxGeometry(0.14, 0.52, 0.036);
+  const hemBand = new THREE.TorusGeometry(0.248, 0.018, 6, 22);
+  const copeMorse = new THREE.OctahedronGeometry(0.044, 0);
+  const mitreFinialV = new THREE.BoxGeometry(0.020, 0.11, 0.020);
+  const mitreFinialH = new THREE.BoxGeometry(0.072, 0.020, 0.020);
   const crossV = new THREE.BoxGeometry(0.034, 0.22, 0.032);
   const crossH = new THREE.BoxGeometry(0.14, 0.034, 0.032);
   const collar = new THREE.TorusGeometry(0.178, 0.028, 8, 22);
@@ -988,14 +1042,18 @@ function getWhiteBishopBlueprint() {
       { geo: plinth, mat: 'body' },
       { geo: body, mat: 'body' },
       { geo: collar, pos: [0, 0.86, 0], rot: [Math.PI / 2, 0, 0], mat: 'cloth' },
+      { geo: copeMorse, pos: [0, 0.84, 0.188], mat: 'accent' },
+      { geo: hemBand, pos: [0, 0.33, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
       { geo: stole, pos: [0, 0.56, 0.19], rot: [-0.08, 0, 0], mat: 'cloth' },
       { geo: crossV, pos: [0, 0.69, 0.215], mat: 'accent' },
       { geo: crossH, pos: [0, 0.73, 0.215], mat: 'accent' },
       ...makeSculptedHeadParts(0.99, 0.96),
-      // Tall cleft Papal/Episcopal Mitre + trailing rear silk lappets!
+      // Tall cleft Papal/Episcopal Mitre + trailing rear silk lappets + gilded cross finial!
       { geo: mitreBand, pos: [0, 1.08, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
       { geo: mitrePeak, pos: [0, 1.09, 0.056], rot: [0.14, 0, 0], mat: 'body' },
       { geo: mitrePeak, pos: [0, 1.09, -0.056], rot: [-0.14, 0, 0], mat: 'cloth' },
+      { geo: mitreFinialV, pos: [0, 1.56, 0.095], mat: 'accent' },
+      { geo: mitreFinialH, pos: [0, 1.58, 0.095], mat: 'accent' },
       { geo: lappet, pos: [-0.055, 0.94, -0.145], rot: [0.16, 0, -0.08], mat: 'accent' },
       { geo: lappet, pos: [ 0.055, 0.94, -0.145], rot: [0.16, 0,  0.08], mat: 'accent' },
       { geo: gem, pos: [0, 1.25, 0.112], mat: 'core' },
@@ -1053,6 +1111,9 @@ function getBlackBishopBlueprint() {
   const chainSash = new THREE.TorusGeometry(0.20, 0.020, 8, 20);
   const ironCrossV = new THREE.BoxGeometry(0.036, 0.26, 0.032);
   const ironCrossH = new THREE.BoxGeometry(0.185, 0.036, 0.032);
+  const inqPauldron = getPauldronGeo();
+  const inqSpike = new THREE.ConeGeometry(0.022, 0.12, 4);
+  const ironHalo = new THREE.TorusGeometry(0.24, 0.015, 6, 16, Math.PI * 1.25);
   const sleeve = new THREE.CylinderGeometry(0.048, 0.042, 0.24, 10);
 
   // Gothic Iron-and-Brass Inquisitor Censer-Halberd Staff (barbed cage + twin crescent blades + piercing finial spike!)
@@ -1073,6 +1134,11 @@ function getBlackBishopBlueprint() {
       { geo: mantle, pos: [0, 0.56, -0.17], rot: [0.14, 0, 0], mat: 'cloth' },
       { geo: highCollar, pos: [0, 0.95, -0.02], mat: 'cloth' },
       { geo: chainSash, pos: [0, 0.52, 0], rot: [Math.PI / 2 + 0.18, 0, 0], mat: 'accent' },
+      { geo: inqPauldron, pos: [-0.22, 0.84, 0], rot: [0, 0,  0.42], scale: [1.05, 0.9, 1.05], mat: 'armor' },
+      { geo: inqPauldron, pos: [ 0.22, 0.84, 0], rot: [0, 0, -0.42], scale: [1.05, 0.9, 1.05], mat: 'armor' },
+      { geo: inqSpike, pos: [-0.26, 0.95, 0], rot: [0, 0,  0.38], mat: 'blade' },
+      { geo: inqSpike, pos: [ 0.26, 0.95, 0], rot: [0, 0, -0.38], mat: 'blade' },
+      { geo: ironHalo, pos: [0, 1.10, -0.10], rot: [0.18, 0, -0.38], mat: 'accent' },
       { geo: ironCrossV, pos: [0, 0.67, 0.205], mat: 'accent' },
       { geo: ironCrossH, pos: [0, 0.71, 0.205], mat: 'accent' },
       // Deep hooded cowl + wide inquisitor brim + iron mask + glowing crimson eyes!
@@ -1130,6 +1196,9 @@ function getWhiteQueenBlueprint() {
   const cape = new THREE.CylinderGeometry(0.20, 0.36, 0.84, 16, 1, false, Math.PI * 0.45, Math.PI * 1.1);
   const veil = new THREE.CylinderGeometry(0.12, 0.21, 0.36, 12, 1, false, Math.PI * 0.55, Math.PI * 0.9);
   const ruff = new THREE.TorusGeometry(0.158, 0.028, 8, 22);
+  const stomacher = new THREE.ConeGeometry(0.105, 0.34, 6);
+  const crownArch = new THREE.TorusGeometry(0.138, 0.015, 6, 16, Math.PI);
+  const hairCurl = new THREE.CylinderGeometry(0.032, 0.024, 0.19, 8);
   const waistBand = new THREE.TorusGeometry(0.178, 0.023, 8, 24);
   const crownBand = new THREE.TorusGeometry(0.146, 0.022, 8, 24);
   const spire = new THREE.ConeGeometry(0.036, 0.22, 6);
@@ -1154,9 +1223,14 @@ function getWhiteQueenBlueprint() {
     { geo: veil, pos: [0, 1.15, -0.05], mat: 'body' },
     { geo: waistBand, pos: [0, 0.77, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
     { geo: ruff, pos: [0, 1.11, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: stomacher, pos: [0, 0.88, 0.165], rot: [Math.PI, 0, 0], mat: 'cloth' },
     { geo: brooch, pos: [0, 0.96, 0.215], mat: 'core' },
     ...makeSculptedHeadParts(1.22, 0.98),
+    { geo: hairCurl, pos: [-0.098, 1.19, 0.01], rot: [0, 0, 0.18], mat: 'accent' },
+    { geo: hairCurl, pos: [ 0.098, 1.19, 0.01], rot: [0, 0, -0.18], mat: 'accent' },
     { geo: crownBand, pos: [0, 1.33, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: crownArch, pos: [0, 1.35, 0], mat: 'accent' },
+    { geo: crownArch, pos: [0, 1.35, 0], rot: [0, Math.PI / 2, 0], mat: 'accent' },
     { geo: brooch, pos: [0, 1.54, 0], scale: [1.1, 1.4, 1.1], mat: 'core' },
   ];
 
@@ -1236,6 +1310,10 @@ function getBlackQueenBlueprint() {
   const boqtaShaft = new THREE.CylinderGeometry(0.118, 0.074, 0.35, 16);
   const boqtaCap = new THREE.BoxGeometry(0.30, 0.098, 0.145);
   const boqtaPlume = new THREE.ConeGeometry(0.058, 0.28, 8);
+  const torqueCollar = new THREE.TorusGeometry(0.155, 0.022, 8, 20);
+  const toliDisc = new THREE.CylinderGeometry(0.055, 0.055, 0.018, 12);
+  toliDisc.rotateX(Math.PI / 2);
+  const shiiragBraid = new THREE.CylinderGeometry(0.028, 0.020, 0.34, 8);
   const pearlStrand = new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6);
   const pearlBead = new THREE.SphereGeometry(0.024, 8, 6);
   const gem = new THREE.OctahedronGeometry(0.056, 0);
@@ -1257,7 +1335,12 @@ function getBlackQueenBlueprint() {
       { geo: body, mat: 'body' },
       { geo: deelMantle, pos: [0, 0.62, 0], mat: 'cloth' },
       { geo: furCollar, pos: [0, 1.08, 0], rot: [Math.PI / 2, 0, 0], mat: 'armor' },
+      { geo: torqueCollar, pos: [0, 1.05, 0.02], rot: [Math.PI / 2 + 0.18, 0, 0], mat: 'accent' },
       { geo: sash, pos: [0, 0.78, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+      { geo: toliDisc, pos: [-0.095, 0.78, 0.195], rot: [0, -0.35, 0], mat: 'accent' },
+      { geo: toliDisc, pos: [ 0.095, 0.78, 0.195], rot: [0,  0.35, 0], mat: 'accent' },
+      { geo: shiiragBraid, pos: [-0.145, 0.94, 0.11], rot: [0.15, 0,  0.14], mat: 'cloth' },
+      { geo: shiiragBraid, pos: [ 0.145, 0.94, 0.11], rot: [0.15, 0, -0.14], mat: 'cloth' },
       { geo: shoulderPlaque, pos: [-0.215, 0.98, 0], rot: [0, 0, 0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
       { geo: shoulderPlaque, pos: [ 0.215, 0.98, 0], rot: [0, 0, -0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
       { geo: gem, pos: [0, 0.95, 0.225], mat: 'core' },
@@ -1320,6 +1403,11 @@ function getWhiteKingBlueprint() {
   const pauldron = getPauldronGeo();
   const belt = new THREE.TorusGeometry(0.242, 0.026, 8, 24);
   const crownBand = new THREE.TorusGeometry(0.186, 0.028, 10, 26);
+  const crownFleuron = new THREE.ConeGeometry(0.032, 0.14, 5);
+  const crownPearl = new THREE.SphereGeometry(0.022, 8, 6);
+  const collarOfOffice = new THREE.TorusGeometry(0.228, 0.022, 8, 22);
+  const chestSun = new THREE.OctahedronGeometry(0.068, 0);
+  const kingScabbard = new THREE.CylinderGeometry(0.022, 0.014, 0.48, 8);
   const arch = new THREE.TorusGeometry(0.176, 0.020, 8, 18, Math.PI);
   const orb = new THREE.SphereGeometry(0.070, 12, 10);
   const crossV = new THREE.BoxGeometry(0.056, 0.27, 0.044);
@@ -1343,7 +1431,10 @@ function getWhiteKingBlueprint() {
     { geo: body, mat: 'body' },
     { geo: cape, pos: [0, 0.68, -0.02], mat: 'cloth' },
     { geo: ermineMantle, pos: [0, 1.15, 0], rot: [Math.PI / 2, 0, 0], mat: 'body' },
+    { geo: collarOfOffice, pos: [0, 1.05, 0.03], rot: [Math.PI / 2 + 0.28, 0, 0], mat: 'accent' },
+    { geo: chestSun, pos: [0, 0.93, 0.265], mat: 'core' },
     { geo: belt, pos: [0, 0.76, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
+    { geo: kingScabbard, pos: [-0.26, 0.56, -0.02], rot: [0.55, 0.12, 0.36], mat: 'accent' },
     ...makeSculptedHeadParts(1.33, 1.12),
     { geo: visor, pos: [0, 1.34, 0.015], rot: [Math.PI / 2, 0, Math.PI * 0.19], mat: 'core' },
     { geo: beard, pos: [0, 1.24, 0.125], rot: [Math.PI, 0, 0], mat: 'accent' },
@@ -1358,6 +1449,21 @@ function getWhiteKingBlueprint() {
     { geo: crossV, pos: [0, 1.84, 0], mat: 'accent' },
     { geo: crossH, pos: [0, 1.87, 0], mat: 'accent' },
   ];
+  // 8 Sculpted Imperial Crown Fleurons & Pearl Diadem around the Sovereign Crown!
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    parts.push({
+      geo: crownFleuron,
+      pos: [Math.cos(a) * 0.184, 1.54, Math.sin(a) * 0.184],
+      rot: [Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22],
+      mat: 'accent',
+    });
+    parts.push({
+      geo: crownPearl,
+      pos: [Math.cos(a) * 0.205, 1.61, Math.sin(a) * 0.205],
+      mat: 'body',
+    });
+  }
 
   const res = {
     height: 2.04,
@@ -1413,6 +1519,9 @@ function getBlackKingBlueprint() {
   const turbanCap = new THREE.ConeGeometry(0.112, 0.185, 14);
   const aigretteGem = new THREE.OctahedronGeometry(0.070, 0);
   const aigrettePlume = new THREE.ConeGeometry(0.064, 0.35, 8);
+  const sidePlume = new THREE.ConeGeometry(0.044, 0.24, 6);
+  const kaftanTrim = new THREE.BoxGeometry(0.044, 0.78, 0.045);
+  const sultanShoulder = getPauldronGeo();
   const crescent = new THREE.TorusGeometry(0.080, 0.019, 8, 16, Math.PI * 1.35);
 
   // Authentic Ottoman Imperial Kilij (flared Yalman tip!) + S-curved gilded crossguard + hooked Karabela pommel + Sash Hançer Dagger!
@@ -1434,6 +1543,10 @@ function getBlackKingBlueprint() {
     { geo: hancerSheath, pos: [-0.10, 0.74, 0.285], rot: [0, 0, -1.25], mat: 'accent' },
     { geo: hancerHilt,   pos: [-0.14, 0.79, 0.292], rot: [0, 0,  0.32], mat: 'core' },
     { geo: furCollar, pos: [0, 1.15, 0], rot: [Math.PI / 2, 0, 0], mat: 'armor' },
+    { geo: sultanShoulder, pos: [-0.265, 1.07, 0], rot: [0, 0,  0.42], scale: [1.15, 0.95, 1.15], mat: 'accent' },
+    { geo: sultanShoulder, pos: [ 0.265, 1.07, 0], rot: [0, 0, -0.42], scale: [1.15, 0.95, 1.15], mat: 'accent' },
+    { geo: kaftanTrim, pos: [-0.14, 0.68, 0.268], rot: [-0.06, -0.25, 0], mat: 'accent' },
+    { geo: kaftanTrim, pos: [ 0.14, 0.68, 0.268], rot: [-0.06,  0.25, 0], mat: 'accent' },
     // 4 horizontal Ottoman gold frog-clasp braid bars
     { geo: frogBar, pos: [0, 1.06, 0.275], mat: 'accent' },
     { geo: frogBar, pos: [0, 0.98, 0.285], mat: 'accent' },
@@ -1450,6 +1563,8 @@ function getBlackKingBlueprint() {
     { geo: aigretteGem, pos: [0, 1.58, 0.275], mat: 'core' },
     { geo: crescent, pos: [0, 1.72, 0.245], rot: [0, 0, -0.45], mat: 'accent' },
     { geo: aigrettePlume, pos: [0, 1.89, 0.20], rot: [-0.24, 0, 0], mat: 'core' },
+    { geo: sidePlume, pos: [-0.08, 1.82, 0.20], rot: [-0.22, 0,  0.28], mat: 'accent' },
+    { geo: sidePlume, pos: [ 0.08, 1.82, 0.20], rot: [-0.22, 0, -0.28], mat: 'accent' },
   ];
 
   const res = {
@@ -1501,48 +1616,50 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
   const whiteBody = new MatCtor({
     color: theme.whitePieceColor,
     emissive: theme.whitePieceEmissive,
-    emissiveIntensity: 0.12,
+    emissiveIntensity: 0.10,
     metalness: theme.whitePieceMetalness,
-    roughness: Math.max(0.36, theme.whitePieceRoughness),
+    roughness: Math.max(0.34, theme.whitePieceRoughness),
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: armorMaps.roughnessMap,
-    ...stdOnly({ clearcoat: 0.18, clearcoatRoughness: 0.34 }),
+    normalScale: new THREE.Vector2(0.72, 0.72),
+    ...(isMobile ? {} : { roughnessMap: armorMaps.roughnessMap }),
+    ...stdOnly({ clearcoat: 0.22, clearcoatRoughness: 0.30 }),
   });
 
   const whiteArmor = new MatCtor({
-    color: 0xa6b3c6,
-    emissive: 0x0a0e16,
-    emissiveIntensity: 0.16,
-    metalness: 0.78,
-    roughness: 0.24,
+    color: 0xb4c2d6,
+    emissive: 0x0c121e,
+    emissiveIntensity: 0.18,
+    metalness: 0.84,
+    roughness: 0.21,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.92, 0.92),
-    ...stdOnly({ clearcoat: 0.30, clearcoatRoughness: 0.20 }),
+    normalScale: new THREE.Vector2(1.05, 1.05),
+    ...stdOnly({ clearcoat: 0.34, clearcoatRoughness: 0.18 }),
   });
 
   const whiteCloth = new THREE.MeshStandardMaterial({
     color: theme.whiteClothColor || 0x264e91,
-    emissive: 0x071226,
-    emissiveIntensity: 0.18,
-    metalness: 0.06,
-    roughness: 0.80,
+    emissive: 0x08152e,
+    emissiveIntensity: 0.22,
+    metalness: 0.10,
+    roughness: 0.72,
+    normalMap: armorMaps.clothNormalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
   });
 
   const whiteAccent = new THREE.MeshStandardMaterial({
     color: theme.whitePieceAccent,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 0.14,
-    metalness: 0.86,
-    roughness: 0.24,
+    emissiveIntensity: 0.18,
+    metalness: 0.90,
+    roughness: 0.20,
   });
 
   const whiteCore = new THREE.MeshStandardMaterial({
-    color: 0x45d4e0,
+    color: 0x5ae6f2,
     emissive: theme.whitePieceAccent,
-    emissiveIntensity: 0.72,
-    metalness: 0.18,
-    roughness: 0.16,
+    emissiveIntensity: 0.82,
+    metalness: 0.20,
+    roughness: 0.14,
   });
 
   const whiteSkin = new THREE.MeshStandardMaterial({
@@ -1555,61 +1672,63 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
 
   // Mirror-Forged Steel Blade Material (razor specular gleam + subtle Damascus micro-grain!)
   const whiteBlade = new MatCtor({
-    color: 0xdde8f8,
-    emissive: 0x1a263a,
-    emissiveIntensity: 0.24,
-    metalness: 0.94,
-    roughness: 0.14,
+    color: 0xe6f0ff,
+    emissive: 0x1e2c44,
+    emissiveIntensity: 0.28,
+    metalness: 0.96,
+    roughness: 0.12,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-    ...stdOnly({ clearcoat: 0.65, clearcoatRoughness: 0.08 }),
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    ...stdOnly({ clearcoat: 0.68, clearcoatRoughness: 0.08 }),
   });
 
   const blackBody = new MatCtor({
     color: theme.blackPieceColor,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.28,
+    emissiveIntensity: 0.36,
     metalness: theme.blackPieceMetalness,
-    roughness: Math.max(0.28, theme.blackPieceRoughness),
+    roughness: Math.max(0.26, theme.blackPieceRoughness),
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: armorMaps.roughnessMap,
-    ...stdOnly({ clearcoat: 0.28, clearcoatRoughness: 0.24 }),
+    normalScale: new THREE.Vector2(0.82, 0.82),
+    ...(isMobile ? {} : { roughnessMap: armorMaps.roughnessMap }),
+    ...stdOnly({ clearcoat: 0.32, clearcoatRoughness: 0.22 }),
   });
 
   const blackArmor = new MatCtor({
-    color: 0x556078,
+    color: 0x62708a,
     emissive: theme.blackPieceEmissive,
-    emissiveIntensity: 0.24,
-    metalness: 0.80,
-    roughness: 0.22,
+    emissiveIntensity: 0.30,
+    metalness: 0.84,
+    roughness: 0.20,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.95, 0.95),
-    ...stdOnly({ clearcoat: 0.36, clearcoatRoughness: 0.18 }),
+    normalScale: new THREE.Vector2(1.08, 1.08),
+    ...stdOnly({ clearcoat: 0.38, clearcoatRoughness: 0.16 }),
   });
 
   const blackCloth = new THREE.MeshStandardMaterial({
     color: theme.blackClothColor || 0x8e1e33,
-    emissive: 0x1e060b,
-    emissiveIntensity: 0.26,
-    metalness: 0.08,
-    roughness: 0.78,
+    emissive: 0x24070e,
+    emissiveIntensity: 0.30,
+    metalness: 0.10,
+    roughness: 0.70,
+    normalMap: armorMaps.clothNormalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
   });
 
   const blackAccent = new THREE.MeshStandardMaterial({
-    color: 0xd9963b,
-    emissive: 0x6b3f10,
-    emissiveIntensity: 0.24,
-    metalness: 0.88,
-    roughness: 0.24,
+    color: 0xe3a040,
+    emissive: 0x734210,
+    emissiveIntensity: 0.28,
+    metalness: 0.90,
+    roughness: 0.20,
   });
 
   const blackCore = new THREE.MeshStandardMaterial({
-    color: 0xff4d6d,
+    color: 0xff5a7a,
     emissive: theme.blackPieceAccent,
-    emissiveIntensity: 0.85,
-    metalness: 0.18,
-    roughness: 0.16,
+    emissiveIntensity: 0.92,
+    metalness: 0.20,
+    roughness: 0.14,
   });
 
   const blackSkin = new THREE.MeshStandardMaterial({
@@ -1622,14 +1741,14 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
 
   // Blued Damascus Steel Blade Material (gleaming high-contrast rim + Damascus steel grain!)
   const blackBlade = new MatCtor({
-    color: 0xa2b6d4,
-    emissive: 0x162236,
-    emissiveIntensity: 0.28,
-    metalness: 0.92,
-    roughness: 0.16,
+    color: 0xb2c8e8,
+    emissive: 0x1a2840,
+    emissiveIntensity: 0.32,
+    metalness: 0.94,
+    roughness: 0.14,
     normalMap: armorMaps.normalMap,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-    ...stdOnly({ clearcoat: 0.62, clearcoatRoughness: 0.10 }),
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    ...stdOnly({ clearcoat: 0.65, clearcoatRoughness: 0.09 }),
   });
 
   return {
@@ -1716,10 +1835,41 @@ function getMergedBlueprint(type, color = 'w') {
   const raw = getPieceBlueprint(type, color);
 
   if (!sharedBaseRingGeo) {
-    sharedBaseRingGeo = mobileLodEnabled
-      ? new THREE.TorusGeometry(0.355, 0.018, 6, 18)
-      : new THREE.TorusGeometry(0.355, 0.018, 10, 30);
-    sharedBaseRingGeo.rotateX(Math.PI / 2);
+    // Sculpted gilded crown collar + 8 octagonal pedestal relief studs merged into 1 base-trim geometry!
+    const normTrim = (geo) => {
+      const g = geo.index ? geo.toNonIndexed() : geo.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (!g.attributes.uv) {
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
+      for (const a of Object.keys(g.attributes)) {
+        if (a !== 'position' && a !== 'normal' && a !== 'uv') g.deleteAttribute(a);
+      }
+      return g;
+    };
+    const ringParts = [];
+    const baseTorus = mobileLodEnabled
+      ? new THREE.TorusGeometry(0.355, 0.019, 6, 18)
+      : new THREE.TorusGeometry(0.355, 0.019, 10, 30);
+    baseTorus.rotateX(Math.PI / 2);
+    ringParts.push(normTrim(baseTorus));
+    baseTorus.dispose();
+    const studGeo = new THREE.OctahedronGeometry(0.024, 0);
+    const sMat = new THREE.Matrix4();
+    const sPos = new THREE.Vector3();
+    const sQuat = new THREE.Quaternion();
+    const sScale = new THREE.Vector3(1, 0.72, 1);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const g = normTrim(studGeo);
+      sPos.set(Math.cos(a) * 0.352, 0.018, Math.sin(a) * 0.352);
+      sMat.compose(sPos, sQuat, sScale);
+      g.applyMatrix4(sMat);
+      ringParts.push(g);
+    }
+    studGeo.dispose();
+    sharedBaseRingGeo = mergeGeometries(ringParts, false);
+    ringParts.forEach((p) => p.dispose());
   }
   const ringScale = type === 'p' ? 0.93 : type === 'k' ? 1.15 : type === 'q' ? 1.09 : 1.02;
   const ringClone = sharedBaseRingGeo.index ? sharedBaseRingGeo.toNonIndexed() : sharedBaseRingGeo.clone();
