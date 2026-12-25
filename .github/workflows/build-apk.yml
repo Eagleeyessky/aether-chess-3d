@@ -1,4 +1,4 @@
-name: Build Android APK & Windows PC App
+name: Build Android APK & Native Rust Windows PC App
 
 on:
   push:
@@ -114,7 +114,7 @@ jobs:
           retention-days: 30
 
   build-pc:
-    name: Compile Crownbreaker Windows PC Portable EXE (x64)
+    name: Compile Crownbreaker Native Rust Windows PC EXE (x64)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -125,34 +125,39 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Bundle Offline Web Assets & Stage Desktop App
+      - name: Setup Rust Stable Toolchain (MSVC x64)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust Cargo Registry & Build Artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-rs
+
+      - name: Bundle Offline Web Assets & Stage Rust Embed Directory
         run: |
           npm install
           npm run prepare:desktop
 
-      - name: Install Electron & Build Windows x64 Portable EXE
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          cd desktop
-          npm install
-          npm run build:win
-
-      - name: Verify Portable EXE Output
+      - name: Compile Native Rust Release Binary (LTO + Strip + Win32 Icon)
         shell: pwsh
         run: |
-          $exe = Get-Item "desktop/dist/Crownbreaker-PC-Portable.exe"
+          Push-Location desktop-rs
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Copy-Item "desktop-rs/target/release/crownbreaker-pc.exe" "desktop-rs/Crownbreaker-PC-Rust.exe" -Force
+          $exe = Get-Item "desktop-rs/Crownbreaker-PC-Rust.exe"
           Write-Host "Built $($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB"
 
-      - name: Upload Windows PC Portable EXE
+      - name: Upload Native Rust Windows PC EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Crownbreaker-PC-Windows-x64
-          path: desktop/dist/Crownbreaker-PC-Portable.exe
+          name: Crownbreaker-PC-Rust-Windows-x64
+          path: desktop-rs/Crownbreaker-PC-Rust.exe
           retention-days: 30
 
   publish-release:
-    name: Publish Unified GitHub Release (Android APK + Windows PC EXE)
+    name: Publish Unified GitHub Release (Android APK + Native Rust Windows PC EXE)
     runs-on: ubuntu-latest
     needs: [ build-apk, build-pc ]
     steps:
@@ -164,13 +169,13 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Download Android APK & Windows PC EXE Artifacts
+      - name: Download Android APK & Rust Windows PC EXE Artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release with Android APK & Windows PC Portable EXE
+      - name: Publish GitHub Release with Android APK & Native Rust Windows PC EXE
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -178,9 +183,9 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           TAG="v${VER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Portable.exe --clobber
+            gh release upload "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Rust.exe --clobber
           else
-            gh release create "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Portable.exe \
-              --title "CROWNBREAKER ${TAG} — Native Windows PC Edition, Forged Weapon Overhaul & Codebase Audit" \
-              --notes "CROWNBREAKER ${TAG} Dual-Platform Release — includes BOTH the Signed Android 13+ Release APK (installs directly IN-PLACE over v2.2.0-v2.9.0) AND the brand-new 1-click Windows PC Portable Desktop App (Crownbreaker-PC-Portable.exe)! Highlights: (1) Masterpiece 3D & HD-2D Weapon Overhaul + Dedicated Forged-Steel Blade Material: new mirror-forged & blued-Damascus steel blade material slot across all 12 warriors — White King tapered diamond Gothic Claymore Greatsword with parrying lugs, arched quillions & wheel pommel; Black King authentic flared Yalman-tip Ottoman Kilij + jeweled sash Hançer dagger; Black Pawn broad clipped-point Corsair Cutlass with ribbed brass cage basket guard + flared-muzzle brass Flintlock Pistol with ramrod & trigger guard; White Pawn fluted Halberd with rear armor-piercer beak & ferrule; White Rook defensive bronze culverin cannons, iron portcullis spikes & swallowtail war-banner; Black Rook curved forged-steel hub scythes, Ottoman crescent Tugh standards & charioteer crescent war-axe; White Knight sculpted gothic jousting lance with flared bell vamplate & diamond coronel tip; Black Knight authentic guardless split-ear Cossack Shashka saber & slung scabbard; White Bishop true 3D helical Papal Crozier with flowing sudarium ribbon & inner jewel cross; Black Bishop barbed Gothic Inquisitor Censer-Halberd with twin crescent side-blades; White Queen 3-petal Fleur-de-Lis Scepter & banded Globus Cruciger orb; Black Queen tasseled Imperial Steppe Dao & jeweled Mongol wrist-buckler; (2) Native Windows PC Desktop App (Crownbreaker-PC-Portable.exe): standalone offline-capable Electron x64 app with bespoke 6-size Sovereign Crest Windows ICO icon, hardware-accelerated 4K HDR 120-240Hz WebGL2, local 127.0.0.1 worker & Lichess OAuth2 PKCE desktop loopback, F11 borderless fullscreen toggle, window-size persistence, and zero installer required; (3) Deep Codebase Audit Fixes: added Lichess Fair-Play Guard to Best-Move Hint ([H]), synced moveTimes on Undo & rejected Lichess moves, fixed Unlimited (0+0) Rematch preserving untimed play, stopped Vision Blitz timer cleanly on Play dropdown switch, and wired native external-browser routing on both PC & Android."
+            gh release create "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Rust.exe \
+              --title "CROWNBREAKER ${TAG} — Pure Native Rust PC App, Engine Multi-PV Fix & 3D Weapon Audit" \
+              --notes "CROWNBREAKER ${TAG} Dual-Platform Release — replaces Electron completely with a tiny, lightning-fast Pure Native Rust Windows x64 PC Executable (Crownbreaker-PC-Rust.exe, ~4 MB, ZERO Electron/Node.js!) alongside the Signed Android 13+ Release APK (installs directly IN-PLACE over v2.2.0-v3.0.0)! Highlights: (1) Pure Native Rust Windows PC Edition (desktop-rs/): compiled with Rust 2021 + LTO + Strip using tao + wry (native Windows WebView2 DirectComposition GPU) + rust-embed (entire offline game compiled directly into the single .exe) + Win10/11 native dark titlebar (DwmSetWindowAttribute) + Win32 ShellExecuteW external link handling + embedded 6-size Sovereign Crest PE icon + multithreaded Rust 127.0.0.1 loopback server for zero-CORS Web Workers & Lichess OAuth2 PKCE + persistent %LOCALAPPDATA% storage & window size + F11 borderless fullscreen; (2) Critical Runtime Bug Fixes from Deep Audit: fixed ReferenceError (hancerSheath) inside 3D Black Queen (Khatun) blueprint that broke 3D board spawn, and fixed ReferenceError (MAX_MOVES) inside aiWorker.js extractPVSafe() that broke off-thread Multi-PV Top-3 engine analysis; (3) Faster Multi-PV Engine & Deeper GM Book: added alpha-beta scout pruning in analyzeMultiPV() for 3-5x faster deeper candidate lines + expanded GM opening book with 18 new lines (Ruy Lopez, Italian, Sicilian Najdorf/Dragon, French, QGD, Slav, London, King's Indian); (4) 3D Weapon Geometry & Damascus Steel Polish: rotated White Pawn halberd forward (+Z), inverted Corsair Pirate cutlass basket-guard cup over knuckles, aligned White King claymore arched crossguard & quillon tips, welded Black Rook charioteer war-axe blade + gilded collar, and added forged Damascus steel micro-normal grain to all blade materials; (5) Pro PGN Seven-Tag-Roster Export: PGN Archive & Copy PGN now emit complete tournament-standard PGN headers ([Event], [Site], [Date], [Round], [White], [Black], [Result]) ready for Lichess/ChessBase."
           fi

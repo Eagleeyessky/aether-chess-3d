@@ -1,35 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Stage freshly bundled offline web assets (www/) & bespoke Windows ICO/PNG icons into desktop/
+// Stage freshly bundled offline web assets (www/) into desktop-rs/www/ and sync Cargo.toml version
 const root = process.cwd();
 const wwwSrc = path.join(root, 'www');
-const desktopDir = path.join(root, 'desktop');
-const wwwDst = path.join(desktopDir, 'www');
-const iconsDst = path.join(desktopDir, 'icons');
+const rustDir = path.join(root, 'desktop-rs');
+const wwwDst = path.join(rustDir, 'www');
 
 if (!fs.existsSync(wwwSrc)) {
   console.error('www/ not found! Run `npm run prepare:www` first.');
   process.exit(1);
 }
 
-// Sync version from root package.json into desktop/package.json
+// Sync version from root package.json into desktop-rs/Cargo.toml
 const rootPkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-const deskPkgPath = path.join(desktopDir, 'package.json');
-const deskPkg = JSON.parse(fs.readFileSync(deskPkgPath, 'utf8'));
-deskPkg.version = rootPkg.version;
-fs.writeFileSync(deskPkgPath, JSON.stringify(deskPkg, null, 2) + '\n', 'utf8');
+const cargoPath = path.join(rustDir, 'Cargo.toml');
+const cargoToml = fs.readFileSync(cargoPath, 'utf8');
+const updatedCargo = cargoToml.replace(/^version\s*=\s*"[^"]+"/m, `version = "${rootPkg.version}"`);
+fs.writeFileSync(cargoPath, updatedCargo, 'utf8');
 
-// Copy www/ cleanly into desktop/www/
+// Copy www/ cleanly into desktop-rs/www/ for rust-embed binary packaging
 fs.rmSync(wwwDst, { recursive: true, force: true });
 fs.cpSync(wwwSrc, wwwDst, { recursive: true });
 
-// Copy Windows icons into desktop/icons/
-fs.rmSync(iconsDst, { recursive: true, force: true });
-fs.mkdirSync(iconsDst, { recursive: true });
-for (const fname of ['icon.ico', 'icon-512.png', 'icon-192.png', 'icon.svg']) {
-  const s = path.join(root, 'icons', fname);
-  if (fs.existsSync(s)) fs.copyFileSync(s, path.join(iconsDst, fname));
-}
-
-console.log(`Prepared desktop/ for Crownbreaker PC v${rootPkg.version} (www + icons staged).`);
+console.log(`Prepared desktop-rs/ for Crownbreaker Native Rust PC v${rootPkg.version} (www staged for rust-embed).`);

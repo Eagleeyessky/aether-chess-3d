@@ -1,12 +1,12 @@
 {
   "name": "crownbreaker-chess",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Crownbreaker — 4K 3D, HD-2D & Lichess War-Table (Android & Windows PC)",
   "private": true,
   "scripts": {
     "prepare:www": "node scripts/prepare-www.mjs",
     "prepare:desktop": "npm run prepare:www && node scripts/prepare-desktop.mjs",
-    "pc:win": "npm run prepare:desktop && cd desktop && npm install && npm run build:win",
+    "pc:win": "npm run prepare:desktop && cd desktop-rs && cargo build --release",
     "android:init": "npm run prepare:www && npx cap add android",
     "android:sync": "npm run prepare:www && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease"

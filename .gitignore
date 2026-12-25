@@ -1,10 +1,8 @@
 node_modules/
 www/
 android/
-desktop/node_modules/
-desktop/dist/
-desktop/www/
-desktop/icons/
+desktop-rs/target/
+desktop-rs/www/
 *.apk
 *.exe
 .DS_Store

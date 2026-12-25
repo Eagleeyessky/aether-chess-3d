@@ -269,7 +269,7 @@ function getWhitePawnBlueprint() {
   axeShape.quadraticCurveTo(-0.075, 0.01, -0.022, -0.04);
   axeShape.closePath();
   const halberdGeo = extrudeCentered(axeShape, 0.015, 0.005, 0.004, 1, 12);
-  halberdGeo.rotateY(Math.PI / 2);
+  halberdGeo.rotateY(-Math.PI / 2);
 
   const pauldron = getPauldronGeo();
 
@@ -498,7 +498,7 @@ function getBlackPawnBlueprint() {
           { geo: hand,         pos: [0.06, -0.04, 0.17], mat: 'skin' },
           { geo: grip,         pos: [0.06, -0.02, 0.18], rot: [0.35, 0, -0.26], mat: 'cloth' },
           { geo: pommel,       pos: [0.04, -0.095, 0.155], mat: 'accent' },
-          { geo: guardCup,     pos: [0.07,  0.042, 0.205], rot: [0.35, 0, -0.26], mat: 'accent' },
+          { geo: guardCup,     pos: [0.07,  0.046, 0.205], rot: [Math.PI + 0.35, 0, -0.26], mat: 'accent' },
           { geo: knuckleBow,   pos: [0.07, -0.012, 0.215], rot: [0.35, 0.45, -0.26], mat: 'accent' },
           { geo: sideGuardBar, pos: [0.085, -0.01, 0.21], rot: [0.35, 1.05, -0.26], mat: 'accent' },
           { geo: rearQuillon,  pos: [0.055,  0.035, 0.16], rot: [-1.1, 0, 0.2], mat: 'accent' },
@@ -664,6 +664,7 @@ function getBlackRookBlueprint() {
   const pennant = getSwallowtailFlagGeo(0.26, 0.20);
   // Charioteer raised Crescent Battle-Axe!
   const driverAxeShaft = new THREE.CylinderGeometry(0.013, 0.015, 0.58, 8);
+  const driverAxeCollar = new THREE.CylinderGeometry(0.024, 0.020, 0.07, 8);
   const driverAxeBlade = getCurvedBladeGeo(0.22, 0.09, 0.055);
 
   const makeWheelParts = (sx) => {
@@ -699,8 +700,9 @@ function getBlackRookBlueprint() {
     { geo: driverHelm,  pos: [0, 1.185, -0.04], mat: 'armor' },
     { geo: driverSpike, pos: [0, 1.325, -0.04], mat: 'accent' },
     { geo: driverVisor, pos: [0, 1.175, 0.05], mat: 'core' },
-    { geo: driverAxeShaft, pos: [0.15, 1.18, 0.04], rot: [0.18, 0, -0.22], mat: 'accent' },
-    { geo: driverAxeBlade, pos: [0.21, 1.36, 0.08], rot: [0.18, Math.PI / 2, -0.35], mat: 'blade' },
+    { geo: driverAxeShaft,  pos: [0.15, 1.18, 0.04], rot: [0.18, 0, -0.22], mat: 'accent' },
+    { geo: driverAxeCollar, pos: [0.19, 1.37, 0.08], rot: [0.18, 0, -0.22], mat: 'accent' },
+    { geo: driverAxeBlade,  pos: [0.19, 1.38, 0.08], rot: [0.18, Math.PI / 2, -0.28], mat: 'blade' },
     // Twin forward war-poles & yoke
     { geo: draftPole, pos: [-0.12, 0.44, 0.35], rot: [Math.PI / 2 - 0.15, 0, 0], mat: 'accent' },
     { geo: draftPole, pos: [0.12, 0.44, 0.35], rot: [Math.PI / 2 - 0.15, 0, 0], mat: 'accent' },
@@ -1248,9 +1250,6 @@ function getBlackQueenBlueprint() {
       { geo: deelMantle, pos: [0, 0.62, 0], mat: 'cloth' },
       { geo: furCollar, pos: [0, 1.08, 0], rot: [Math.PI / 2, 0, 0], mat: 'armor' },
       { geo: sash, pos: [0, 0.78, 0], rot: [Math.PI / 2, 0, 0], mat: 'accent' },
-    // Jeweled curved Ottoman Hançer royal dagger tucked prominently into the Sultan's gold sash!
-    { geo: hancerSheath, pos: [-0.10, 0.74, 0.285], rot: [0, 0, -1.25], mat: 'accent' },
-    { geo: hancerHilt,   pos: [-0.14, 0.79, 0.292], rot: [0, 0,  0.32], mat: 'core' },
       { geo: shoulderPlaque, pos: [-0.215, 0.98, 0], rot: [0, 0, 0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
       { geo: shoulderPlaque, pos: [ 0.215, 0.98, 0], rot: [0, 0, -0.45], scale: [1.0, 0.82, 1.0], mat: 'accent' },
       { geo: gem, pos: [0, 0.95, 0.225], mat: 'core' },
@@ -1367,9 +1366,9 @@ function getWhiteKingBlueprint() {
           { geo: grip,       pos: [0.05, -0.18, 0.16], rot: [0.12, 0, -0.08], mat: 'cloth' },
           { geo: pommel,     pos: [0.038, -0.31, 0.14], rot: [0.12, 0.2, -0.08], mat: 'accent' },
           { geo: pommelGem,  pos: [0.038, -0.31, 0.158], mat: 'core' },
-          { geo: guardArch,  pos: [0.068, 0.06, 0.185], rot: [0.12, 0.2, Math.PI * 1.14], mat: 'accent' },
-          { geo: quillonTip, pos: [-0.095, -0.03, 0.145], mat: 'accent' },
-          { geo: quillonTip, pos: [ 0.228, -0.05, 0.215], mat: 'accent' },
+          { geo: guardArch,  pos: [0.068, 0.105, 0.185], rot: [0.12, 0.2, Math.PI * 1.14], mat: 'accent' },
+          { geo: quillonTip, pos: [-0.095, -0.015, 0.17], mat: 'accent' },
+          { geo: quillonTip, pos: [ 0.231, -0.018, 0.20], mat: 'accent' },
           { geo: blade,      pos: [0.064, -0.06, 0.175], rot: [0.12, 0.2, -0.08], mat: 'blade' },
           { geo: fuller,     pos: [0.088, 0.34, 0.222], rot: [0.12, 0.2, -0.08], mat: 'core' },
         ],
@@ -1546,13 +1545,15 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     roughness: 0.62,
   });
 
-  // Mirror-Forged Steel Blade Material (razor specular gleam on halberds, lances & greatswords!)
+  // Mirror-Forged Steel Blade Material (razor specular gleam + subtle Damascus micro-grain!)
   const whiteBlade = new MatCtor({
     color: 0xdde8f8,
     emissive: 0x1a263a,
     emissiveIntensity: 0.24,
     metalness: 0.94,
     roughness: 0.14,
+    normalMap: armorMaps.normalMap,
+    normalScale: new THREE.Vector2(0.22, 0.22),
     ...stdOnly({ clearcoat: 0.65, clearcoatRoughness: 0.08 }),
   });
 
@@ -1611,13 +1612,15 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     roughness: 0.60,
   });
 
-  // Blued Damascus Steel Blade Material (gleaming high-contrast rim on cutlasses, shashkas, kilij & scythes!)
+  // Blued Damascus Steel Blade Material (gleaming high-contrast rim + Damascus steel grain!)
   const blackBlade = new MatCtor({
     color: 0xa2b6d4,
     emissive: 0x162236,
     emissiveIntensity: 0.28,
     metalness: 0.92,
     roughness: 0.16,
+    normalMap: armorMaps.normalMap,
+    normalScale: new THREE.Vector2(0.22, 0.22),
     ...stdOnly({ clearcoat: 0.62, clearcoatRoughness: 0.10 }),
   });
 

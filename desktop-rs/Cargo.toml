@@ -1,0 +1,29 @@
+[package]
+name = "crownbreaker-pc"
+version = "3.1.0"
+edition = "2021"
+description = "CROWNBREAKER — Native Rust Windows PC Edition (4K 3D, HD-2D & Lichess War-Table)"
+
+[dependencies]
+tao = "0.30"
+wry = "0.47"
+rust-embed = "8"
+png = "0.17"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -240,6 +240,25 @@ const OPENING_BOOK = {
   // vs 1.c4 & 1.Nf3
   'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq': ['e7e5', 'g8f6', 'c7c5'],
   'rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq': ['d7d5', 'g8f6', 'c7c5'],
+  // Extended Grandmaster Repertoire (Ruy Lopez, Italian, Sicilian Najdorf/Dragon, QGD, King's Indian, French, London)
+  'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq': ['a7a6', 'g8f6'],
+  'r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq': ['b5a4', 'b5c6'],
+  'r1bqkbnr/1ppp1ppp/p1n5/4p3/B3P3/5N2/PPPP1PPP/RNBQK2R b KQkq': ['g8f6', 'b7b5'],
+  'r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq': ['f8c5', 'g8f6'],
+  'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq': ['c2c3', 'd2d3', 'e1g1'],
+  'r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq': ['d2d3', 'f3g5'],
+  'rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq': ['d2d4', 'f1b5'],
+  'rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq': ['g8f6'],
+  'rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq': ['a7a6', 'g7g6', 'b8c6'],
+  'rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq': ['c1e3', 'f1e2', 'c1g5'],
+  'rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/8/PPP2PPP/RNBQKBNR w KQkq': ['b1c3', 'b1d2', 'e4e5'],
+  'rnbqkbnr/ppp2ppp/4p3/3p4/3PP3/2N5/PPP2PPP/R1BQKBNR b KQkq': ['g8f6', 'f8b4'],
+  'rnbqkbnr/ppp2ppp/4p3/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq': ['b1c3', 'g1f3'],
+  'rnbqkbnr/pp2pppp/2p5/3p4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq': ['g1f3', 'b1c3'],
+  'rnbqkb1r/ppp1pppp/5n2/3p4/3P1B2/8/PPP1PPPP/RNBQKBNR b KQkq': ['c7c5', 'e7e6', 'c8f5'],
+  'rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq': ['f8g7', 'd7d5'],
+  'rnbqk2r/ppppppbp/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq': ['e2e4', 'g1f3'],
+  'rnbqk2r/ppppppbp/5np1/8/2PPP3/2N5/PP3PPP/R1BQKBNR b KQkq': ['d7d6', 'e8g8'],
 };
 
 // Persistent Engine State (reused across searches for TT warm-cache!)
@@ -1264,7 +1283,7 @@ function extractPVSafe(rootMove, maxLen = 5) {
     const nextMove = ttKeyHi[ttIdx] === hashHi ? ttMove[ttIdx] : 0;
     if (!nextMove) break;
     const pCount = generatePseudoMoves(ply, false);
-    const base = ply * MAX_MOVES;
+    const base = ply << 8;
     let found = false;
     for (let i = 0; i < pCount; i++) {
       if (moveBuf[base + i] === nextMove) {
@@ -1320,8 +1339,19 @@ function analyzeMultiPV({ fen, multiPV = 3, timeBudgetMs = 620 }) {
     for (let i = 0; i < rootMoves.length; i++) {
       const m = rootMoves[i];
       if (!makeMove(m, 0)) continue;
-      // Full-window search for top K moves so their exact scores stay ordered accurately
-      const sc = -negamax(d - 1, -INF, INF, 1, true);
+      let sc;
+      if (i < k || d <= 2) {
+        // Full-window search for top K candidate moves so their exact centipawn scores stay accurate
+        sc = -negamax(d - 1, -INF, INF, 1, true);
+      } else {
+        // Fast Multi-PV scout pruning: skip deep subtrees proven worse than the current K-th best line!
+        scored.sort((a, b) => b.sc - a.sc);
+        const kthScore = scored[k - 1].sc;
+        sc = -negamax(d - 1, -(kthScore + 1), -kthScore, 1, true);
+        if (!aborted && sc > kthScore) {
+          sc = -negamax(d - 1, -INF, -kthScore, 1, true);
+        }
+      }
       unmakeMove(m, 0);
       if (aborted) {
         iterAborted = true;

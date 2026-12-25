@@ -327,14 +327,17 @@ class AetherChessApp {
       gpuNote.textContent = `${modeLabel} • ${w}×${h} • ${pipe} • ${hz}${draws}`;
       return;
     }
+    const desktopRuntime = typeof window !== 'undefined' ? window.CrownbreakerDesktop?.runtime : null;
     const isPcDesktop = !!(typeof window !== 'undefined' && window.CrownbreakerDesktop);
-    const tier = isPcDesktop
-      ? 'Crownbreaker PC Desktop (4K HDR)'
-      : !this.scene.isMobile
-        ? 'Desktop 4K HDR'
-        : this.scene.isFlagshipMobile
-          ? '3D Direct Native AA (SD870 Fast-Path)'
-          : '3D Direct Mobile';
+    const tier = desktopRuntime === 'rust'
+      ? 'Crownbreaker PC (Native Rust + WebView2 • 4K HDR)'
+      : isPcDesktop
+        ? 'Crownbreaker PC Desktop (4K HDR)'
+        : !this.scene.isMobile
+          ? 'Desktop 4K HDR'
+          : this.scene.isFlagshipMobile
+            ? '3D Direct Native AA (SD870 Fast-Path)'
+            : '3D Direct Mobile';
     const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 26)}` : '';
     const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
     gpuNote.textContent = `${tier}${gpu} • ${hz} • ${dpr}${draws}`;
@@ -598,7 +601,7 @@ class AetherChessApp {
     this.ui.el.branchBtn.classList.toggle('hidden', this.viewPly >= this.moveHistory.length || this.moveHistory.length === 0);
 
     this.ui.el.fenBox.value = viewChess.fen();
-    this.ui.el.pgnBox.value = this.chess.pgn();
+    this.ui.el.pgnBox.value = this.buildFormattedPGN();
 
     let status = `${turn === 'w' ? 'White' : 'Black'} to move`;
     if (this.viewPly < this.moveHistory.length) {
@@ -653,6 +656,43 @@ class AetherChessApp {
       this.scene.setCandidateArrows([]);
       if (fairPlayLocked) this.renderFairPlayEngineLock();
     }
+  }
+
+  buildFormattedPGN() {
+    const now = new Date();
+    const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+    const eventName = this.match.source === 'lichess'
+      ? 'Crownbreaker Lichess Match'
+      : this.mode === 'cinema'
+        ? 'Crownbreaker Cinema Archive'
+        : 'Crownbreaker Tabletop Match';
+    const whiteName = (this.match.white?.name || 'White').replace(/"/g, "'");
+    const blackName = (this.match.black?.name || 'Black').replace(/"/g, "'");
+    let result = '*';
+    if (this.chess.isCheckmate()) {
+      result = this.chess.turn() === 'w' ? '0-1' : '1-0';
+    } else if (this.chess.isDraw() || this.chess.isStalemate()) {
+      result = '1/2-1/2';
+    }
+    const headers = [
+      `[Event "${eventName}"]`,
+      `[Site "Crownbreaker PC / Android"]`,
+      `[Date "${dateStr}"]`,
+      `[Round "-"]`,
+      `[White "${whiteName}"]`,
+      `[Black "${blackName}"]`,
+      `[Result "${result}"]`,
+    ];
+    if (this.initialFen) {
+      headers.push(`[SetUp "1"]`, `[FEN "${this.initialFen}"]`);
+    }
+    const moveTokens = [];
+    for (let i = 0; i < this.moveHistory.length; i++) {
+      if (i % 2 === 0) moveTokens.push(`${Math.floor(i / 2) + 1}.`);
+      moveTokens.push(this.moveHistory[i].san);
+    }
+    if (result !== '*') moveTokens.push(result);
+    return `${headers.join('\n')}\n\n${moveTokens.join(' ') || '*'}`;
   }
 
   isEngineTabOpen() {
@@ -2148,7 +2188,7 @@ class AetherChessApp {
       { label: 'Toggle Audio Mute [M]', category: 'Audio', run: () => this.toggleMute() },
       { label: 'Open Atelier Settings', category: 'Settings', run: () => this.ui.showModal('modal-settings') },
       { label: 'Copy Current FEN to Clipboard', category: 'Export', run: () => { navigator.clipboard?.writeText(this.getViewChess().fen()); this.ui.toast('FEN copied'); } },
-      { label: 'Copy Game PGN to Clipboard', category: 'Export', run: () => { navigator.clipboard?.writeText(this.chess.pgn()); this.ui.toast('PGN copied'); } },
+      { label: 'Copy Game PGN to Clipboard', category: 'Export', run: () => { navigator.clipboard?.writeText(this.buildFormattedPGN()); this.ui.toast('PGN copied'); } },
       ...THEME_ORDER.map((id) => ({
         label: `Realm Theme: ${THEMES[id].name}`,
         category: 'Theme',
