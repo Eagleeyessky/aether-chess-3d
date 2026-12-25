@@ -89,65 +89,116 @@ html, body {
   color: var(--ink-muted);
 }
 
-/* ==================== FLUSH LEFT-EDGE 4px ADVANTAGE GAUGE ==================== */
+/* ==================== LEFT-EDGE CHAMFERED ADVANTAGE THERMOMETER ==================== */
 .edge-eval {
   position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 6px;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  width: 14px;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  background: #16181c;
-  transition: opacity 0.25s ease;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: opacity 0.25s ease, transform 0.16s ease;
+}
+.edge-eval:hover .edge-eval-rail {
+  border-color: var(--accent);
 }
 
 .edge-eval-rail {
+  position: relative;
   flex: 1;
-  width: 100%;
+  width: 10px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #1b1f29 0%, #11131a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55), inset 0 1px 4px rgba(0, 0, 0, 0.8);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
 }
 
+.edge-eval-mid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  background: var(--accent);
+  opacity: 0.78;
+  z-index: 2;
+  pointer-events: none;
+}
+
 .edge-eval-fill {
   width: 100%;
-  background: #ece7dc;
-  transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  background: linear-gradient(180deg, #fffdf5 0%, #dfd1b4 100%);
+  transition: height 0.42s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .edge-eval-num, .edge-eval-src {
-  position: fixed;
-  left: 12px;
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--ink-muted);
+  font-weight: 700;
   pointer-events: none;
+  white-space: nowrap;
 }
-.edge-eval-num { bottom: 14px; color: var(--ink); }
-.edge-eval-src { bottom: 28px; font-size: 8.5px; opacity: 0.7; }
+.edge-eval-num {
+  font-size: 9.5px;
+  color: var(--ink);
+  background: rgba(15, 17, 23, 0.92);
+  border: 1px solid rgba(201, 156, 82, 0.36);
+  border-radius: 4px;
+  padding: 2px 5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.edge-eval-src {
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  opacity: 0.85;
+}
 
-/* ==================== MINIMAL TRANSLUCENT TOP FLOATING RAIL ==================== */
+/* ==================== SOVEREIGN COMMAND DECK — SPLIT-WING ARCHITECTURAL HEADER ==================== */
+/* Zero full-screen backdrop-filter blur -> eliminates 2560x1600 Android WebView capture readback stalls! */
 .top-command-bar {
   position: fixed;
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(10px + env(safe-area-inset-top, 0px));
   left: calc(12px + env(safe-area-inset-left, 0px));
   right: calc(12px + env(safe-area-inset-right, 0px));
   z-index: 22;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
-  background: rgba(11, 13, 18, 0.56);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 999px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  gap: 8px;
+  pointer-events: none;
   transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.deck-wing {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  background: linear-gradient(180deg, rgba(24, 27, 36, 0.92) 0%, rgba(13, 15, 21, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top-color: rgba(201, 156, 82, 0.34);
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  max-width: 100%;
+  min-width: 0;
+}
+.top-bar-left { justify-self: start; }
+.top-bar-right { justify-self: end; }
+.wing-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
 }
 
 .mode-dropdown-wrap {
@@ -156,11 +207,12 @@ html, body {
   align-items: center;
 }
 .mode-trigger {
-  border-radius: 999px !important;
-  padding: 4px 10px !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  border-color: rgba(255, 255, 255, 0.10) !important;
-  font-size: 11px !important;
+  border-radius: 7px !important;
+  padding: 4px 9px !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-color: rgba(201, 156, 82, 0.28) !important;
+  font-size: 11.5px !important;
+  letter-spacing: 0.01em;
 }
 .brand-crest { color: var(--accent); font-size: 13px; line-height: 1; }
 .caret { opacity: 0.65; font-size: 9px; }
@@ -168,27 +220,19 @@ html, body {
 .top-modes {
   display: none;
   position: absolute;
-  top: calc(100% + 6px);
+  top: calc(100% + 7px);
   left: 0;
   flex-direction: column;
-  min-width: 118px;
-  background: rgba(15, 17, 23, 0.94);
-  backdrop-filter: blur(10px);
-  padding: 4px;
-  border-radius: 8px;
-  border: 1px solid var(--border-hi);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.6);
+  min-width: 126px;
+  background: linear-gradient(180deg, #1a1d27 0%, #11131a 100%);
+  padding: 5px;
+  border-radius: 9px;
+  border: 1px solid rgba(201, 156, 82, 0.36);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.68);
   z-index: 40;
 }
 .mode-dropdown-wrap.open .top-modes { display: flex; }
-.top-modes .mode-link { text-align: left; padding: 6px 9px; width: 100%; }
-
-.top-bar-left, .top-bar-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
+.top-modes .mode-link { text-align: left; padding: 6px 10px; width: 100%; }
 
 .brand-lockup {
   display: flex;
@@ -212,57 +256,61 @@ html, body {
   color: var(--accent-2);
   padding: 2px 6px;
   background: rgba(92, 184, 138, 0.14);
-  border: 1px solid rgba(92, 184, 138, 0.3);
-  border-radius: 4px;
+  border: 1px solid rgba(92, 184, 138, 0.34);
+  border-radius: 5px;
   cursor: pointer;
   white-space: nowrap;
 }
 
-/* 3-Way Engine Switcher: 3D | HD-2D | Lichess */
+/* Center Illuminated 3-Way Engine Switcher: 3D | HD-2D | Lichess */
 .engine-pill {
+  pointer-events: auto;
+  justify-self: center;
   display: flex;
   align-items: center;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-hi);
-  border-radius: 6px;
-  padding: 2px;
-  gap: 2px;
+  background: linear-gradient(180deg, #171a23 0%, #0e1017 100%);
+  border: 1px solid rgba(201, 156, 82, 0.36);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
   flex-shrink: 0;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .eng-btn {
   background: transparent;
-  border: none;
+  border: 1px solid transparent;
   color: var(--ink-muted);
   font-family: 'IBM Plex Mono', monospace;
   font-size: 10.5px;
   font-weight: 700;
-  padding: 4px 9px;
-  border-radius: 4px;
+  letter-spacing: 0.03em;
+  padding: 5px 11px;
+  border-radius: 7px;
   cursor: pointer;
   transition: all 0.14s ease;
   white-space: nowrap;
 }
-.eng-btn:hover { color: var(--ink); }
+.eng-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
 .eng-btn.active {
-  background: var(--accent);
-  color: #12110e;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  background: linear-gradient(180deg, #e0b563 0%, #bd8d3f 100%);
+  color: #12100c;
+  border-color: rgba(255, 240, 196, 0.55);
+  box-shadow: 0 2px 10px rgba(201, 156, 82, 0.42);
 }
 
-/* ==================== TOP-LEFT ULTRA-MINIMAL CORNER MATCH CARD ==================== */
+/* ==================== LEFT BROADCAST COLUMN: SCULPTED TOURNAMENT MATCH PLATES ==================== */
 .clock-unit {
   position: fixed;
-  top: calc(50px + env(safe-area-inset-top, 0px));
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  width: 196px;
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  left: calc(34px + env(safe-area-inset-left, 0px));
+  width: 214px;
   z-index: 18;
-  background: rgba(11, 13, 18, 0.58);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, rgba(22, 25, 34, 0.90) 0%, rgba(12, 14, 20, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-top: 1.5px solid rgba(201, 156, 82, 0.48);
   border-radius: 10px;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
   transition: transform 0.28s ease, opacity 0.22s ease;
 }
@@ -270,16 +318,33 @@ html, body {
 .unit-mini-head {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  background: var(--bg-raised);
-  border-bottom: 1px solid var(--border);
+  gap: 6px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.match-deck-label {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.10em;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.footer-hint {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
 }
 
 .opening-chip {
-  flex: 1;
+  max-width: 180px;
   min-width: 0;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   background: transparent;
@@ -290,7 +355,7 @@ html, body {
   font-weight: 600;
   text-align: left;
   cursor: pointer;
-  padding: 2px 0;
+  padding: 2px 4px;
 }
 .opening-chip span:last-child {
   white-space: nowrap;
@@ -303,6 +368,7 @@ html, body {
   height: 6px;
   border-radius: 50%;
   background: var(--accent);
+  box-shadow: 0 0 8px rgba(201, 156, 82, 0.65);
   flex-shrink: 0;
 }
 
@@ -310,7 +376,7 @@ html, body {
   font-family: 'IBM Plex Mono', monospace;
   font-size: 9.5px;
   font-weight: 700;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border-radius: 4px;
   background: #1bada6;
   color: #fff;
@@ -324,9 +390,9 @@ html, body {
 .collapse-btn {
   width: 22px;
   height: 22px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-inset);
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.25);
   color: var(--ink-muted);
   cursor: pointer;
   font-size: 11px;
@@ -336,19 +402,22 @@ html, body {
   flex-shrink: 0;
   transition: transform 0.2s ease, color 0.15s ease;
 }
-.collapse-btn:hover { color: var(--ink); border-color: var(--border-hi); }
+.collapse-btn:hover { color: var(--ink); border-color: var(--accent); }
 .clock-unit.collapsed .unit-body { display: none; }
 .clock-unit.collapsed .collapse-btn { transform: rotate(-90deg); }
 .clock-unit.collapsed .unit-mini-head { border-bottom: none; }
 
 .seat-row {
-  padding: 6px 8px 5px;
+  position: relative;
+  padding: 8px 10px 6px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  transition: background 0.2s ease;
+  border-left: 2.5px solid transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .seat-row.active-turn {
-  background: #1b1c20;
+  background: linear-gradient(90deg, rgba(201, 156, 82, 0.14) 0%, rgba(201, 156, 82, 0.02) 100%);
+  border-left-color: var(--accent);
 }
 
 .seat-main {
@@ -363,20 +432,20 @@ html, body {
   border-radius: 50%;
   flex-shrink: 0;
 }
-.stone.white { background: #f2ece0; }
-.stone.black { background: #262930; border: 1.5px solid #6b6e78; }
+.stone.white { background: #f5efe2; box-shadow: 0 0 6px rgba(255, 248, 224, 0.5); }
+.stone.black { background: #262930; border: 1.5px solid #808796; }
 
 .seat-meta {
   flex: 1;
   min-width: 0;
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .seat-name {
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -385,27 +454,30 @@ html, body {
 
 .seat-elo {
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--ink-muted);
   flex-shrink: 0;
 }
 
 .seat-clock {
   font-family: 'IBM Plex Mono', monospace;
-  font-size: 14.5px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--ink-muted);
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 7px;
-  min-width: 66px;
+  background: #0c0e14;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 6px;
+  padding: 3px 7px;
+  min-width: 64px;
   text-align: center;
 }
 
 .seat-row.active-turn .seat-clock {
-  color: var(--ink);
+  color: #fffaf0;
+  background: #1a1711;
   border-color: var(--accent);
+  box-shadow: 0 0 12px rgba(201, 156, 82, 0.24);
 }
 
 .seat-clock.low-time {
@@ -532,7 +604,7 @@ html, body {
   gap: 6px;
 }
 
-/* ==================== BOTTOM-CENTER REVAMPED 2.0 THUMB & INSTRUMENT DOCK ==================== */
+/* ==================== BOTTOM-CENTER SCULPTED SOVEREIGN TACTICAL CONSOLE ==================== */
 .hardware-dock {
   position: fixed;
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));
@@ -542,22 +614,21 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100vw - 20px);
+  gap: 7px;
+  max-width: calc(100vw - 24px);
   transition: transform 0.28s ease, opacity 0.22s ease;
 }
 
 .dock-primary {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  background: rgba(11, 13, 18, 0.58);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 999px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  gap: 5px;
+  padding: 5px 8px;
+  background: linear-gradient(180deg, rgba(24, 27, 36, 0.93) 0%, rgba(12, 14, 20, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-top: 1.5px solid rgba(201, 156, 82, 0.44);
+  border-radius: 12px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   max-width: 100%;
   overflow-x: auto;
 }
@@ -568,12 +639,11 @@ html, body {
   flex-wrap: wrap;
   justify-content: center;
   gap: 5px;
-  padding: 6px 8px;
-  background: rgba(13, 15, 21, 0.88);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  padding: 7px 9px;
+  background: linear-gradient(180deg, rgba(22, 25, 34, 0.96) 0%, rgba(12, 14, 20, 0.98) 100%);
+  border: 1px solid rgba(201, 156, 82, 0.34);
+  border-radius: 11px;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.62);
 }
 
 .hardware-dock.tools-open .dock-extra {
@@ -1056,13 +1126,14 @@ kbd {
 }
 
 /* Pixel Mode warm subtle border highlight */
-body.pixel-mode .top-command-bar,
+body.pixel-mode .deck-wing,
+body.pixel-mode .engine-pill,
 body.pixel-mode .clock-unit,
 body.pixel-mode .dock-primary,
 body.pixel-mode .dock-extra,
 body.pixel-mode .ledger-drawer,
 body.pixel-mode .context-tray {
-  border-color: #4f442d;
+  border-color: #6b5632;
 }
 
 /* Post-Game Accuracy Report & Blunder Trainer */
@@ -1258,40 +1329,41 @@ body.pixel-mode .context-tray {
 .diag-chip.info { border-color: rgba(76, 201, 240, 0.45); color: #7dd3fc; }
 
 /* Clean Tournament Lichess Mode Styling (desktop, tablet & phone!) */
-body.lichess-mode .top-command-bar,
+body.lichess-mode .deck-wing,
+body.lichess-mode .engine-pill,
 body.lichess-mode .clock-unit,
 body.lichess-mode .dock-primary,
 body.lichess-mode .ledger-drawer {
-  background: rgba(28, 27, 25, 0.90);
-  border-color: rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(31, 30, 27, 0.95) 0%, rgba(21, 20, 18, 0.97) 100%);
+  border-color: rgba(255, 255, 255, 0.13);
 }
 
-/* Native Lichess Portrait & Compact Tablet Docked Match Strip — keeps center board 100% unobstructed! */
+/* Portrait & Compact Tablet Docked Broadcast Strip — keeps center board 100% unobstructed! */
 @media (max-width: 960px), (orientation: portrait) {
-  body.lichess-mode .clock-unit {
-    left: calc(10px + env(safe-area-inset-left, 0px));
-    right: calc(10px + env(safe-area-inset-right, 0px));
+  .clock-unit {
+    left: calc(30px + env(safe-area-inset-left, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
     width: auto;
-    max-width: 560px;
+    max-width: 520px;
     margin: 0 auto;
-    top: calc(48px + env(safe-area-inset-top, 0px));
+    top: calc(56px + env(safe-area-inset-top, 0px));
     border-radius: 10px;
   }
-  body.lichess-mode .clock-unit .unit-body {
+  .clock-unit .unit-body {
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  body.lichess-mode .clock-unit .seat-row {
+  .clock-unit .seat-row {
     padding: 5px 8px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   }
-  body.lichess-mode .clock-unit #player-top {
-    border-right: 1px solid var(--border);
+  .clock-unit #player-top {
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
   }
-  body.lichess-mode .clock-unit .seat-elo { display: none; }
-  body.lichess-mode .clock-unit .seat-name { font-size: 11.5px; }
-  body.lichess-mode .clock-unit .seat-clock { font-size: 12px; min-width: 48px; padding: 2px 5px; }
-  body.lichess-mode .clock-unit .unit-footer {
+  .clock-unit .seat-elo { display: none; }
+  .clock-unit .seat-name { font-size: 11.5px; }
+  .clock-unit .seat-clock { font-size: 12px; min-width: 50px; padding: 2px 5px; }
+  .clock-unit .unit-footer {
     grid-column: 1 / -1;
     padding: 4px 8px;
   }
@@ -1301,29 +1373,24 @@ body.lichess-mode .ledger-drawer {
   .two-col { grid-template-columns: 1fr; }
   .hide-sm { display: none !important; }
   .top-command-bar {
-    flex-wrap: nowrap;
-    padding: 4px 6px;
-    gap: 4px;
+    gap: 5px;
     left: calc(8px + env(safe-area-inset-left, 0px));
     right: calc(8px + env(safe-area-inset-right, 0px));
   }
-  .eng-btn { padding: 3px 7px; font-size: 10px; }
-  .clock-unit {
-    width: 176px;
-    top: calc(48px + env(safe-area-inset-top, 0px));
-    left: calc(8px + env(safe-area-inset-left, 0px));
-  }
-  .seat-row { padding: 5px 7px 4px; }
-  .seat-clock { font-size: 12px; min-width: 50px; padding: 1px 4px; }
-  .dock-primary { gap: 4px; padding: 4px 6px; }
-  .dock-key { height: 30px; padding: 0 9px; font-size: 11.5px; border-radius: 999px; }
+  .deck-wing { padding: 3px 5px; gap: 4px; border-radius: 8px; }
+  .eng-btn { padding: 4px 7px; font-size: 10px; }
+  .edge-eval { left: 5px; width: 12px; top: calc(56px + env(safe-area-inset-top, 0px)); bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+  .edge-eval-rail { width: 8px; }
+  .edge-eval-num { font-size: 8.5px; padding: 1px 3px; }
+  .dock-primary { gap: 4px; padding: 4px 6px; border-radius: 10px; }
+  .dock-key { height: 30px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; }
   .dock-key.icon-key { width: 30px; }
   .gameover-bar { flex-direction: column; gap: 6px; padding: 8px 10px; }
   .ledger-drawer {
-    top: calc(50px + env(safe-area-inset-top, 0px));
+    top: calc(54px + env(safe-area-inset-top, 0px));
     right: calc(8px + env(safe-area-inset-right, 0px));
     left: calc(8px + env(safe-area-inset-left, 0px));
     width: auto;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(58px + env(safe-area-inset-bottom, 0px));
   }
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'crownbreaker-v2.8';
+const CACHE_NAME = 'crownbreaker-v2.9';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -19,6 +19,7 @@ const SHELL_ASSETS = [
   './src/scene/pixelPass.js',
   './src/scene/pixelSprites.js',
   './src/scene/pixelBoard.js',
+  './src/scene/lichessSprites.js',
   './src/scene/vfx.js',
   './src/scene/chessScene.js',
   './src/ui/uiController.js',

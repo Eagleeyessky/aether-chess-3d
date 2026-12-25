@@ -327,80 +327,108 @@ function drawWhitePawn(P, pal, frame) {
   P.rect(hx - 2, 34 + hy, 4, 3, pal.clothH); // crimson/blue halberd tassel
 }
 
-// ==================== 1B. BLACK PAWN: CORSAIR PIRATE (Tricorne, Sash, Flintlock & Cutlass!) ====================
+// ==================== 1B. BLACK PAWN: AUTHENTIC CORSAIR PIRATE (Swept Tricorne, Skull, Hoop, Flintlock & Cutlass!) ====================
 function drawBlackPawn(P, pal, frame) {
   const cx = 31;
   const isMove = frame >= 2;
   const stride = frame === 2 ? -1 : frame === 3 ? 1 : 0;
   const bob = frame === 2 ? -1 : frame === 3 ? 1 : 0;
   drawPlinth(P, pal, cx, 84, 16);
-  drawStrideBoots(P, pal, cx, 84, frame, pal.wood, pal.woodH, pal.woodD);
+  drawStrideBoots(P, pal, cx, 84, frame, '#3b2416', '#694328', '#1f120b');
 
-  // Dark flared corsair coat above cuffed boots
+  // Wide-cuffed Pirate Sea-Boots tops & open dark Captain's Frock Coat tails
   for (let y = 63 + bob; y <= 76 + bob; y++) {
-    const hw = 10 + Math.floor((y - (63 + bob)) * 0.25);
+    const hw = 10 + Math.floor((y - (63 + bob)) * 0.28);
     P.cylBar(cx - hw, y, hw * 2, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
+    // Open front coat split showing dark breeches & crimson coat lining!
+    P.rect(cx - 4, y, 8, 1, y < 70 + bob ? pal.clothD : '#181a24');
+    P.px(cx - 5, y, pal.gold);
+    P.px(cx + 4, y, pal.goldD);
   }
-  // Vivid crimson waist sash + hanging tail + tucked brass flintlock pistol!
+
+  // Vivid crimson knotted waist sash + twin hanging tails + brass belt buckle!
   for (let y = 58 + bob; y <= 63 + bob; y++) {
     P.clothBar(cx - 11, y, 22, pal.clothH, pal.cloth, pal.clothD, 0.5 + stride * 0.6);
   }
-  P.rect(cx - 12 - stride, 63 + bob, 5, 11, pal.cloth);
-  P.rect(cx - 11 - stride, 63 + bob, 2, 10, pal.clothH);
+  P.rect(cx - 13 - stride, 62 + bob, 5, 13, pal.cloth);
+  P.rect(cx - 12 - stride, 62 + bob, 2, 12, pal.clothH);
   P.rect(cx - 3, 59 + bob, 6, 4, pal.goldHi);
-  // Tucked flintlock grip & steel barrel
-  P.rect(cx + 3, 56 + bob, 4, 5, pal.woodH);
-  P.rect(cx + 5, 60 + bob, 3, 6, pal.steel);
+  P.px(cx - 2, 60 + bob, pal.goldS);
 
-  // Open corsair vest over tan shirt with gold buttons
-  for (let y = 47 + bob; y <= 58 + bob; y++) {
+  // Open Corsair Coat with Crimson Lapels over Cream Laced Sailor Shirt + Diagonal Leather Baldric!
+  for (let y = 46 + bob; y <= 58 + bob; y++) {
     P.cylBar(cx - 10, y, 20, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
-    P.rect(cx - 4, y, 8, 1, y % 2 === 0 ? '#d9cbb2' : '#baa88c');
-    if (y === 50 + bob || y === 54 + bob) {
-      P.px(cx - 6, y, pal.goldHi);
-      P.px(cx + 5, y, pal.gold);
+    // V-neck cream ruffled sailor shirt
+    const vw = Math.max(2, 5 - Math.floor((y - (46 + bob)) * 0.35));
+    P.rect(cx - vw, y, vw * 2, 1, y % 2 === 0 ? '#efe3cc' : '#cfbda0');
+    // Crimson lapels & gold buttons
+    P.rect(cx - vw - 2, y, 2, 1, pal.clothH);
+    P.rect(cx + vw, y, 2, 1, pal.cloth);
+    if (y === 49 + bob || y === 53 + bob) {
+      P.px(cx - 7, y, pal.goldS);
+      P.px(cx + 6, y, pal.goldHi);
+    }
+    // Diagonal leather baldric strap across chest!
+    const bx = cx - 8 + Math.floor((y - (46 + bob)) * 1.3);
+    if (bx >= cx - 9 && bx <= cx + 7) {
+      P.rect(bx, y, 2, 1, pal.woodH);
+      if (y === 52 + bob) P.rect(bx, y, 3, 2, pal.goldS);
     }
   }
 
-  // Expressive Pirate Face with Eye-Patch & Red Bandana!
-  P.drawFace(cx, 37 + bob, pal, { beard: true, eyePatch: true });
-  P.hline(cx - 7, 36 + bob, 14, pal.clothH);
-  P.hline(cx - 7, 37 + bob, 14, pal.cloth);
+  // Expressive Pirate Face with Diagonal Eyepatch, Beard, Gold Hoop Earring & Red Bandana!
+  P.drawFace(cx, 36 + bob, pal, { beard: true, mustache: true, eyePatch: true });
+  // Gleaming Gold Hoop Earring on left ear!
+  P.rect(cx - 7, 40 + bob, 2, 3, pal.goldS);
+  P.px(cx - 6, 42 + bob, pal.goldHi);
+  // Red Bandana & trailing tails
+  P.hline(cx - 8, 35 + bob, 16, pal.clothH);
+  P.hline(cx - 8, 36 + bob, 16, pal.cloth);
+  P.rect(cx - 11 - stride, 37 + bob, 3, 6, pal.cloth);
+  P.px(cx - 10 - stride, 37 + bob, pal.clothH);
 
-  // Iconic Wide 3-Cornered Tricorne Pirate Hat + Gold Trim + Skull Badge + Waving Feather!
-  for (let y = 24 + bob; y <= 35 + bob; y++) {
-    const hw = y < 29 + bob ? 9 + (y - (24 + bob)) : 17;
+  // ICONIC SWEPT 3-CORNERED PIRATE TRICORNE HAT + GOLD EDGE + WHITE SKULL & CROSSBONES + CRIMSON PLUME!
+  for (let y = 21 + bob; y <= 34 + bob; y++) {
+    const t = y - (21 + bob);
+    const hw = t < 5 ? 8 + t : t < 10 ? 13 + (t - 5) : 18 - Math.floor((t - 10) * 0.5);
     P.cylBar(cx - hw, y, hw * 2, pal.midHi, pal.mid, pal.shade, pal.deep, pal.deep);
   }
-  P.hline(cx - 17, 29 + bob, 34, pal.goldHi);
-  P.hline(cx - 16, 35 + bob, 32, pal.gold);
-  P.rect(cx - 2, 28 + bob, 5, 4, '#f2ede0');
-  P.px(cx - 1, 30 + bob, '#121218');
-  P.px(cx + 1, 30 + bob, '#121218');
+  // Sweeping curved gold tricorne rim piping
+  P.hline(cx - 18, 29 + bob, 36, pal.goldHi);
+  P.hline(cx - 16, 34 + bob, 32, pal.gold);
+  P.hline(cx - 12, 22 + bob, 24, pal.goldD);
+  // Crisp White Skull & Crossbones Emblem on Hat Front!
+  P.px(cx - 4, 25 + bob, '#f5efe2'); P.px(cx + 4, 25 + bob, '#f5efe2');
+  P.px(cx - 4, 31 + bob, '#f5efe2'); P.px(cx + 4, 31 + bob, '#f5efe2');
+  P.rect(cx - 3, 25 + bob, 7, 5, '#ffffff');
+  P.rect(cx - 2, 30 + bob, 5, 2, '#e6dcc8');
+  P.px(cx - 2, 27 + bob, '#0e0e14'); P.px(cx + 2, 27 + bob, '#0e0e14');
+  // Dramatic sweeping crimson ostrich plume!
   const fs = (frame === 1 || frame === 3) ? 2 : frame === 2 ? -1 : 0;
-  P.rect(cx + 12 + fs, 16 + bob, 5, 12, pal.clothH);
-  P.rect(cx + 14 + fs, 19 + bob, 4, 9, pal.cloth);
+  P.rect(cx + 12 + fs, 13 + bob, 6, 13, pal.clothH);
+  P.rect(cx + 15 + fs, 15 + bob, 5, 10, pal.cloth);
+  P.rect(cx + 17 + fs, 11 + bob, 4, 5, pal.gemHi);
 
-  // Round Studded Buckler Shield (left)
-  const shY = bob - stride;
-  for (let y = 52 + shY; y <= 68 + shY; y++) {
-    const dy = y - (60 + shY);
-    const hw = Math.floor(Math.sqrt(Math.max(0, 64 - dy * dy)));
-    P.cylBar(cx - 13 - hw, y, hw * 2, pal.woodH, pal.wood, pal.woodD, pal.deep, pal.deep);
-    P.px(cx - 13 - hw, y, pal.goldHi);
-    P.px(cx - 14 + hw, y, pal.goldD);
-  }
-  P.rect(cx - 15, 58 + shY, 4, 4, pal.goldS);
+  // LEFT HAND: Aimed Brass-Bound Corsair Flintlock Pistol!
+  const py = 50 + bob - stride;
+  P.rect(cx - 15, py + 3, 5, 4, pal.cloth); // red cuff
+  P.rect(cx - 19, py + 3, 4, 6, pal.woodH); // pistol grip
+  P.px(cx - 19, py + 8, pal.goldS);         // brass buttcap
+  P.rect(cx - 26, py + 1, 10, 3, pal.steelH); // steel barrel
+  P.hline(cx - 26, py + 3, 9, pal.wood);      // wood stock
+  P.px(cx - 17, py, pal.goldHi);              // flint hammer
+  if (frame === 1 || isMove) P.px(cx - 27, py + 1, pal.goldS); // muzzle glint!
 
-  // Raised Gleaming Curved Corsair Cutlass Saber (swings higher when charging!)
+  // RIGHT HAND: Raised Gleaming Curved Corsair Cutlass Saber + Brass Basket Guard!
   const swLift = isMove ? (stride > 0 ? -4 : -2) : 0;
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 27; i++) {
     const bx = cx + 13 + Math.round(Math.sin(i * 0.14) * 5 + i * (isMove ? 0.34 : 0.25));
     const by = 52 + bob + swLift - i;
-    P.rect(bx, by, 4, 2, (i > 18 && (frame === 1 || isMove)) ? pal.spec : pal.steelH);
+    P.rect(bx, by, 4, 2, (i > 17 && (frame === 1 || isMove)) ? pal.spec : pal.steelH);
     P.px(bx + 3, by, pal.steelD);
   }
-  P.rect(cx + 11, 52 + bob + swLift, 6, 4, pal.goldHi);
+  P.rect(cx + 10, 51 + bob + swLift, 7, 5, pal.goldHi);
+  P.hline(cx + 10, 51 + bob + swLift, 7, pal.goldS);
 }
 
 // ==================== 2A. WHITE ROOK: EUROPEAN STONE FORTRESS TOWER ====================
@@ -1306,7 +1334,175 @@ export function getPixelDioramaPropTextures() {
     return tex;
   };
 
-  dioramaPropTextures = { runestone: makeRunestone(), pine: makePine() };
+  const makeCastleW = () => {
+    const { c, ctx } = makePixelCanvas(64, 96);
+    const P = makePainter(ctx);
+    // Grand Western Stone Gatehouse Keep with Twin Turrets, Glowing Warm Windows & Cobalt Spires!
+    for (let y = 34; y <= 90; y++) {
+      P.cylBar(14, y, 36, '#b8b0a0', '#8c867a', '#635f59', '#3f3d3c', '#232226');
+      if (y % 6 === 0) P.hline(15, y, 34, '#2d2b30');
+    }
+    // Twin Flanking Watch-Turrets
+    for (const tx of [12, 52]) {
+      for (let y = 36; y <= 90; y++) P.cylBar(tx - 7, y, 14, '#c7bfb0', '#968f82', '#6b665f', '#424040', '#232226');
+      for (let y = 14; y <= 35; y++) {
+        const hw = Math.max(1, Math.floor((y - 13) * 0.42));
+        P.clothBar(tx - hw, y, hw * 2, '#5d96eb', '#2e5cb0', '#183063', 0);
+      }
+      P.vline(tx, 6, 9, '#f0be46');
+      P.rect(tx + 1, 7, 7, 4, '#5d96eb');
+    }
+    // Central Cathedral Spire & Battlements
+    for (let y = 8; y <= 33; y++) {
+      const hw = Math.max(1, Math.floor((y - 7) * 0.48));
+      P.clothBar(32 - hw, y, hw * 2, '#5d96eb', '#2e5cb0', '#183063', 0.3);
+    }
+    P.vline(32, 2, 7, '#fff2a6');
+    for (const mx of [19, 27, 35, 43]) P.rect(mx, 30, 5, 5, '#b8b0a0');
+    // Warm Amber Glowing Gothic Arch Windows & Iron Portcullis
+    for (const wx of [22, 39]) {
+      P.rect(wx, 46, 5, 11, '#221c18');
+      P.rect(wx + 1, 47, 3, 9, '#ffbe4f');
+      P.rect(wx + 2, 48, 1, 7, '#fff4b8');
+    }
+    for (let y = 68; y <= 90; y++) {
+      const gw = y < 74 ? 4 + (y - 68) : 10;
+      P.rect(32 - gw, y, gw * 2, 1, '#141318');
+    }
+    for (let gx = 25; gx <= 39; gx += 4) P.vline(gx, 70, 20, '#78869c');
+    P.hline(23, 77, 18, '#586880');
+    P.hline(23, 84, 18, '#586880');
+    applyPixelOutline(c, '#0e1018');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeCastleB = () => {
+    const { c, ctx } = makePixelCanvas(64, 96);
+    const P = makePainter(ctx);
+    // Grand Ottoman Multi-Dome Sultanate Palace with Twin Slender Minarets & Glowing Crimson Lanterns!
+    for (let y = 44; y <= 90; y++) {
+      P.cylBar(12, y, 40, '#8d8594', '#665e6e', '#46404f', '#2b2733', '#17151f');
+      if (y % 7 === 0) P.hline(13, y, 38, '#23202b');
+    }
+    // Grand Imperial Ribbed Crimson-Gold Dome
+    for (let y = 20; y <= 43; y++) {
+      const t = (y - 20) / 23;
+      const hw = Math.max(2, Math.round(Math.sin(t * Math.PI * 0.52) * 19));
+      P.clothBar(32 - hw, y, hw * 2, '#eb4d68', '#ad1f3c', '#5e1022', 0.2);
+      if (y === 42 || y === 43) P.hline(32 - hw, y, hw * 2, '#eba242');
+    }
+    P.vline(32, 9, 12, '#ffe69e');
+    P.rect(29, 8, 7, 2, '#ffe69e'); P.px(29, 7, '#ffe69e'); P.px(35, 7, '#ffe69e');
+    // Twin Slender Ottoman Pencil Minarets + Gold Şerefe Balconies
+    for (const mx of [8, 56]) {
+      for (let y = 22; y <= 90; y++) P.cylBar(mx - 4, y, 8, '#a098a8', '#756d7d', '#4f4859', '#302b38', '#17151f');
+      P.rect(mx - 6, 36, 12, 3, '#eba242');
+      P.rect(mx - 6, 54, 12, 3, '#eba242');
+      for (let y = 8; y <= 21; y++) {
+        const hw = Math.max(1, Math.floor((y - 7) * 0.34));
+        P.clothBar(mx - hw, y, hw * 2, '#eb4d68', '#ad1f3c', '#5e1022', 0);
+      }
+      P.vline(mx, 3, 6, '#ffe69e');
+    }
+    // Ornate Ogee Palace Entrance Arch & Warm Golden Interior Glow
+    for (let y = 64; y <= 90; y++) {
+      const gw = y < 72 ? 3 + (y - 64) : 11;
+      P.rect(32 - gw, y, gw * 2, 1, '#1a1018');
+      if (y > 68 && gw > 4) P.rect(32 - gw + 3, y, (gw - 3) * 2, 1, y > 80 ? '#ff9d3b' : '#e05336');
+    }
+    for (const wx of [18, 42]) {
+      P.rect(wx, 50, 4, 8, '#ffbe4f');
+      P.rect(wx + 1, 51, 2, 6, '#fff4b8');
+    }
+    applyPixelOutline(c, '#0b0a12');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeTent = (isWhite) => {
+    const { c, ctx } = makePixelCanvas(48, 64);
+    const P = makePainter(ctx);
+    const pal = isWhite ? PALETTES.w : PALETTES.b;
+    // Canvas pavilion walls
+    for (let y = 34; y <= 58; y++) {
+      const hw = 14 + Math.floor((y - 34) * 0.14);
+      for (let dx = -hw; dx <= hw; dx++) {
+        const stripe = ((dx + 30) >> 2) & 1;
+        P.px(24 + dx, y, stripe ? pal.hi : pal.cloth);
+      }
+    }
+    // Tent doorway
+    P.rect(20, 42, 8, 16, '#141218');
+    P.rect(21, 44, 6, 14, '#36231a');
+    P.rect(22, 48, 4, 5, '#ffbe4f'); // warm lantern inside tent!
+    // Peaked conical / domed roof
+    for (let y = 14; y <= 34; y++) {
+      const t = (y - 14) / 20;
+      const hw = isWhite ? Math.max(1, Math.round(t * 17)) : Math.max(2, Math.round(Math.sin(t * Math.PI * 0.55) * 17));
+      P.clothBar(24 - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.2);
+      if (y === 34) P.hline(24 - hw, y, hw * 2, pal.goldHi);
+    }
+    P.vline(24, 5, 10, pal.goldS);
+    P.rect(25, 6, 8, 4, pal.clothH);
+    applyPixelOutline(c, pal.outline);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeOak = () => {
+    const { c, ctx } = makePixelCanvas(48, 64);
+    const P = makePainter(ctx);
+    for (let y = 38; y <= 59; y++) {
+      const hw = y > 54 ? 5 : 3;
+      P.cylBar(24 - hw, y, hw * 2, '#8c623d', '#634329', '#422b19', '#291a0f', '#170e09');
+    }
+    const clusters = [[24, 22, 13], [14, 28, 10], [34, 28, 10], [19, 16, 9], [29, 17, 9], [24, 32, 11]];
+    for (const [cx, cy, r] of clusters) {
+      for (let y = cy - r; y <= cy + r; y++) {
+        for (let x = cx - r; x <= cx + r; x++) {
+          const d = Math.hypot(x - cx, y - cy);
+          if (d <= r) {
+            const dither = ((x + y) & 1) === 0;
+            let col;
+            if (y < cy - r * 0.35 && x < cx + 2) col = dither ? '#a8d65e' : '#7cb84e';
+            else if (y < cy + r * 0.15) col = dither ? '#6ca848' : '#4a823c';
+            else col = dither ? '#2f5e36' : '#1d3d29';
+            P.px(x, y, col);
+          }
+        }
+      }
+    }
+    applyPixelOutline(c, '#0b1410');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    return tex;
+  };
+
+  dioramaPropTextures = {
+    runestone: makeRunestone(),
+    pine: makePine(),
+    castleW: makeCastleW(),
+    castleB: makeCastleB(),
+    tentW: makeTent(true),
+    tentB: makeTent(false),
+    oak: makeOak(),
+  };
   return dioramaPropTextures;
 }
 

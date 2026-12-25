@@ -350,25 +350,26 @@ export function createPixel2DBoardTexture(themeId = 'conquest') {
   return tex;
 }
 
-// Lush Hand-Painted 768x768 Theme-Reactive 2D Courtyard Clearing, Moat Stream, Stone Plaza & Battlefield Surround!
+// Lush Hand-Painted 1024x1024 Theme-Reactive Songs of Conquest 2D Courtyard Clearing, Moat River,
+// Faction Mosaic Approaches, War-Camp Pads & Richly Illustrated Battlefield Surround!
 export function createPixelCourtyardTexture(themeId = 'conquest') {
   const realm = REALM_2D_PALETTES[themeId] || REALM_2D_PALETTES.conquest;
-  const key = `px2d_courtyard_v2_${themeId}`;
+  const key = `px2d_courtyard_v3_${themeId}`;
   if (cache.has(key)) return cache.get(key);
 
-  const S = 768;
+  const S = 1024;
   const { c, ctx } = makeCanvas(S, S);
-  const rand = seededRand(44119);
+  const rand = seededRand(44129);
   const half = S * 0.5;
   const waterPal = themeId === 'cyber'
-    ? ['#091e3a', '#0f365e', '#1a5c8a', '#00e5ff']
+    ? ['#081d3d', '#0f3866', '#1e6699', '#4df5ff']
     : themeId === 'arcane'
-      ? ['#2a141c', '#451d24', '#7a2c24', '#ff7b3b']
+      ? ['#2c131d', '#4d1f26', '#8a3126', '#ff8c42']
       : themeId === 'walnut'
-        ? ['#132428', '#1b353b', '#264a52', '#7cb3bd']
-        : ['#102930', '#183f47', '#235963', '#66d4cf'];
+        ? ['#13272c', '#1c3c45', '#2b5863', '#8ad0db']
+        : ['#0f2d36', '#174852', '#266b75', '#7ef2e6'];
 
-  // 1. Realm Courtyard Turf, Outer Winding Moat Stream & Radial Horizon Vignette
+  // 1. Rich Layered Biome Turf, Winding Shimmering Castle Moat River & Soft Twilight Horizon (NO harsh black ring!)
   const grassPal = realm.turf;
   for (let y = 0; y < S; y += 2) {
     for (let x = 0; x < S; x += 2) {
@@ -379,23 +380,28 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
       const rv = rand();
       const dither = (((x >> 1) + (y >> 1)) & 1) === 0;
 
-      // Winding outer castle moat ring at dist ~0.62..0.72 (bridged on North & South approaches!)
-      const moatWave = Math.sin(ang * 4 + 0.6) * 0.025;
-      const moatDist = Math.abs(dist - (0.67 + moatWave));
-      const onCauseway = Math.abs(dx) < 0.14;
+      // Winding castle moat ring around dist ~0.58..0.68 (bridged on North, South, East & West approaches!)
+      const moatWave = Math.sin(ang * 4 + 0.5) * 0.022 + Math.cos(ang * 8) * 0.008;
+      const moatDist = Math.abs(dist - (0.63 + moatWave));
+      const onCausewayNS = Math.abs(dx) < 0.115;
+      const onCausewayEW = Math.abs(dy) < 0.075 && dist < 0.72;
 
       let col;
-      if (dist > 0.94) {
+      if (dist > 0.96) {
         col = realm.voidBg;
-      } else if (dist > 0.82) {
+      } else if (dist > 0.87) {
         col = dither ? grassPal[3] : realm.voidBg;
-      } else if (!onCauseway && moatDist < 0.052) {
-        // Shimmering pixelated castle moat stream + sandy/stone bank lip!
-        if (moatDist > 0.042) col = realm.rimHi;
-        else if (rv > 0.92 && ((x + y) % 6 === 0)) col = waterPal[3];
-        else col = moatDist < 0.022 ? waterPal[0] : (dither ? waterPal[1] : waterPal[2]);
-      } else if (dist > 0.56) {
-        col = rv > 0.45 ? grassPal[1] : grassPal[3];
+      } else if (!onCausewayNS && !onCausewayEW && moatDist < 0.056) {
+        // Shimmering pixelated castle moat river + carved stone quay bank + water ripples & foam!
+        if (moatDist > 0.047) col = '#141318';
+        else if (moatDist > 0.041) col = realm.rimHi;
+        else if (rv > 0.91 && (((x >> 1) + (y >> 1)) % 5 === 0)) col = waterPal[3];
+        else if (moatDist > 0.033 && dither) col = waterPal[2];
+        else col = moatDist < 0.018 ? waterPal[0] : (dither ? waterPal[1] : waterPal[2]);
+      } else if (dist > 0.69) {
+        // Outer wooded valley & camp meadows with soft dappled light patches
+        const patch = Math.sin(dx * 9) * Math.cos(dy * 9);
+        col = patch > 0.25 ? grassPal[2] : (rv > 0.45 ? grassPal[1] : grassPal[3]);
       } else {
         col = grassPal[Math.floor(rv * grassPal.length)];
       }
@@ -405,12 +411,29 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
     }
   }
 
-  // 2. Carved Flagstone Courtyard Plaza Apron framing the 10x10 War-Table!
-  const apronMin = 176;
-  const apronMax = S - 176;
+  // 2. Sculpted Lily Pads & Water Reflections floating in the Moat!
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + 0.14;
+    if (Math.abs(Math.cos(a)) < 0.20 || Math.abs(Math.sin(a)) < 0.16) continue;
+    const r = (0.63 + Math.sin(a * 4 + 0.5) * 0.022 + (rand() - 0.5) * 0.04) * half;
+    const lx = Math.floor(half + Math.cos(a) * r);
+    const ly = Math.floor(half + Math.sin(a) * r);
+    ctx.fillStyle = '#2d6e4e';
+    ctx.fillRect(lx - 4, ly - 3, 8, 6);
+    ctx.fillStyle = '#5eb86e';
+    ctx.fillRect(lx - 3, ly - 2, 5, 4);
+    if (i % 4 === 0) {
+      ctx.fillStyle = '#ffd8e4';
+      ctx.fillRect(lx - 1, ly - 1, 2, 2);
+    }
+  }
+
+  // 3. Monumental Flagstone Citadel Courtyard Apron framing the 10x10 War-Table!
+  const apronMin = 228;
+  const apronMax = S - 228;
   for (let y = apronMin; y < apronMax; y += 16) {
     for (let x = apronMin; x < apronMax; x += 16) {
-      if (x > 214 && x < S - 230 && y > 214 && y < S - 230) continue;
+      if (x > 296 && x < S - 312 && y > 296 && y < S - 312) continue;
       const checker = (((x + y) >> 4) & 1) === 0;
       ctx.fillStyle = '#0d0d10';
       ctx.fillRect(x, y, 16, 16);
@@ -419,45 +442,59 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
       ctx.fillStyle = realm.rimHi;
       ctx.fillRect(x + 1, y + 1, 14, 1);
       ctx.fillRect(x + 1, y + 1, 1, 14);
+      if (rand() < 0.18 && realm.hasMoss) {
+        ctx.fillStyle = '#4e8a42';
+        ctx.fillRect(x + 2, y + 12, 5, 3);
+      }
     }
   }
-  // Ornate gilded courtyard outer molding + 4 corner compass-rose stone medallions!
+  // Ornate gilded double courtyard molding + 4 corner compass-rose stone medallions!
   ctx.strokeStyle = realm.trimB;
-  ctx.lineWidth = 3;
-  ctx.strokeRect(apronMin - 2, apronMin - 2, apronMax - apronMin + 4, apronMax - apronMin + 4);
-  for (const [mx, my] of [[156, 156], [S - 156, 156], [156, S - 156], [S - 156, S - 156]]) {
+  ctx.lineWidth = 4;
+  ctx.strokeRect(apronMin - 3, apronMin - 3, apronMax - apronMin + 6, apronMax - apronMin + 6);
+  ctx.strokeStyle = realm.trimA;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(apronMin - 8, apronMin - 8, apronMax - apronMin + 16, apronMax - apronMin + 16);
+  for (const [mx, my] of [[212, 212], [S - 212, 212], [212, S - 212], [S - 212, S - 212]]) {
     ctx.fillStyle = '#111014';
-    ctx.fillRect(mx - 18, my - 18, 36, 36);
+    ctx.fillRect(mx - 22, my - 22, 44, 44);
     ctx.fillStyle = realm.rimA;
-    ctx.fillRect(mx - 15, my - 15, 30, 30);
+    ctx.fillRect(mx - 19, my - 19, 38, 38);
     ctx.fillStyle = realm.trimA;
-    ctx.fillRect(mx - 14, my - 1, 28, 2);
-    ctx.fillRect(mx - 1, my - 14, 2, 28);
+    ctx.fillRect(mx - 17, my - 2, 34, 4);
+    ctx.fillRect(mx - 2, my - 17, 4, 34);
     ctx.fillStyle = realm.goldD;
-    ctx.fillRect(mx - 5, my - 5, 10, 10);
+    ctx.fillRect(mx - 7, my - 7, 14, 14);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(mx - 2, my - 2, 4, 4);
   }
 
   // Deep pixel drop-shadow right beneath the 10x10 stone board platform
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
-  ctx.fillRect(216, 216, 340, 340);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.64)';
+  ctx.fillRect(298, 298, 434, 434);
 
-  // 3. Monumental Cobblestone Causeway Bridges & Battlement Parapets (North & South Approaches!)
-  for (let y = 32; y < S - 32; y += 8) {
-    if (y > 206 && y < S - 206) continue;
-    // Battlement stone bridge walls flanking the causeway
-    ctx.fillStyle = '#100f12';
-    ctx.fillRect(326, y, 14, 8);
-    ctx.fillRect(428, y, 14, 8);
+  // 4. Grand North & South Cobblestone Causeway Bridges + Faction Approach Carpets + Lantern Pools!
+  for (let y = 36; y < S - 36; y += 8) {
+    if (y > 268 && y < S - 268) continue;
+    const isNorth = y < half;
+    // Battlement stone bridge walls flanking causeway
+    ctx.fillStyle = '#0e0d12';
+    ctx.fillRect(444, y, 16, 8);
+    ctx.fillRect(564, y, 16, 8);
     ctx.fillStyle = (y % 16 === 0) ? realm.rimHi : realm.rimA;
-    ctx.fillRect(328, y + 1, 10, 6);
-    ctx.fillRect(430, y + 1, 10, 6);
-    if (y % 32 === 0) {
+    ctx.fillRect(446, y + 1, 12, 6);
+    ctx.fillRect(566, y + 1, 12, 6);
+    if (y % 40 === 0) {
+      // Glowing amber bridge braziers!
       ctx.fillStyle = realm.trimA;
-      ctx.fillRect(330, y + 2, 6, 4);
-      ctx.fillRect(432, y + 2, 6, 4);
+      ctx.fillRect(448, y + 1, 8, 6);
+      ctx.fillRect(568, y + 1, 8, 6);
+      ctx.fillStyle = '#ffcb57';
+      ctx.fillRect(450, y + 2, 4, 4);
+      ctx.fillRect(570, y + 2, 4, 4);
     }
     // Cobblestone bridge road paving
-    for (let x = 344; x < 424; x += 12) {
+    for (let x = 464; x < 560; x += 12) {
       const jitterX = Math.floor((rand() - 0.5) * 4);
       const stoneW = 9 + Math.floor(rand() * 3);
       const stoneH = 5 + Math.floor(rand() * 2);
@@ -465,49 +502,76 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
       ctx.fillRect(x + jitterX, y, stoneW + 1, stoneH + 1);
       ctx.fillStyle = rand() > 0.5 ? realm.rimHi : realm.rimA;
       ctx.fillRect(x + jitterX, y, stoneW, stoneH);
-      ctx.fillStyle = realm.trimB;
-      ctx.fillRect(x + jitterX, y, stoneW, 1);
     }
-  }
-
-  // 4. Carved West & East Stone Fallen-Spoils Trays flanking the board (exact world x = ±5.18!)
-  for (const tx of [188, 540]) {
-    ctx.fillStyle = '#0d0c0e';
-    ctx.fillRect(tx, 258, 40, 252);
-    ctx.fillStyle = realm.rimA;
-    ctx.fillRect(tx + 3, 261, 34, 246);
+    // Royal Cobalt (South) & Imperial Crimson (North) inlaid heraldic runner strip down center of bridge!
+    ctx.fillStyle = isNorth ? '#7a1c30' : '#254a8a';
+    ctx.fillRect(498, y, 28, 8);
     ctx.fillStyle = realm.trimA;
-    ctx.fillRect(tx + 3, 261, 34, 3);
-    ctx.fillRect(tx + 3, 504, 34, 3);
-    ctx.fillRect(tx === 188 ? tx + 3 : tx + 34, 261, 3, 246);
-    for (let sy = 285; sy < 498; sy += 30) {
+    ctx.fillRect(496, y, 2, 8);
+    ctx.fillRect(526, y, 2, 8);
+  }
+
+  // East & West Stone Footbridges spanning the Moat to the War-Camps!
+  for (let x = 128; x < S - 128; x += 8) {
+    if (x > 224 && x < S - 224) continue;
+    ctx.fillStyle = '#0e0d12';
+    ctx.fillRect(x, 474, 8, 12);
+    ctx.fillRect(x, 538, 8, 12);
+    ctx.fillStyle = realm.rimHi;
+    ctx.fillRect(x + 1, 476, 6, 8);
+    ctx.fillRect(x + 1, 540, 6, 8);
+    ctx.fillStyle = (x % 16 === 0) ? realm.rimA : realm.rimB;
+    ctx.fillRect(x, 486, 8, 52);
+  }
+
+  // 5. Carved West & East Stone Fallen-Spoils Trays flanking the board!
+  for (const tx of [250, 722]) {
+    ctx.fillStyle = '#0d0c0e';
+    ctx.fillRect(tx, 344, 52, 336);
+    ctx.fillStyle = realm.rimA;
+    ctx.fillRect(tx + 4, 348, 44, 328);
+    ctx.fillStyle = realm.trimA;
+    ctx.fillRect(tx + 4, 348, 44, 4);
+    ctx.fillRect(tx + 4, 672, 44, 4);
+    ctx.fillRect(tx === 250 ? tx + 4 : tx + 44, 348, 4, 328);
+    for (let sy = 380; sy < 664; sy += 40) {
       ctx.fillStyle = realm.rimB;
-      ctx.fillRect(tx + 6, sy, 28, 2);
+      ctx.fillRect(tx + 8, sy, 36, 2);
     }
   }
 
-  // 5. Lush Grass Tufts, Wildflowers, Stepping Stones & Scattered Embers across the Clearing!
+  // 6. Stone War-Camp Clearing Pads on N/S/E/W flanks + Cobble Boulders + Lush Wildflowers!
+  const campPads = [[260, 148], [764, 148], [260, 876], [764, 876], [136, 380], [888, 380], [136, 644], [888, 644]];
+  for (const [cx, cy] of campPads) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillRect(cx - 34, cy - 26, 68, 52);
+    ctx.fillStyle = realm.rimB;
+    ctx.fillRect(cx - 30, cy - 22, 60, 44);
+    ctx.fillStyle = realm.rimA;
+    ctx.fillRect(cx - 26, cy - 18, 52, 36);
+  }
+
   const flowers = realm.flower;
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 520; i++) {
     const fx = 64 + Math.floor(rand() * (S - 128));
     const fy = 64 + Math.floor(rand() * (S - 128));
-    if (fx > 168 && fx < S - 168 && fy > 168 && fy < S - 168) continue;
-    if (fx > 322 && fx < 446) continue;
+    if (fx > 218 && fx < S - 218 && fy > 218 && fy < S - 218) continue;
+    if (fx > 438 && fx < 586) continue;
     const dist = Math.hypot((fx - half) / half, (fy - half) / half);
-    if (dist > 0.80 || Math.abs(dist - 0.67) < 0.075) continue;
+    if (dist > 0.86 || Math.abs(dist - 0.63) < 0.085) continue;
 
     if (realm.hasMoss) {
-      ctx.fillStyle = '#3f7344';
-      ctx.fillRect(fx, fy, 2, 5);
-      ctx.fillStyle = '#6eb558';
-      ctx.fillRect(fx - 2, fy + 1, 2, 4);
-      ctx.fillRect(fx + 2, fy + 1, 2, 3);
+      ctx.fillStyle = '#3b7342';
+      ctx.fillRect(fx, fy, 2, 6);
+      ctx.fillStyle = '#73bd58';
+      ctx.fillRect(fx - 2, fy + 1, 2, 5);
+      ctx.fillRect(fx + 2, fy + 1, 2, 4);
     } else {
       ctx.fillStyle = realm.rimHi;
       ctx.fillRect(fx, fy, 3, 3);
     }
 
-    if (rand() < 0.34) {
+    if (rand() < 0.36) {
       ctx.fillStyle = flowers[Math.floor(rand() * flowers.length)];
       ctx.fillRect(fx, fy - 1, 3, 3);
     }
@@ -689,7 +753,7 @@ const LICHESS_PALETTES = {
 export function createLichessBoardTexture(themeId = 'conquest', orientation = 'w', showCoords = true) {
   const pal = LICHESS_PALETTES[themeId] || LICHESS_PALETTES.conquest;
   const orient = orientation === 'b' ? 'b' : 'w';
-  const key = `lichess_board_${themeId}_${orient}_${showCoords ? 1 : 0}`;
+  const key = `lichess_board_v2_${themeId}_${orient}_${showCoords ? 1 : 0}`;
   if (cache.has(key)) return cache.get(key);
 
   const S = 1024;
@@ -707,13 +771,28 @@ export function createLichessBoardTexture(themeId = 'conquest', orientation = 'w
       const isLight = (f + chessRank) % 2 === 1;
       const x = f * sq;
       const y = r * sq;
-      ctx.fillStyle = isLight ? pal.light : pal.dark;
+
+      // Subtle luxury tournament matte wood/slate directional sheen (zero distracting noise!)
+      const g = ctx.createLinearGradient(x, y, x + sq, y + sq);
+      g.addColorStop(0, pal[isLight ? 'light' : 'dark']);
+      g.addColorStop(1, pal[isLight ? 'light' : 'dark']);
+      ctx.fillStyle = g;
       ctx.fillRect(x, y, sq, sq);
 
-      // Subtle paper/matte micro-gradient for luxury tournament clarity (zero distracting grain!)
-      ctx.fillStyle = isLight ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+      // Ultra-fine warm woodgrain / stone striation (barely perceptible, super tactile!)
+      ctx.fillStyle = isLight ? 'rgba(90, 62, 32, 0.035)' : 'rgba(255, 255, 255, 0.032)';
+      for (let k = 0; k < 6; k++) {
+        const gy = y + ((k * 23 + f * 11 + r * 7) % (sq - 6));
+        ctx.fillRect(x, gy, sq, 2);
+      }
+
+      // Crisp inner highlight bevel along top-left & micro-shadow bottom-right
+      ctx.fillStyle = isLight ? 'rgba(255, 255, 255, 0.14)' : 'rgba(255, 255, 255, 0.05)';
       ctx.fillRect(x, y, sq, 2);
       ctx.fillRect(x, y, 2, sq);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.07)';
+      ctx.fillRect(x, y + sq - 2, sq, 2);
+      ctx.fillRect(x + sq - 2, y, 2, sq);
     }
   }
 
@@ -730,7 +809,7 @@ export function createLichessBoardTexture(themeId = 'conquest', orientation = 'w
       const rankRow = i;
       const isLightRankSq = (rankFile + (7 - rankRow)) % 2 === 1;
       ctx.save();
-      const rx = rankFile * sq + (isFlipped ? sq - 14 : 14);
+      const rx = rankFile * sq + (isFlipped ? sq - 15 : 15);
       const ry = rankRow * sq + (isFlipped ? sq - 20 : 22);
       ctx.translate(rx, ry);
       if (isFlipped) ctx.rotate(Math.PI);

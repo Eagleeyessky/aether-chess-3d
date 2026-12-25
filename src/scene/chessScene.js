@@ -25,6 +25,7 @@ import {
   setPixelPieceAnimFrame,
   preloadAllPixelSprites,
 } from './pixelSprites.js';
+import { buildLichessPieceMesh } from './lichessSprites.js';
 import {
   createPixel2DBoardTexture,
   createPixelCourtyardTexture,
@@ -193,9 +194,12 @@ export class ChessScene {
     this.pixelTorchGlowMats = [];
     this.mesh3DBoardParts = [];
     this.moteAccum = 0;
-    this._activePixelVisuals = false;
+    this._activeVisualMode = '3d';
     this._lastCapturedWhite = [];
     this._lastCapturedBlack = [];
+    this._rackWhiteMeshes = [];
+    this._rackBlackMeshes = [];
+    this._rackMode = '3d';
     this.pixelRenderRes = { w: 480, h: 270 };
 
     // Selection & overlays
@@ -1242,43 +1246,74 @@ export class ChessScene {
       this.pixelBillboardMeshes.push(bm);
     }
 
-    // 3. Outer Songs of Conquest Sanctuary Perimeter (Mossy Glowing Runestones + Fantasy Pine Silhouettes!)
+    // 3. Expanded Songs of Conquest Battlefield Perimeter (Western Gatehouses, Ottoman Palaces, War-Camp Tents, Oaks, Pines & Runestones!)
     const propTex = getPixelDioramaPropTextures();
-    const runeMat = new THREE.MeshBasicMaterial({
-      map: propTex.runestone,
+    const makePropMat = (tex) => new THREE.MeshBasicMaterial({
+      map: tex,
       transparent: true,
       alphaTest: 0.35,
       side: THREE.DoubleSide,
     });
-    const pineMat = new THREE.MeshBasicMaterial({
-      map: propTex.pine,
-      transparent: true,
-      alphaTest: 0.35,
-      side: THREE.DoubleSide,
-    });
+    const runeMat = makePropMat(propTex.runestone);
+    const pineMat = makePropMat(propTex.pine);
+    const oakMat = makePropMat(propTex.oak);
+    const castleWMat = makePropMat(propTex.castleW);
+    const castleBMat = makePropMat(propTex.castleB);
+    const tentWMat = makePropMat(propTex.tentW);
+    const tentBMat = makePropMat(propTex.tentB);
+
     const propGeo = new THREE.PlaneGeometry(2.4, 3.6);
     propGeo.translate(0, 1.8, 0);
+    const castleGeo = new THREE.PlaneGeometry(4.2, 6.3);
+    castleGeo.translate(0, 3.15, 0);
+    const tentGeo = new THREE.PlaneGeometry(2.6, 3.45);
+    tentGeo.translate(0, 1.72, 0);
 
-    const outerProps = [
-      { kind: 'runestone', angle: 0.45, r: 9.8,  y: -1.1, scale: 0.92 },
-      { kind: 'pine',      angle: 0.92, r: 10.6, y: -1.2, scale: 1.15 },
-      { kind: 'pine',      angle: 1.48, r: 12.6, y: -1.3, scale: 1.32 },
-      { kind: 'runestone', angle: 2.02, r: 9.8,  y: -1.1, scale: 0.96 },
-      { kind: 'pine',      angle: 2.52, r: 10.8, y: -1.2, scale: 1.10 },
-      { kind: 'pine',      angle: 3.05, r: 12.8, y: -1.3, scale: 1.28 },
-      { kind: 'runestone', angle: 3.62, r: 9.8,  y: -1.1, scale: 0.92 },
-      { kind: 'pine',      angle: 4.15, r: 10.8, y: -1.2, scale: 1.18 },
-      { kind: 'pine',      angle: 4.70, r: 12.5, y: -1.3, scale: 1.34 },
-      { kind: 'runestone', angle: 5.20, r: 9.8,  y: -1.1, scale: 0.95 },
-      { kind: 'pine',      angle: 5.68, r: 10.6, y: -1.2, scale: 1.12 },
-      { kind: 'pine',      angle: 6.10, r: 12.9, y: -1.3, scale: 1.26 },
-    ];
-    for (const op of outerProps) {
-      const pm = new THREE.Mesh(propGeo, op.kind === 'runestone' ? runeMat : pineMat);
-      pm.position.set(Math.cos(op.angle) * op.r, op.y, Math.sin(op.angle) * op.r);
-      pm.scale.setScalar(op.scale);
+    const placeDiorama = (geo, mat, x, y, z, scale = 1.0) => {
+      const pm = new THREE.Mesh(geo, mat);
+      pm.position.set(x, y, z);
+      pm.scale.setScalar(scale);
       this.pixelPropsGroup.add(pm);
       this.pixelBillboardMeshes.push(pm);
+    };
+
+    // Grand Southern Western Gatehouse Towers framing White's causeway!
+    placeDiorama(castleGeo, castleWMat, -4.6, -0.05,  11.8, 1.08);
+    placeDiorama(castleGeo, castleWMat,  4.6, -0.05,  11.8, 1.08);
+    // Grand Northern Ottoman Imperial Domed Palaces framing Black's causeway!
+    placeDiorama(castleGeo, castleBMat, -4.6, -0.05, -11.8, 1.08);
+    placeDiorama(castleGeo, castleBMat,  4.6, -0.05, -11.8, 1.08);
+
+    // Royal & Sultanate War-Camp Tents on the East & West camp pads!
+    placeDiorama(tentGeo, tentWMat, -8.8, -0.05,  6.8, 1.02);
+    placeDiorama(tentGeo, tentWMat,  8.8, -0.05,  6.8, 1.02);
+    placeDiorama(tentGeo, tentWMat, -10.8, -0.05, 3.8, 0.92);
+    placeDiorama(tentGeo, tentWMat,  10.8, -0.05, 3.8, 0.92);
+    placeDiorama(tentGeo, tentBMat, -8.8, -0.05, -6.8, 1.02);
+    placeDiorama(tentGeo, tentBMat,  8.8, -0.05, -6.8, 1.02);
+    placeDiorama(tentGeo, tentBMat, -10.8, -0.05, -3.8, 0.92);
+    placeDiorama(tentGeo, tentBMat,  10.8, -0.05, -3.8, 0.92);
+
+    // Ancient Glowing Runestones, Lush Fantasy Oaks & Conifers encircling the courtyard moat!
+    const outerProps = [
+      { kind: 'runestone', angle: 0.42, r: 9.2,  y: -0.05, scale: 0.88 },
+      { kind: 'oak',       angle: 0.78, r: 10.6, y: -0.05, scale: 1.08 },
+      { kind: 'pine',      angle: 1.18, r: 13.0, y: -0.05, scale: 1.24 },
+      { kind: 'oak',       angle: 1.92, r: 13.0, y: -0.05, scale: 1.18 },
+      { kind: 'runestone', angle: 2.32, r: 9.2,  y: -0.05, scale: 0.90 },
+      { kind: 'pine',      angle: 2.68, r: 10.8, y: -0.05, scale: 1.12 },
+      { kind: 'oak',       angle: 3.12, r: 12.6, y: -0.05, scale: 1.22 },
+      { kind: 'pine',      angle: 3.55, r: 10.8, y: -0.05, scale: 1.14 },
+      { kind: 'runestone', angle: 3.92, r: 9.2,  y: -0.05, scale: 0.88 },
+      { kind: 'oak',       angle: 4.35, r: 13.0, y: -0.05, scale: 1.18 },
+      { kind: 'pine',      angle: 5.05, r: 13.0, y: -0.05, scale: 1.24 },
+      { kind: 'oak',       angle: 5.48, r: 10.6, y: -0.05, scale: 1.10 },
+      { kind: 'runestone', angle: 5.88, r: 9.2,  y: -0.05, scale: 0.90 },
+      { kind: 'pine',      angle: 6.22, r: 12.4, y: -0.05, scale: 1.18 },
+    ];
+    for (const op of outerProps) {
+      const mat = op.kind === 'runestone' ? runeMat : op.kind === 'oak' ? oakMat : pineMat;
+      placeDiorama(propGeo, mat, Math.cos(op.angle) * op.r, op.y, Math.sin(op.angle) * op.r, op.scale);
     }
 
     this.pixelPropsGroup.visible = false;
@@ -1344,14 +1379,20 @@ export class ChessScene {
     this.pixelBoardGroup.visible = false;
     this.boardGroup.add(this.pixelBoardGroup);
 
-    // DEDICATED ULTRA-CRISP TOURNAMENT LICHESS FLAT BOARD (1024x1024 exact 8.0x8.0 squares, ZERO rim waste!)
+    // DEDICATED ULTRA-CRISP TOURNAMENT LICHESS FLAT BOARD (1024x1024 exact 8.0x8.0 squares + luxury recessed brass/ebony bezel!)
     this.lichessBoardGroup = new THREE.Group();
     this._lichessBoardKey = null;
-    const liBackPlane = new THREE.PlaneGeometry(8.26, 8.26);
-    liBackPlane.rotateX(-Math.PI / 2);
-    const liBackMesh = new THREE.Mesh(liBackPlane, new THREE.MeshBasicMaterial({ color: 0x24221f }));
-    liBackMesh.position.y = -0.022;
-    this.lichessBoardGroup.add(liBackMesh);
+    const liOuterBezel = new THREE.PlaneGeometry(8.38, 8.38);
+    liOuterBezel.rotateX(-Math.PI / 2);
+    const liOuterMesh = new THREE.Mesh(liOuterBezel, new THREE.MeshBasicMaterial({ color: 0x1b1917 }));
+    liOuterMesh.position.y = -0.026;
+    this.lichessBoardGroup.add(liOuterMesh);
+
+    const liBrassTrim = new THREE.PlaneGeometry(8.12, 8.12);
+    liBrassTrim.rotateX(-Math.PI / 2);
+    const liBrassMesh = new THREE.Mesh(liBrassTrim, new THREE.MeshBasicMaterial({ color: 0x8f7140 }));
+    liBrassMesh.position.y = -0.020;
+    this.lichessBoardGroup.add(liBrassMesh);
 
     const liPlane = new THREE.PlaneGeometry(8.0, 8.0);
     liPlane.rotateX(-Math.PI / 2);
@@ -2028,7 +2069,16 @@ export class ChessScene {
     }
   }
 
+  getVisualModeKey() {
+    if (this.settings.lichessMode) return 'lichess';
+    if (this.settings.pixelMode) return 'hd2d';
+    return '3d';
+  }
+
   createPieceVisual(type, color, opts = {}) {
+    if (this.settings.lichessMode) {
+      return buildLichessPieceMesh(type, color);
+    }
     if (this.settings.pixelMode) {
       return buildPixelPieceMesh(type, color, opts);
     }
@@ -2040,11 +2090,13 @@ export class ChessScene {
     });
   }
 
-  // Hot-swap every piece, tile material & environment layer between 4K 3D Miniatures and Lightweight HD-2D Sprites!
-  applyVisualMode(isPixel) {
-    this._activePixelVisuals = isPixel;
-    if (isPixel) {
+  // Hot-swap every piece, tile material & environment layer between 4K 3D Miniatures, HD-2D Sprites & Crisp Lichess Vector Pieces!
+  applyVisualMode(modeKey) {
+    this._activeVisualMode = modeKey;
+    if (modeKey === 'hd2d') {
       this.ensurePixelBoardTextures(this.theme.id);
+    } else if (modeKey === 'lichess') {
+      this.ensureLichessBoardTexture();
     }
 
     // Complete/snap any running move animations cleanly so pieces never freeze mid-air across mode swaps!
@@ -2143,9 +2195,10 @@ export class ChessScene {
     const enabled = !!this.settings.pixelMode;
     const isLichess = !!this.settings.lichessMode;
     const useLowResPixelPass = enabled && !isLichess;
+    const nextVisualMode = this.getVisualModeKey();
 
-    if (enabled !== this._activePixelVisuals) {
-      this.applyVisualMode(enabled);
+    if (nextVisualMode !== this._activeVisualMode) {
+      this.applyVisualMode(nextVisualMode);
     }
     this.syncBoardModeVisuals();
     this.applyCameraLockState();
@@ -2333,36 +2386,63 @@ export class ChessScene {
   }
 
   // Physically arrange miniature captured enemy warriors along the East & West War-Table Spoils Ledges!
+  // ZERO-STUTTER INCREMENTAL UPDATE: on capture, ONLY appends the 1 new miniature instead of rebuilding all 15+!
   syncCapturedRack(capturedByWhite = [], capturedByBlack = []) {
     this._lastCapturedWhite = capturedByWhite;
     this._lastCapturedBlack = capturedByBlack;
-    const key = `${this.settings.pixelMode ? 'P' : '3'}|${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
+    const modeKey = this.getVisualModeKey();
+    const key = `${modeKey}|${capturedByWhite.join('')}|${capturedByBlack.join('')}`;
     if (key === this._lastRackKey) return;
     this._lastRackKey = key;
-    this.shadowDirty = true;
 
-    while (this.capturedRackGroup.children.length > 0) {
-      this.capturedRackGroup.remove(this.capturedRackGroup.children.pop());
-    }
+    const createMini = (type, pieceColor, sideX, i) => {
+      const mini = this.createPieceVisual(type, pieceColor, { includeShadow: false, articulated: false });
+      mini.scale.setScalar(modeKey === 'hd2d' ? 0.62 : 0.54);
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = sideX + (col === 0 ? -0.22 : 0.22);
+      const z = -3.15 + row * 0.90;
+      mini.position.set(x, modeKey === 'hd2d' ? -0.035 : -0.21, z);
+      mini.rotation.y = sideX < 0 ? Math.PI / 2 : -Math.PI / 2;
+      mini.userData.rackType = type;
+      return mini;
+    };
 
-    const placeRow = (list, pieceColor, sideX) => {
-      for (let i = 0; i < list.length && i < 16; i++) {
-        const type = list[i];
-        const mini = this.createPieceVisual(type, pieceColor, { includeShadow: false, articulated: false });
-        mini.scale.setScalar(this.settings.pixelMode ? 0.62 : 0.54);
-        const col = i % 2;
-        const row = Math.floor(i / 2);
-        const x = sideX + (col === 0 ? -0.22 : 0.22);
-        const z = -3.15 + row * 0.90;
-        mini.position.set(x, this.settings.pixelMode ? -0.035 : -0.21, z);
-        mini.rotation.y = sideX < 0 ? Math.PI / 2 : -Math.PI / 2;
+    const syncSide = (list, existingArr, pieceColor, sideX) => {
+      // Check if existing miniatures match prefix so we only append newly captured piece(s)!
+      let prefixMatch = (this._rackMode === modeKey) && existingArr.length <= list.length;
+      if (prefixMatch) {
+        for (let i = 0; i < existingArr.length; i++) {
+          if (existingArr[i].userData.rackType !== list[i]) {
+            prefixMatch = false;
+            break;
+          }
+        }
+      }
+      if (!prefixMatch) {
+        while (existingArr.length > 0) {
+          this.capturedRackGroup.remove(existingArr.pop());
+        }
+      }
+      const start = existingArr.length;
+      for (let i = start; i < list.length && i < 16; i++) {
+        const mini = createMini(list[i], pieceColor, sideX, i);
         this.capturedRackGroup.add(mini);
+        existingArr.push(mini);
       }
     };
 
-    // Captured Black pieces rest on White's East spoils rack; Captured White pieces rest on West rack
-    placeRow(capturedByWhite, 'b', 5.18);
-    placeRow(capturedByBlack, 'w', -5.18);
+    if (modeKey === 'lichess') {
+      // Spoils ledges are hidden in flat Lichess tournament mode (UI strips show captured pieces cleanly)
+      while (this._rackWhiteMeshes.length > 0) this.capturedRackGroup.remove(this._rackWhiteMeshes.pop());
+      while (this._rackBlackMeshes.length > 0) this.capturedRackGroup.remove(this._rackBlackMeshes.pop());
+      this._rackMode = modeKey;
+      return;
+    }
+
+    syncSide(capturedByWhite, this._rackWhiteMeshes, 'b', 5.18);
+    syncSide(capturedByBlack, this._rackBlackMeshes, 'w', -5.18);
+    this._rackMode = modeKey;
   }
 
   spawnMoveBadge(sq, kind) {
@@ -2458,6 +2538,10 @@ export class ChessScene {
     const launchKnockback = (victimMesh, capPos) => {
       // Physical spinning knockback tumble off the square instead of popping out of existence!
       if (!victimMesh) return;
+      // Disable shadow casting on tumbling victim immediately (cuts shadow-map cost during capture!)
+      victimMesh.traverse((ch) => {
+        if (ch.isMesh) ch.castShadow = false;
+      });
       if (isLichess || this.settings.animSpeed === 'instant') {
         this.piecesGroup.remove(victimMesh);
         return;
@@ -2468,7 +2552,7 @@ export class ChessScene {
         startPos: capPos.clone(),
         dir: moveDir.clone(),
         elapsed: 0,
-        duration: 0.38,
+        duration: 0.36,
       });
     };
 
@@ -3380,9 +3464,9 @@ export class ChessScene {
     const isPixelMode = !!this.settings.pixelMode;
     const camYaw = Math.atan2(this.camera.position.x, this.camera.position.z);
 
-    if (isPixelMode) {
-      // Live 2-frame pixel warrior idle animation (static crisp frame 0 in Lichess focus mode!)
-      updatePixelWarriorIdleFrame(this.settings.lichessMode ? 0 : (Math.floor(this.elapsed * 2.4) & 1));
+    if (isPixelMode && !this.settings.lichessMode) {
+      // Live 2-frame pixel warrior idle animation in HD-2D mode!
+      updatePixelWarriorIdleFrame(Math.floor(this.elapsed * 2.4) & 1);
 
       // 4-frame crackling corner pixel brazier fire (10fps) & 2-frame fluttering pixel war-banners (3.4fps)!
       const flameFrames = getPixelFlameTextures();
@@ -3429,7 +3513,7 @@ export class ChessScene {
         }
         this._pixelOverheadTilt = overheadTilt;
       }
-    } else {
+    } else if (!isPixelMode && !this.settings.lichessMode) {
       // Rotate cosmic backdrop, astrolabe rings, drifting valley mist, braziers, corner crystals & 3D monoliths!
       if (this.starfield) this.starfield.rotation.y += dt * 0.011;
       if (this.arenaMistRing) this.arenaMistRing.rotation.y += dt * 0.018;
@@ -3560,23 +3644,19 @@ export class ChessScene {
     const draggingMesh = (this.dragState && this.dragState.dragging) ? this.dragState.mesh : null;
     const pxTilt = this._pixelOverheadTilt || 0;
     const isLichess = !!this.settings.lichessMode;
+    const lichessYaw = this.orientation === 'b' ? Math.PI : 0;
     for (const [sq, mesh] of this.pieceMeshes.entries()) {
-      if (isPixelMode && mesh.userData.isPixelSprite) {
-        if (isLichess) {
-          // Dead-flat Lichess 2D board presentation: pieces lie flat facing straight up, centered cleanly inside each square!
-          mesh.rotation.order = 'YXZ';
-          mesh.rotation.y = camYaw;
-          mesh.rotation.x = 0;
-          mesh.rotation.z = 0;
-          const sp = mesh.userData.spriteMesh;
-          if (sp) {
-            const baseScale = mesh.userData.spriteBaseScale || 1;
-            const flatScale = Math.min(0.73, 0.67 * (0.86 + 0.14 * baseScale)) * (mesh === draggingMesh ? 1.12 : 1.0);
-            sp.rotation.x = -Math.PI / 2;
-            sp.scale.setScalar(flatScale);
-            sp.position.set(0, 0.045, 0.74 * flatScale);
-          }
-        } else if (!this._animatingMeshes.has(mesh)) {
+      if (isLichess && mesh.userData.isLichessSprite) {
+        // Razor-sharp 256px Grandmaster Staunton vector pieces lying dead-flat, crisp & oriented to player!
+        mesh.rotation.set(0, lichessYaw, 0);
+        const sp = mesh.userData.spriteMesh;
+        if (sp) {
+          const s = mesh === draggingMesh ? 1.12 : 1.0;
+          sp.scale.setScalar(s);
+          sp.position.y = mesh === draggingMesh ? 0.14 : 0.045;
+        }
+      } else if (isPixelMode && mesh.userData.isPixelSprite) {
+        if (!this._animatingMeshes.has(mesh)) {
           // Upright Y-billboard facing + smooth overhead tilt in 2D Flat Board view + RPG idle pixel breathing!
           mesh.rotation.order = 'YXZ';
           mesh.rotation.y = camYaw;
@@ -3800,7 +3880,9 @@ export class ChessScene {
       a.mesh.position.y = baseLift + hopY;
 
       const dir = a.moveDir || _scratchDir.subVectors(a.to, a.from).normalize();
-      if (isPixelMode && a.mesh.userData.isPixelSprite) {
+      if (isLichess && a.mesh.userData.isLichessSprite) {
+        a.mesh.rotation.set(0, lichessYaw, 0);
+      } else if (isPixelMode && a.mesh.userData.isPixelSprite) {
         a.mesh.rotation.y = camYaw;
         if (isLichess) {
           a.mesh.rotation.x = 0;
@@ -3955,18 +4037,27 @@ export class ChessScene {
       this.shakeIntensity = 0;
     }
 
-    // On-Demand Shadow Map Refresh (throttled cleanly to 40Hz during mobile animations = 67% less capture GPU load!)
-    if (!isPixelMode && this.keyLight.castShadow) {
+    // On-Demand Shadow Map Refresh (throttled cleanly to 25Hz during mobile animations -> eliminates capture FPS dip!)
+    if (!isPixelMode && !isLichess && this.keyLight.castShadow) {
       this.shadowThrottleAccum += dt;
-      const piecesMoving = this.activeAnims.length > 0 || !!(this.dragState && this.dragState.dragging);
+      let hasPieceMotion = !!(this.dragState && this.dragState.dragging);
+      if (!hasPieceMotion) {
+        for (let i = 0; i < this.activeAnims.length; i++) {
+          const at = this.activeAnims[i].type;
+          if (at !== 'knockback' && at !== 'settle') {
+            hasPieceMotion = true;
+            break;
+          }
+        }
+      }
       if (this.shadowDirty) {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowDirty = false;
         this.shadowThrottleAccum = 0;
-      } else if (piecesMoving && this.shadowThrottleAccum >= (this.isMobile ? 0.028 : 0.016)) {
+      } else if (hasPieceMotion && this.shadowThrottleAccum >= (this.isMobile ? 0.042 : 0.018)) {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowThrottleAccum = 0;
-      } else if (this.selectedSquare && this.shadowThrottleAccum >= 0.055) {
+      } else if (this.selectedSquare && this.shadowThrottleAccum >= 0.065) {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowThrottleAccum = 0;
       }

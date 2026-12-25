@@ -47,18 +47,19 @@
   <!-- Toast Notifications -->
   <div id="toast-container" class="toast-container"></div>
 
-  <!-- Flush Left-Edge Advantage Gauge (click to open Pro Multi-PV Engine Lines!) -->
+  <!-- Left-Edge Chamfered Advantage Thermometer (click to open Pro Multi-PV Engine Lines!) -->
   <aside id="eval-bar-wrap" class="edge-eval" title="Click to Open Pro Multi-PV Engine Analysis (E)">
-    <div id="eval-score-top" class="edge-eval-num">0.0</div>
+    <div id="eval-source" class="edge-eval-src">LOC</div>
     <div class="edge-eval-rail">
+      <div class="edge-eval-mid"></div>
       <div id="eval-fill-white" class="edge-eval-fill" style="height: 50%"></div>
     </div>
-    <div id="eval-source" class="edge-eval-src">LOC</div>
+    <div id="eval-score-top" class="edge-eval-num">0.0</div>
   </aside>
 
-  <!-- MINIMAL FLOATING TOP RAIL (Translucent Glass — Maximum Battlefield View!) -->
+  <!-- SOVEREIGN COMMAND DECK — Architectural Split-Wing Top Header (Sky & Citadel Shine Through!) -->
   <header id="top-hud-bar" class="top-command-bar">
-    <div class="top-bar-left">
+    <div class="deck-wing top-bar-left">
       <div class="mode-dropdown-wrap">
         <button id="btn-mode-menu" class="key-btn mode-trigger" title="Switch Game Mode">
           <img src="./icons/icon.svg" class="brand-crest-img" alt="" />
@@ -74,22 +75,28 @@
           <button class="mode-link" data-mode="sandbox">Sandbox</button>
         </nav>
       </div>
+      <span class="wing-sep hide-sm"></span>
+      <button id="hud-opening-pill" class="opening-chip hide-sm" title="Open Lichess Opening Explorer">
+        <span class="opening-chip-dot"></span>
+        <span id="hud-opening-text">Starting Position</span>
+      </button>
+      <span id="hud-coach-badge" class="coach-chip hidden">BOOK</span>
       <button id="fps-pill" class="fps-tag hidden" title="Live FPS & Display Hz (click to toggle)">60</button>
     </div>
 
-    <!-- Clean 3-Way Engine Switcher: 3D | HD-2D | Lichess -->
+    <!-- Center Illuminated 3-Way Visual Engine Switcher: 3D | HD-2D | Lichess -->
     <div id="engine-switch" class="engine-pill" role="group" aria-label="Visual Engine Mode">
       <button class="eng-btn active" data-engine="3d" title="3D Sculpted Warriors">3D</button>
       <button id="btn-pixel-mode" class="eng-btn" data-engine="hd2d" title="Songs of Conquest HD-2D Mode (X)">HD-2D</button>
-      <button class="eng-btn" data-engine="lichess" title="Locked Flat Lichess Mode">Lichess</button>
+      <button class="eng-btn" data-engine="lichess" title="Crisp Vector Lichess Tournament Mode">Lichess</button>
     </div>
 
-    <div id="top-right-bar" class="top-bar-right">
+    <div id="top-right-bar" class="deck-wing top-bar-right">
       <button id="btn-lichess-auth" class="key-btn auth-key" title="Connect Lichess Account">
         <span class="pip offline" id="auth-dot"></span>
         <span id="auth-label" class="hide-sm">Lichess</span>
       </button>
-      <button id="btn-toggle-ledger" class="key-btn" title="Notation, Opening Book & Chat (Tab)">
+      <button id="btn-toggle-ledger" class="key-btn" title="Notation, Multi-PV Engine, Book & Chat (Tab)">
         <span>☰</span>
         <span id="chat-badge" class="dot-badge hidden">0</span>
       </button>
@@ -99,19 +106,16 @@
     </div>
   </header>
 
-  <!-- TOP-LEFT: Slim Floating Match & Clock Unit (Collapsible on Phones for Maximum Board View!) -->
+  <!-- LEFT BROADCAST COLUMN: Tournament Match & Clock Plates (Auto-Morphs to Slim Top Bar on Portrait!) -->
   <section id="left-panel" class="clock-unit">
     <div class="unit-mini-head">
-      <button id="hud-opening-pill" class="opening-chip" title="Open Lichess Opening Explorer">
-        <span class="opening-chip-dot"></span>
-        <span id="hud-opening-text">Starting Position</span>
-      </button>
-      <span id="hud-coach-badge" class="coach-chip hidden">BOOK</span>
+      <span class="match-deck-label">MATCH DECK</span>
+      <div class="unit-status-line" id="game-status-bar">White to move</div>
       <button id="btn-collapse-hud" class="collapse-btn" title="Minimize / Expand Match Card">▾</button>
     </div>
 
     <div class="unit-body">
-      <!-- Opponent Strip -->
+      <!-- Opponent Broadcast Plate -->
       <div id="player-top" class="seat-row">
         <div class="seat-main">
           <span class="stone black" id="dot-top"></span>
@@ -128,7 +132,7 @@
         </div>
       </div>
 
-      <!-- Player Strip -->
+      <!-- Player Broadcast Plate -->
       <div id="player-bottom" class="seat-row">
         <div class="seat-main">
           <span class="stone white" id="dot-bottom"></span>
@@ -145,9 +149,9 @@
         </div>
       </div>
 
-      <!-- Compact Play Actions + Status Line -->
+      <!-- Compact Play Actions Strip -->
       <div id="ctrl-play" class="unit-footer">
-        <div class="unit-status-line" id="game-status-bar">White to move</div>
+        <span class="footer-hint">Quick Actions</span>
         <div class="unit-mini-btns" id="live-game-actions">
           <button id="btn-takeback" class="mini-key" title="Undo / Takeback">↶</button>
           <button id="btn-draw" class="mini-key" title="Offer / Accept Draw">½</button>
@@ -252,9 +256,9 @@
     </div>
   </div>
 
-  <!-- BOTTOM-CENTER: Ultra-Minimal Translucent Floating Pill Dock -->
+  <!-- BOTTOM-CENTER: Sculpted Sovereign Tactical Console -->
   <footer id="bottom-dock" class="hardware-dock">
-    <!-- Secondary Expandable Tools Shelf (1-Tap Expand via ...) -->
+    <!-- Secondary Expandable Armory Shelf (1-Tap Expand via ...) -->
     <div id="dock-extra" class="dock-extra">
       <form id="san-form" class="dock-san" autocomplete="off">
         <input id="san-input" type="text" placeholder="Move (e4, Nf3) [/]" />
@@ -269,23 +273,25 @@
         <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13.5 6.5C14.8 7.8 14.8 10.2 13.5 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
         <svg id="icon-sound-off" class="hidden" viewBox="0 0 18 18" fill="none"><path d="M3 7H6.5L11 3.5V14.5L6.5 11H3V7Z" stroke="currentColor" stroke-width="1.5"/><path d="M13 6.5L16.5 11.5M16.5 6.5L13 11.5" stroke="currentColor" stroke-width="1.5"/></svg>
       </button>
-      <button id="btn-xray-quick" class="dock-key" title="Tactical X-Ray Sightlines: Pins, Forks & Hanging (G)">X-Ray</button>
       <button id="btn-heatmap" class="dock-key" title="Territory Control Heatmap (V)">Heatmap</button>
       <button id="btn-threat-quick" class="dock-key" title="Hanging-Piece Threat Radar">Radar</button>
       <button id="btn-shortcuts" class="dock-key" title="Keyboard & Touch Controls (?)">?</button>
     </div>
 
-    <!-- Primary Minimal Single-Row Floating Pill -->
+    <!-- Primary Beveled Command Console -->
     <div class="dock-primary">
       <button id="btn-new-game" class="dock-key accent-key" title="New Match or Lichess Lobby">+ New</button>
+      <span class="dock-sep"></span>
       <button id="btn-undo-dock" class="dock-key" title="Undo / Takeback">↶</button>
       <button id="btn-hint" class="dock-key" title="Best-Move Tactical Hint (H)">✦</button>
+      <button id="btn-xray-quick" class="dock-key" title="Tactical X-Ray Sightlines: Pins, Forks & Hanging (G)">X-Ray</button>
+      <span class="dock-sep"></span>
       <div class="dock-scrub">
         <button id="nav-prev" class="dock-key icon-key" title="Previous Move (Left)">‹</button>
         <button id="nav-next" class="dock-key icon-key" title="Next Move (Right)">›</button>
       </div>
-      <button id="btn-lock-cam" class="dock-key" title="Lock / Unlock Board Camera (L)">🔓</button>
-      <button id="btn-more-tools" class="dock-key" title="Flip, Theme, Camera, Sound & Tools">⋯</button>
+      <button id="btn-lock-cam" class="dock-key icon-key" title="Lock / Unlock Board Camera (L)">🔓</button>
+      <button id="btn-more-tools" class="dock-key" title="Flip, Theme, Camera, Sound & Armory Tools">⋯</button>
     </div>
   </footer>
 
@@ -546,7 +552,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 2.8 Settings</h2>
+        <h2>Crownbreaker 2.9 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 
