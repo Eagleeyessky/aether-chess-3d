@@ -99,18 +99,18 @@ jobs:
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --out Crownbreaker-release.apk \
+            --out ChivalryChess-release.apk \
             Crownbreaker-aligned.apk
 
           # Cryptographically verify APK signature & alignment!
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs Crownbreaker-release.apk
-          ls -lh Crownbreaker-release.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs ChivalryChess-release.apk
+          ls -lh ChivalryChess-release.apk
 
       - name: Upload Signed Android 13+ Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Crownbreaker-Release-APK
-          path: Crownbreaker-release.apk
+          name: ChivalryChess-Release-APK
+          path: ChivalryChess-release.apk
           retention-days: 30
 
   build-pc:
@@ -145,15 +145,15 @@ jobs:
           cargo build --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
-          Copy-Item "desktop-rs/target/release/crownbreaker-pc.exe" "desktop-rs/Crownbreaker-PC-Rust.exe" -Force
-          $exe = Get-Item "desktop-rs/Crownbreaker-PC-Rust.exe"
+          Copy-Item "desktop-rs/target/release/crownbreaker-pc.exe" "desktop-rs/ChivalryChess-PC-Rust.exe" -Force
+          $exe = Get-Item "desktop-rs/ChivalryChess-PC-Rust.exe"
           Write-Host "Built $($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB"
 
       - name: Upload Native Rust Windows PC EXE
         uses: actions/upload-artifact@v4
         with:
-          name: Crownbreaker-PC-Rust-Windows-x64
-          path: desktop-rs/Crownbreaker-PC-Rust.exe
+          name: ChivalryChess-PC-Rust-Windows-x64
+          path: desktop-rs/ChivalryChess-PC-Rust.exe
           retention-days: 30
 
   publish-release:
@@ -183,9 +183,9 @@ jobs:
           VER=$(node -p "require('./package.json').version")
           TAG="v${VER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Rust.exe --clobber
+            gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Rust.exe --clobber
           else
-            gh release create "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Rust.exe \
-              --title "CROWNBREAKER ${TAG} — Museum-Grade 3D Warrior Sculpting, Illuminated Citadel World & 105-120 FPS Android Boost" \
-              --notes "CROWNBREAKER ${TAG} Dual-Platform Release (Signed Android 13+ APK + 2.47 MB Native Rust Windows PC EXE)! Highlights: (1) Museum-Grade 3D Warrior Detail Overhaul across ALL 12 Pieces (0 extra draw calls via GPU Instancing!): sculpted gilded pedestal stud-collars on every piece; White Pawn Gothic waist faulds, helmet nasal bar, studded pauldrons & hip scabbard; Black Pawn pirate shoulder epaulettes, chest ammo pouches & belt dirk; White Rook mounted heraldic shields; Black Rook twin prow war-ram tusks, armored cab ribs & charioteer scale pauldrons/cloak; White Knight steel croupier horse barding, winged great-helm crests & flowing cape; Black Knight steppe arrow quiver, Kindjal belt dagger & horse chest tassel; White Bishop cope clasp, gold hem band & papal mitre cross finial; Black Bishop spiked iron pauldrons & thorn-halo collar; White Queen velvet stomacher, double crown arches & sculpted curls; Black Queen Mongol gold torque collar, twin waist toli discs & shiirag braids; White King Royal Collar of Office, sunburst emblem, 8-fleuron pearl diadem & royal scabbard; Black King Ottoman brocade kaftan panels, gilded shoulder plaques & triple-feather imperial Sorguc plume; (2) Upgraded Engraved Filigree Armor & Woven Brocade Cloth PBR Maps: hand-hammered dimples, Gothic diamond filigree, plate rivets & woven velvet/silk normal relief; (3) Illuminated 3D Imperial Citadel World: glowing golden Gothic cathedral rose glass, castle lancet windows, Ottoman palace arcades, minaret lanterns & warm camp tent doorways (+1 merged draw call), luminous additive causeway brazier halos (+1 merged draw call), gilded council-plaza compass inlays, War-Table cardinal medallions & brass rivets, 3-stop dramatic twilight horizon sky dome, clearer atmospheric depth & richer 3-point studio lighting; (4) Android 77-90 -> 105-120 FPS Boost: disabled redundant 4x MSAA GMEM tile-splits on 343+ PPI mobile displays while raising crisp DPR to 1.32x, batched 16 animated crystals/monoliths/runes into 3 InstancedMeshes, and skipped redundant mobile piece roughnessMap fetches."
+            gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Rust.exe \
+              --title "CHIVALRY CHESS ${TAG} — Rebrand, Bespoke Knight Heraldic Icon, 5 Piece Movement Animations & Citadel World Overhaul" \
+              --notes "CHIVALRY CHESS ${TAG} Dual-Platform Release (Signed Android 13+ APK — updates IN-PLACE over previous installs! — + 2.48 MB Native Rust Windows PC EXE)! Highlights: (1) Official Rebrand to Chivalry Chess + Brand-New Bespoke Heraldic Icon: armored silver-and-gold chess Knight crest with curved crinet neck plates, glowing sapphire visor, pearl-tipped Sovereign Crown, crimson war-plume, inlaid checkerboard shield & crossed Broadsword and Scimitar across all Android adaptive densities & 6-size Windows ICO; (2) 5 Selectable Piece Movement Animations (Settings -> Gameplay & QOL or [Y] / Ctrl+K): Chivalry March (articulated walk/gallop), Square-by-Square (true 1-square-at-a-time tile-stepping with crisp 90-degree L-path Knight turns, per-square recoil & rhythmic stone-step audio!), Heroic Vault (high parabolic leap), Royal Glide (weighted tabletop slide), and Arcane Blink (spark portal teleport); (3) Major 3D Background World Visual Overhaul (preserving 100-120 FPS!): bespoke procedural gilded compass-mosaic Imperial Council Plaza floor, East & West sculpted stone Roman/Gothic viaduct aqueduct arches & cliffside beacon watchtowers with signal fires, carved twin triumphal causeway gatehouses, dual-tone moonlit snow-capped alpine peaks, drifting high-altitude twilight clouds ring, celestial sun/moon god-ray beams & shimmering moat water reflections."
           fi

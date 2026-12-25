@@ -1,6 +1,6 @@
 {
-  "name": "Crownbreaker — Pro 3D & HD-2D Chess War-Table",
-  "short_name": "Crownbreaker",
+  "name": "Chivalry Chess — Pro 3D & HD-2D Chess War-Table",
+  "short_name": "Chivalry Chess",
   "description": "Pro-grade 3D, Songs of Conquest HD-2D, and Tournament Lichess chess client with articulated warriors, Multi-PV engine analysis, Tactical X-Ray sightlines, and Coordinate Vision Blitz.",
   "start_url": "./index.html",
   "scope": "./",

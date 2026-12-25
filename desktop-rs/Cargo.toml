@@ -1,8 +1,8 @@
 [package]
 name = "crownbreaker-pc"
-version = "3.1.0"
+version = "4.0.0"
 edition = "2021"
-description = "CROWNBREAKER — Native Rust Windows PC Edition (4K 3D, HD-2D & Lichess War-Table)"
+description = "CHIVALRY CHESS — Native Rust Windows PC Edition (4K 3D, HD-2D & Lichess War-Table)"
 
 [dependencies]
 tao = "0.30"

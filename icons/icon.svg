@@ -1,67 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
   <defs>
-    <radialGradient id="bgGlow" cx="50%" cy="46%" r="58%">
-      <stop offset="0%" stop-color="#1c2233"/>
-      <stop offset="55%" stop-color="#0d1019"/>
-      <stop offset="100%" stop-color="#07090f"/>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#1e2f54"/>
+      <stop offset="100%" stop-color="#080b14"/>
     </radialGradient>
-    <linearGradient id="goldHi" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fff0b8"/>
-      <stop offset="42%" stop-color="#e3b154"/>
-      <stop offset="100%" stop-color="#8a5d1c"/>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffeda8"/>
+      <stop offset="50%" stop-color="#dda136"/>
+      <stop offset="100%" stop-color="#875414"/>
     </linearGradient>
-    <linearGradient id="goldDark" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#c9963f"/>
-      <stop offset="100%" stop-color="#5e3d12"/>
+    <linearGradient id="steel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fbff"/>
+      <stop offset="100%" stop-color="#8296b8"/>
     </linearGradient>
-    <linearGradient id="blade" x1="100%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#e6fffb"/>
-      <stop offset="45%" stop-color="#48e5c2"/>
-      <stop offset="100%" stop-color="#f7d070"/>
-    </linearGradient>
-    <linearGradient id="sapphire" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="100%" stop-color="#1e40af"/>
-    </linearGradient>
-    <linearGradient id="crimson" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fb7185"/>
-      <stop offset="100%" stop-color="#9f1239"/>
+    <linearGradient id="shield" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#203b74"/>
+      <stop offset="100%" stop-color="#0b1122"/>
     </linearGradient>
   </defs>
-
-  <!-- Obsidian Rounded Squircle Backdrop + Subtle Checkered Heritage Shield -->
-  <rect width="512" height="512" rx="108" fill="url(#bgGlow)"/>
-  <path d="M256 46 L444 134 L424 350 L256 466 L88 350 L68 134 Z" fill="none" stroke="url(#goldDark)" stroke-width="4" opacity="0.52"/>
-  <path d="M256 64 L428 144 L410 342 L256 448 L102 342 L84 144 Z" fill="#101522" opacity="0.65"/>
-
-  <!-- Subtle Faceted Checkered Chess Chevron Beneath the Crown -->
-  <g opacity="0.22">
-    <polygon points="256,374 294,400 256,426 218,400" fill="#f7e2b2"/>
-    <polygon points="212,344 250,370 212,396 174,370" fill="#f7e2b2"/>
-    <polygon points="300,344 338,370 300,396 262,370" fill="#f7e2b2"/>
-  </g>
-
-  <!-- LEFT HALF OF CLEAVED SOVEREIGN CROWN (Western Sapphire & Antique Gold) -->
-  <g transform="translate(-8, -4)">
-    <path d="M114 166 L196 210 L236 106 L252 106 L232 308 L146 308 Z" fill="url(#goldHi)"/>
-    <path d="M236 106 L248 76 L236 76 L236 60 L256 60 L256 106 Z" fill="url(#goldHi)"/>
-    <polygon points="184,234 202,256 184,278 166,256" fill="url(#sapphire)" stroke="#fff3c4" stroke-width="2.5"/>
-    <circle cx="114" cy="158" r="12" fill="url(#goldHi)"/>
-  </g>
-
-  <!-- RIGHT HALF OF CLEAVED SOVEREIGN CROWN (Ottoman Crimson & Damascus Gold) -->
-  <g transform="translate(8, 4)">
-    <path d="M276 118 L314 210 L398 166 L366 308 L266 308 Z" fill="url(#goldDark)"/>
-    <path d="M276 118 L314 210 L398 166 L382 238 L272 238 Z" fill="url(#goldHi)" opacity="0.72"/>
-    <polygon points="326,234 344,256 326,278 308,256" fill="url(#crimson)" stroke="#ffd6a5" stroke-width="2.5"/>
-    <circle cx="398" cy="158" r="12" fill="url(#goldHi)"/>
-  </g>
-
-  <!-- Sculpted Crown Base Pedestal Band -->
-  <path d="M148 326 H364 L380 364 H132 Z" fill="url(#goldHi)"/>
-  <rect x="132" y="376" width="248" height="22" rx="6" fill="url(#goldDark)"/>
-
-  <!-- Iconic Razor Diagonal CROWNBREAKER Energy Cleave -->
-  <path d="M366 74 L164 388 L186 394 L390 86 Z" fill="url(#blade)"/>
-  <path d="M374 78 L174 390" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity="0.92"/>
+  <rect width="256" height="256" rx="48" fill="url(#bg)"/>
+  <!-- Crossed Broadsword & Scimitar -->
+  <polygon points="36,36 54,42 208,196 196,208 42,54" fill="url(#steel)"/>
+  <polygon points="220,36 212,56 60,206 48,194 200,44" fill="url(#steel)"/>
+  <polygon points="178,216 214,180 220,186 184,222" fill="url(#gold)"/>
+  <polygon points="40,180 76,216 70,222 34,186" fill="url(#gold)"/>
+  <!-- Royal Heraldic Shield -->
+  <polygon points="62,50 128,42 194,50 200,64 196,136 176,176 128,216 80,176 60,136 56,64" fill="url(#gold)"/>
+  <polygon points="68,56 128,49 188,56 192,68 188,132 172,170 128,206 84,170 68,132 64,68" fill="url(#shield)"/>
+  <!-- Crown -->
+  <polygon points="98,74 92,48 113,60 128,38 143,60 164,48 158,74" fill="url(#gold)"/>
+  <polygon points="128,55 134,63 128,71 122,63" fill="#42e8ff"/>
+  <!-- Plume -->
+  <path d="M146,84 C172,88 182,110 170,138 C164,116 156,106 144,104 Z" fill="#d9324b"/>
+  <!-- Armored Knight Crest -->
+  <polygon points="86,180 170,180 164,166 154,161 159,130 156,101 144,83 135,75 127,84 117,81 104,95 84,116 83,128 93,135 108,129 117,123 105,144 93,162" fill="url(#steel)" stroke="#162038" stroke-width="3"/>
+  <polygon points="124,84 105,96 86,117 92,120 111,103 129,91" fill="url(#gold)"/>
+  <polygon points="110,104 122,101 119,107 112,108" fill="#42e8ff"/>
+  <polygon points="83,178 173,178 177,189 79,189" fill="url(#gold)"/>
 </svg>

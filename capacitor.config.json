@@ -1,6 +1,6 @@
 {
   "appId": "com.crownbreaker.chess",
-  "appName": "Crownbreaker",
+  "appName": "Chivalry Chess",
   "webDir": "www",
   "android": {
     "allowMixedContent": false,

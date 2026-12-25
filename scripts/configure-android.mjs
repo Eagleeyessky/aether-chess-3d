@@ -376,7 +376,7 @@ public class MainActivity extends BridgeActivity {
             finish();
         } else {
             lastBackPressMs = now;
-            Toast.makeText(this, "Swipe back again to exit Crownbreaker", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Swipe back again to exit Chivalry Chess", Toast.LENGTH_SHORT).show();
         }
     }
 }
@@ -410,6 +410,14 @@ if (fs.existsSync('icons/android-fg-432.png')) {
 
   const valuesDir = path.join(resDir, 'values');
   fs.mkdirSync(valuesDir, { recursive: true });
+  const stringsPath = path.join(valuesDir, 'strings.xml');
+  if (fs.existsSync(stringsPath)) {
+    let sx = fs.readFileSync(stringsPath, 'utf8');
+    sx = sx.replace(/<string name="app_name">[^<]*<\/string>/, '<string name="app_name">Chivalry Chess</string>');
+    sx = sx.replace(/<string name="title_activity_main">[^<]*<\/string>/, '<string name="title_activity_main">Chivalry Chess</string>');
+    fs.writeFileSync(stringsPath, sx, 'utf8');
+    console.log('Synced Android launcher name to Chivalry Chess in strings.xml.');
+  }
   fs.writeFileSync(
     path.join(valuesDir, 'ic_launcher_background.xml'),
     `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#090C14</color>\n</resources>\n`,

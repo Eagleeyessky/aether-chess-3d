@@ -13,6 +13,8 @@ import {
   createCoordAtlasTexture,
   createParticleSprite,
   createPixelSparkSprite,
+  createPlazaFloorTexture,
+  createSkyCloudTexture,
   setMaxTextureAnisotropy,
 } from './textures.js';
 import {
@@ -193,6 +195,7 @@ export class ChessScene {
 
     this.settings = {
       animSpeed: 'cinematic',
+      moveStyle: 'march', // 'march' | 'step' (1 sq at a time) | 'heroic' | 'glide' | 'blink'
       cameraShake: true,
       dynamicCam: true,
       bloomScale: 1.0,
@@ -693,23 +696,69 @@ export class ChessScene {
     }
 
     // ==================== RICH, LAYERED 3D IMPERIAL CITADEL & VALLEY WORLD (8 MERGED DRAW CALLS!) ====================
-    // 0. Celestial Horizon Sun / Moon Disc + Halo behind the Northern Citadel!
+    // 0. Celestial Horizon Sun / Moon Disc + Layered Halo + Soft Twilight God-Rays behind the Northern Citadel!
     this.celestialGroup = new THREE.Group();
     this.celestialGroup.position.set(0, 17.5, -52);
     this.celestialCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8, fog: false });
     this.celestialHaloMat = new THREE.MeshBasicMaterial({
       color: 0xf5b84d,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.28,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       fog: false,
       depthWrite: false,
     });
-    const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 28), this.celestialCoreMat);
-    const sunHalo = new THREE.Mesh(new THREE.RingGeometry(4.6, 8.8, 32), this.celestialHaloMat);
+    this.celestialRayMat = new THREE.MeshBasicMaterial({
+      color: 0xffe2a4,
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+      depthWrite: false,
+    });
+    const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(4.6, 28), this.celestialCoreMat);
+    const sunHalo = new THREE.Mesh(new THREE.RingGeometry(4.7, 11.2, 32), this.celestialHaloMat);
     this.celestialGroup.add(sunDisc, sunHalo);
+    // 5 Soft Diagonal Twilight God-Ray Shafts fanning downward from the celestial orb
+    const rayGeo = new THREE.PlaneGeometry(3.4, 34);
+    for (let ri = -2; ri <= 2; ri++) {
+      const ray = new THREE.Mesh(rayGeo, this.celestialRayMat);
+      ray.position.set(ri * 3.8, -12, -0.5);
+      ray.rotation.z = ri * 0.24;
+      this.celestialGroup.add(ray);
+    }
     this.dioramaGroup.add(this.celestialGroup);
+
+    // High-Altitude Drifting Twilight Cloud Belt Ring encircling the 360° Horizon Sky!
+    const cloudGeo = new THREE.CylinderGeometry(60, 64, 16, 36, 1, true);
+    this.arenaCloudMat = new THREE.MeshBasicMaterial({
+      map: createSkyCloudTexture(),
+      color: 0xd8e4ff,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.arenaCloudRing = new THREE.Mesh(cloudGeo, this.arenaCloudMat);
+    this.arenaCloudRing.position.y = 14.5;
+    this.dioramaGroup.add(this.arenaCloudRing);
+
+    // Shimmering Moonlight / Sunlight Reflection Pool on the Northern River Moat!
+    const waterGlintGeo = new THREE.PlaneGeometry(7.5, 6.2);
+    waterGlintGeo.rotateX(-Math.PI / 2);
+    this.waterGlintMat = new THREE.MeshBasicMaterial({
+      color: 0xffdf9e,
+      transparent: true,
+      opacity: 0.18,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const waterGlint = new THREE.Mesh(waterGlintGeo, this.waterGlintMat);
+    waterGlint.position.set(0, -3.06, -22.5);
+    this.dioramaGroup.add(waterGlint);
 
     // Grounded Continuous Valley Terrain Basin with River Moat Depression & Rolling Foothills!
     const terrainGeo = new THREE.PlaneGeometry(124, 124, 34, 34);
@@ -775,6 +824,7 @@ export class ChessScene {
     const arenaFlameBucket = [];
     const arenaWindowBucket = [];
     const arenaGlowBucket = [];
+    const arenaPeakCapBucket = [];
     const _am = new THREE.Matrix4();
     const _ap = new THREE.Vector3();
     const _aq = new THREE.Quaternion();
@@ -810,6 +860,16 @@ export class ChessScene {
     plazaGoldBand.dispose();
     plazaInnerRing.dispose();
     plazaRay.dispose();
+
+    // Ornate Gilded Compass-Mosaic Courtyard Disc laid flush atop the Upper Council Terrace!
+    const mosaicGeo = new THREE.CircleGeometry(11.72, 36);
+    mosaicGeo.rotateX(-Math.PI / 2);
+    this.plazaMosaicMat = new THREE.MeshLambertMaterial({
+      map: createPlazaFloorTexture(this.theme.id),
+    });
+    const mosaicMesh = new THREE.Mesh(mosaicGeo, this.plazaMosaicMat);
+    mosaicMesh.position.y = -1.485;
+    this.dioramaGroup.add(mosaicMesh);
 
     // 8 Carved Colonnade Archway Columns ringing the Upper Terrace (leaves N/S/E/W stairways wide open!)
     const colShaft = new THREE.CylinderGeometry(0.32, 0.40, 3.2, 8);
@@ -861,6 +921,59 @@ export class ChessScene {
       pushArena(arenaFlameBucket, brazierFlame, bx, 0.30, bz, 0, 0, 0, 0.95, 1.5, 0.95);
       pushArena(arenaGlowBucket, brazierHalo, bx, 0.36, bz);
     }
+    // Carved Twin Triumphal Causeway Gatehouses straddling both North & South Moat Bridges!
+    const gateTower = new THREE.BoxGeometry(1.75, 4.4, 1.85);
+    const gateBridge = new THREE.BoxGeometry(7.2, 1.15, 1.75);
+    const gateCrest = new THREE.TorusGeometry(0.95, 0.14, 6, 12, Math.PI);
+    const gateLantern = new THREE.BoxGeometry(0.42, 0.58, 0.42);
+    for (const sz of [-1, 1]) {
+      const gz = sz * 18.2;
+      pushArena(arenaStoneBucket, gateTower, -3.45, 0.1, gz);
+      pushArena(arenaStoneBucket, gateTower,  3.45, 0.1, gz);
+      pushArena(arenaStoneBucket, gateBridge, 0, 1.95, gz);
+      pushArena(arenaGoldBucket, gateCrest, 0, 1.55, gz - sz * 0.92);
+      pushArena(arenaWindowBucket, gateLantern, -3.45, 1.2, gz - sz * 0.96);
+      pushArena(arenaWindowBucket, gateLantern,  3.45, 1.2, gz - sz * 0.96);
+      pushArena(arenaGlowBucket, brazierHalo, -3.45, 1.2, gz - sz * 1.05, 0, 0, 0, 0.72, 0.72, 0.72);
+      pushArena(arenaGlowBucket, brazierHalo,  3.45, 1.2, gz - sz * 1.05, 0, 0, 0, 0.72, 0.72, 0.72);
+    }
+    gateTower.dispose();
+    gateBridge.dispose();
+    gateCrest.dispose();
+    gateLantern.dispose();
+
+    // Sculpted East & West Valley Stone Viaduct Aqueduct Arches + Cliffside Signal Beacon Watchtowers!
+    const viaPier = new THREE.BoxGeometry(1.15, 6.4, 1.15);
+    const viaDeck = new THREE.BoxGeometry(1.35, 0.95, 22.0);
+    const viaArch = new THREE.TorusGeometry(1.75, 0.34, 6, 10, Math.PI);
+    viaArch.rotateY(Math.PI / 2);
+    const cliffTower = new THREE.CylinderGeometry(1.25, 1.65, 8.6, 8);
+    const cliffCrown = new THREE.CylinderGeometry(1.58, 1.38, 0.95, 8);
+    const cliffFire = new THREE.OctahedronGeometry(0.75, 0);
+    for (const sx of [-1, 1]) {
+      const vx = sx * 27.5;
+      pushArena(arenaStoneBucket, viaDeck, vx, 1.35, 0);
+      for (const vz of [-8.8, -4.4, 0, 4.4, 8.8]) {
+        pushArena(arenaStoneBucket, viaPier, vx, -1.7, vz);
+      }
+      for (const az of [-6.6, -2.2, 2.2, 6.6]) {
+        pushArena(arenaStoneBucket, viaArch, vx, -0.45, az);
+      }
+      // Twin Cliffside Beacon Watchtowers flanking each Viaduct with Blazing Signal Fires!
+      for (const tz of [-11.5, 11.5]) {
+        pushArena(arenaStoneBucket, cliffTower, vx, 0.85, tz);
+        pushArena(arenaGoldBucket, cliffCrown, vx, 5.25, tz);
+        pushArena(arenaFlameBucket, cliffFire, vx, 6.15, tz, 0, 0, 0, 1.0, 1.55, 1.0);
+        pushArena(arenaGlowBucket, brazierHalo, vx, 6.25, tz, 0, 0, 0, 1.65, 1.65, 1.65);
+      }
+    }
+    viaPier.dispose();
+    viaDeck.dispose();
+    viaArch.dispose();
+    cliffTower.dispose();
+    cliffCrown.dispose();
+    cliffFire.dispose();
+
     causewayRoad.dispose();
     causewayRail.dispose();
     bridgePier.dispose();
@@ -1046,17 +1159,26 @@ export class ChessScene {
     treeCrownB.dispose();
     rockGeo.dispose();
 
-    // 5. Dual-Tier 360-Degree Sculpted Alpine Foothills & Tall Horizon Mountain Range!
+    // 5. Dual-Tier 360-Degree Sculpted Alpine Foothills & Snow-Capped / Moonlit Horizon Mountain Range!
     const peakGeo = new THREE.ConeGeometry(7.2, 16.0, 6);
+    const peakCapGeo = new THREE.ConeGeometry(2.45, 5.4, 6);
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2 + 0.11;
       const outerTier = i % 2 === 0;
       const r = outerTier ? (44 + ((i * 7) % 12)) : (34 + ((i * 5) % 8));
-      const hScale = (outerTier ? 1.05 : 0.62) + ((i * 11) % 7) * 0.11;
-      const wScale = (outerTier ? 1.15 : 0.82) + ((i * 5) % 5) * 0.12;
-      pushArena(arenaStoneBucket, peakGeo, Math.cos(a) * r, -2.6 + hScale * 4.5, Math.sin(a) * r, 0, a * 1.7, 0, wScale, hScale, wScale);
+      const hScale = (outerTier ? 1.08 : 0.64) + ((i * 11) % 7) * 0.11;
+      const wScale = (outerTier ? 1.18 : 0.84) + ((i * 5) % 5) * 0.12;
+      const px = Math.cos(a) * r;
+      const py = -2.6 + hScale * 4.5;
+      const pz = Math.sin(a) * r;
+      pushArena(arenaStoneBucket, peakGeo, px, py, pz, 0, a * 1.7, 0, wScale, hScale, wScale);
+      if (outerTier) {
+        // Moonlit / snow-dusted alpine peak crown cap
+        pushArena(arenaPeakCapBucket, peakCapGeo, px, py + hScale * 5.38, pz, 0, a * 1.7, 0, wScale * 1.02, hScale * 1.02, wScale * 1.02);
+      }
     }
     peakGeo.dispose();
+    peakCapGeo.dispose();
 
     const mergeArena = (bucket, mat) => {
       if (!bucket.length) return null;
@@ -1102,6 +1224,10 @@ export class ChessScene {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
+    this.arenaPeakCapMat = new THREE.MeshLambertMaterial({
+      color: 0x627394,
+      flatShading: true,
+    });
 
     mergeArena(arenaStoneBucket, this.arenaStoneMat);
     mergeArena(arenaGoldBucket, this.arenaGoldMat);
@@ -1111,6 +1237,7 @@ export class ChessScene {
     mergeArena(arenaFlameBucket, this.arenaFlameMat);
     mergeArena(arenaWindowBucket, this.arenaWindowMat);
     mergeArena(arenaGlowBucket, this.arenaGlowMat);
+    mergeArena(arenaPeakCapBucket, this.arenaPeakCapMat);
 
     this.scene.add(this.dioramaGroup);
   }
@@ -2116,6 +2243,20 @@ export class ChessScene {
     if (this.rimDirLight) this.rimDirLight.color.setHex(theme.rimLight2Color);
     if (this.celestialCoreMat) this.celestialCoreMat.color.setHex(theme.keyLightColor);
     if (this.celestialHaloMat) this.celestialHaloMat.color.setHex(theme.particleColorA);
+    if (this.celestialRayMat) this.celestialRayMat.color.setHex(theme.particleColorA);
+    if (this.waterGlintMat) this.waterGlintMat.color.setHex(theme.keyLightColor);
+    if (this.arenaCloudMat) {
+      const cloudTint = theme.id === 'cyber' ? 0x5ae8ff : theme.id === 'arcane' ? 0xffa47a : theme.id === 'conquest' ? 0xd4e8c4 : theme.id === 'walnut' ? 0xf5d6a8 : 0xcbd9f8;
+      this.arenaCloudMat.color.setHex(cloudTint);
+    }
+    if (this.arenaPeakCapMat) {
+      const capTint = theme.id === 'cyber' ? 0x264878 : theme.id === 'arcane' ? 0x5c363e : theme.id === 'conquest' ? 0x54726c : theme.id === 'walnut' ? 0x726458 : 0x5c6f94;
+      this.arenaPeakCapMat.color.setHex(capTint);
+    }
+    if (this.plazaMosaicMat) {
+      this.plazaMosaicMat.map = createPlazaFloorTexture(theme.id);
+      this.plazaMosaicMat.needsUpdate = true;
+    }
     if (this.arenaWaterMat) {
       const waterTint = theme.id === 'cyber' ? 0x0b2648 : theme.id === 'arcane' ? 0x3b1822 : theme.id === 'conquest' ? 0x12383a : theme.id === 'walnut' ? 0x162b30 : 0x102240;
       this.arenaWaterMat.color.setHex(waterTint);
@@ -2752,7 +2893,75 @@ export class ChessScene {
     this.vfx.spawnMoveBadge(squareToWorld(sq), kind);
   }
 
-  // Full Warrior Combat Move Choreography
+  // Build exact square-by-square waypoint chain (including 90° L-path stepping for Knights!)
+  buildStepWaypoints(fromSq, toSq, pieceType) {
+    const f0 = fromSq.charCodeAt(0) - 97;
+    const r0 = parseInt(fromSq[1], 10) - 1;
+    const f1 = toSq.charCodeAt(0) - 97;
+    const r1 = parseInt(toSq[1], 10) - 1;
+    const df = f1 - f0;
+    const dr = r1 - r0;
+
+    const mkPt = (f, r, isIntermediate) => {
+      const sq = FILES[f] + RANKS[r];
+      return {
+        sq,
+        pos: squareToWorld(sq),
+        occupied: isIntermediate && this.pieceMeshes.has(sq),
+      };
+    };
+
+    if (pieceType === 'n' && ((Math.abs(df) === 2 && Math.abs(dr) === 1) || (Math.abs(df) === 1 && Math.abs(dr) === 2))) {
+      // Compare both 1-square-at-a-time L-paths (long-leg first vs short-leg first) & pick the clearer lane!
+      const buildL = (longFirst) => {
+        const pts = [mkPt(f0, r0, false)];
+        let cf = f0;
+        let cr = r0;
+        const sf = Math.sign(df);
+        const sr = Math.sign(dr);
+        const horizLong = Math.abs(df) === 2;
+        const doHoriz = () => {
+          for (let k = 0; k < Math.abs(df); k++) {
+            cf += sf;
+            pts.push(mkPt(cf, cr, cf !== f1 || cr !== r1));
+          }
+        };
+        const doVert = () => {
+          for (let k = 0; k < Math.abs(dr); k++) {
+            cr += sr;
+            pts.push(mkPt(cf, cr, cf !== f1 || cr !== r1));
+          }
+        };
+        if ((longFirst && horizLong) || (!longFirst && !horizLong)) {
+          doHoriz();
+          doVert();
+        } else {
+          doVert();
+          doHoriz();
+        }
+        return pts;
+      };
+      const pathA = buildL(true);
+      const pathB = buildL(false);
+      const occA = pathA.filter((p) => p.occupied).length;
+      const occB = pathB.filter((p) => p.occupied).length;
+      return occB < occA ? pathB : pathA;
+    }
+
+    const steps = Math.max(Math.abs(df), Math.abs(dr));
+    if (steps <= 1) {
+      return [mkPt(f0, r0, false), mkPt(f1, r1, false)];
+    }
+    const sf = Math.sign(df);
+    const sr = Math.sign(dr);
+    const pts = [];
+    for (let s = 0; s <= steps; s++) {
+      pts.push(mkPt(f0 + sf * s, r0 + sr * s, s > 0 && s < steps));
+    }
+    return pts;
+  }
+
+  // Full Warrior Combat Move Choreography (supports 5 selectable movement styles including Square-by-Square!)
   animateMove(move, options = {}) {
     const {
       isCheck = false,
@@ -2760,9 +2969,11 @@ export class ChessScene {
       kingSquare = null,
       attackerSquares = [],
       onImpact = null,
+      onStep = null,
     } = options;
 
     const speedMul = this.settings.animSpeed === 'instant' ? 0.08 : this.settings.animSpeed === 'fast' ? 0.52 : 1.0;
+    const moveStyle = this.settings.moveStyle || 'march';
 
     const fromPos = squareToWorld(move.from);
     const toPos = squareToWorld(move.to);
@@ -2804,6 +3015,10 @@ export class ChessScene {
     const isRook = move.piece === 'r';
     const isPawn = move.piece === 'p';
     const moveDist = fromPos.distanceTo(toPos);
+    const useStepMode = moveStyle === 'step' && !wasDropped && this.settings.animSpeed !== 'instant';
+    const stepWaypoints = useStepMode ? this.buildStepWaypoints(move.from, move.to, move.piece) : null;
+    const numSteps = stepWaypoints ? Math.max(1, stepWaypoints.length - 1) : 1;
+
     // Natural Walk vs. Run / Gallop classification: short 1-2 sq = brisk walk; 2.2+ sq / capture / knight = full sprint/gallop!
     const isRun = moveDist >= 2.25 || isCapture || isKnight;
     const baseWalkRunDur = isKnight
@@ -2813,12 +3028,30 @@ export class ChessScene {
         : isRun
           ? Math.min(0.58, 0.34 + moveDist * 0.036)
           : (0.34 + moveDist * 0.055);
-    const duration = isLichess
-      ? (wasDropped ? 0.08 : 0.15) * (this.settings.animSpeed === 'instant' ? 0.25 : 1.0)
-      : (wasDropped ? 0.19 : baseWalkRunDur) * speedMul;
-    const arcHeight = isLichess
-      ? 0.02
-      : (wasDropped ? 0.28 : isKnight ? 1.48 : isRook ? 0.03 : isPawn ? 0.04 : isCapture ? 0.16 : 0.05);
+
+    let duration;
+    if (useStepMode) {
+      const perSq = (isLichess ? 0.13 : (numSteps >= 5 ? 0.155 : 0.195)) * speedMul;
+      duration = Math.max(0.14, numSteps * perSq);
+    } else if (moveStyle === 'blink' && !wasDropped) {
+      duration = Math.max(0.08, (isLichess ? 0.18 : 0.34) * speedMul);
+    } else if (moveStyle === 'glide' && !wasDropped) {
+      duration = Math.max(0.08, (isLichess ? 0.15 : 0.30 + moveDist * 0.028) * speedMul);
+    } else if (moveStyle === 'heroic' && !wasDropped) {
+      duration = Math.max(0.10, (isLichess ? 0.20 : 0.44 + moveDist * 0.032) * speedMul);
+    } else {
+      duration = isLichess
+        ? (wasDropped ? 0.08 : 0.15) * (this.settings.animSpeed === 'instant' ? 0.25 : 1.0)
+        : (wasDropped ? 0.19 : baseWalkRunDur) * speedMul;
+    }
+
+    const arcHeight = moveStyle === 'glide'
+      ? 0.0
+      : moveStyle === 'heroic'
+        ? (isLichess ? 0.06 : Math.min(2.2, 1.05 + moveDist * 0.22))
+        : isLichess
+          ? 0.02
+          : (wasDropped ? 0.28 : isKnight ? 1.48 : isRook ? 0.03 : isPawn ? 0.04 : isCapture ? 0.16 : 0.05);
     const trailColor = move.color === 'w' ? this.theme.moveTrailWhite : this.theme.moveTrailBlack;
     const travelYaw = Math.atan2(moveDir.x, moveDir.z);
 
@@ -2879,6 +3112,11 @@ export class ChessScene {
     this.activeAnims.push({
       mesh: movingMesh,
       attachedWheel,
+      moveStyle: wasDropped ? 'march' : moveStyle,
+      stepWaypoints,
+      lastStepIdx: 0,
+      blinkTeleported: false,
+      onStep,
       pieceType: move.piece,
       pieceColor: move.color,
       from: startPos,
@@ -2926,6 +3164,7 @@ export class ChessScene {
           setPixelPieceAnimFrame(movingMesh, null);
         }
         movingMesh.position.copy(toPos);
+        movingMesh.scale.setScalar(1);
         movingMesh.rotation.set(0, movingMesh.userData.baseRotationY || 0, 0);
         this.recoilTile(move.to, -0.11);
 
@@ -3854,6 +4093,10 @@ export class ChessScene {
       // Rotate cosmic backdrop, astrolabe rings, drifting valley mist, braziers, corner crystals & 3D monoliths!
       if (this.starfield) this.starfield.rotation.y += dt * 0.011;
       if (this.arenaMistRing) this.arenaMistRing.rotation.y += dt * 0.018;
+      if (this.arenaCloudRing) this.arenaCloudRing.rotation.y += dt * 0.008;
+      if (this.waterGlintMat) {
+        this.waterGlintMat.opacity = 0.15 + Math.sin(this.elapsed * 2.2) * 0.05;
+      }
       if (this.celestialGroup) this.celestialGroup.lookAt(this.camera.position);
       if (this.arenaFlameMat) {
         const pulse = 0.86 + Math.sin(this.elapsed * 9.0) * 0.14;
@@ -4208,11 +4451,162 @@ export class ChessScene {
         continue;
       }
 
-      // ==================== ARTICULATED WALKING, RUNNING, GALLOPING, ROLLING & STRIKE ENGINE ====================
+      // ==================== 5-STYLE MOVEMENT ENGINE (MARCH / SQUARE-BY-SQUARE / HEROIC / GLIDE / BLINK) ====================
+      const style = a.moveStyle || 'march';
+
+      // Style 5: Arcane Blink (Portal Teleport)
+      if (style === 'blink') {
+        if (t < 0.44) {
+          const bt = t / 0.44;
+          const sc = Math.max(0.03, 1 - bt * bt);
+          a.mesh.position.copy(a.from);
+          a.mesh.position.y = bt * 0.45;
+          a.mesh.scale.set(sc, 1 + bt * 0.65, sc);
+          a.mesh.rotation.y = (a.mesh.userData.baseRotationY || 0) + bt * Math.PI * 2.5;
+        } else {
+          if (!a.blinkTeleported) {
+            a.blinkTeleported = true;
+            if (!isLichess) {
+              this.vfx.spawnShockwave(a.from, a.trailColor, 1.05, 0.28, 0.06);
+              this.vfx.spawnShockwave(a.to, a.trailColor, 1.25, 0.36, 0.07);
+            }
+            if (a.onMidpoint) {
+              a.onMidpoint();
+              a.onMidpoint = null;
+            }
+          }
+          const bt = (t - 0.44) / 0.56;
+          const ease = 1 - Math.pow(1 - bt, 3);
+          a.mesh.position.copy(a.to);
+          a.mesh.position.y = (1 - ease) * 0.45;
+          const sc = 0.04 + ease * 0.96;
+          a.mesh.scale.set(sc, 1 + (1 - ease) * 0.55, sc);
+          a.mesh.rotation.y = (a.mesh.userData.baseRotationY || 0) + (1 - ease) * Math.PI * 2.5;
+        }
+        if (t >= 1) {
+          a.mesh.scale.setScalar(1);
+          if (a.onComplete) a.onComplete();
+          this.activeAnims.splice(i, 1);
+          this.shadowDirty = true;
+        }
+        continue;
+      }
+
+      // Style 2: Square-by-Square (True 1-Square-at-a-Time Tile-Stepping with Crisp 90° Knight L-Turns!)
+      if (style === 'step' && a.stepWaypoints && a.stepWaypoints.length >= 2) {
+        const numSteps = a.stepWaypoints.length - 1;
+        const scaled = t * numSteps;
+        const segIdx = Math.min(numSteps - 1, Math.floor(scaled));
+        const segRaw = scaled - segIdx;
+        const wpA = a.stepWaypoints[segIdx];
+        const wpB = a.stepWaypoints[segIdx + 1];
+
+        if (segIdx > a.lastStepIdx) {
+          a.lastStepIdx = segIdx;
+          if (!isLichess) {
+            this.recoilTile(wpA.sq, -0.065);
+            this.vfx.spawnTrailSpark(wpA.pos, a.trailColor);
+          }
+          if (a.onStep) a.onStep(wpA.sq);
+        }
+
+        // Crisp step-plant cadence (82% travel + 18% grounded beat on each tile!)
+        const u = Math.min(1, segRaw / 0.82);
+        const easeU = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+
+        if (!a.prevPos) a.prevPos = a.mesh.position.clone();
+        a.prevPos.copy(a.mesh.position);
+        a.mesh.position.lerpVectors(wpA.pos, wpB.pos, easeU);
+        const stepDist = Math.hypot(a.mesh.position.x - a.prevPos.x, a.mesh.position.z - a.prevPos.z);
+
+        const vaultMid = wpA.occupied || wpB.occupied;
+        const stepHopAmp = isLichess
+          ? 0.022
+          : vaultMid
+            ? 0.82
+            : a.isKnight
+              ? 0.36
+              : a.isRook
+                ? 0.045
+                : 0.17;
+        a.mesh.position.y = Math.sin(u * Math.PI) * stepHopAmp;
+
+        const segDirX = wpB.pos.x - wpA.pos.x;
+        const segDirZ = wpB.pos.z - wpA.pos.z;
+        const segYaw = Math.atan2(segDirX, segDirZ);
+        const isLastSeg = segIdx === numSteps - 1;
+
+        if (isLichess && a.mesh.userData.isLichessSprite) {
+          a.mesh.rotation.set(0, lichessYaw, 0);
+        } else if (isPixelMode && a.mesh.userData.isPixelSprite) {
+          a.mesh.rotation.y = camYaw;
+          setPixelPieceAnimFrame(a.mesh, (segIdx & 1) ? 2 : 3);
+          const dirSign = segDirX >= 0 ? 1 : -1;
+          a.mesh.rotation.z = -Math.sin(u * Math.PI) * 0.14 * dirSign;
+          a.mesh.rotation.x = 0;
+        } else {
+          const baseYaw = a.mesh.userData.baseRotationY || 0;
+          a.mesh.rotation.order = 'YXZ';
+          const wantYaw = (isLastSeg && segRaw > 0.84) ? lerpAngle(segYaw, baseYaw, (segRaw - 0.84) / 0.16) : segYaw;
+          a.mesh.rotation.y = lerpAngle(a.mesh.rotation.y, wantYaw, Math.min(1, dt * 22));
+
+          const rig = a.mesh.userData && a.mesh.userData.rig;
+          const rigType = a.mesh.userData && a.mesh.userData.rigType;
+          const strideSign = (segIdx & 1) ? 1 : -1;
+          const env = Math.sin(u * Math.PI);
+
+          if (rigType === 'cavalry' && rig) {
+            a.mesh.rotation.x = -Math.cos(u * Math.PI) * (vaultMid ? 0.34 : 0.18);
+            const legAmp = 0.68 * env;
+            if (rig.legFL) rig.legFL.rotation.x = -legAmp;
+            if (rig.legFR) rig.legFR.rotation.x = -legAmp * 0.78;
+            if (rig.legBL) rig.legBL.rotation.x =  legAmp * 0.85;
+            if (rig.legBR) rig.legBR.rotation.x =  legAmp * 0.65;
+            if (rig.horseHead) rig.horseHead.rotation.x = -0.18 * env;
+            if (rig.weaponArm && isLastSeg && a.isCapture) {
+              rig.weaponArm.rotation.x = u < 0.55 ? -0.95 * (u / 0.55) : -0.95 + 1.95 * ((u - 0.55) / 0.45);
+            }
+          } else if (rigType === 'chariot' && rig) {
+            a.wheelAngle = (a.wheelAngle || 0) + stepDist / 0.28;
+            if (rig.wheelL) rig.wheelL.rotation.x = a.wheelAngle;
+            if (rig.wheelR) rig.wheelR.rotation.x = a.wheelAngle;
+            if (rig.standards) rig.standards.rotation.x = -0.18 * env;
+          } else if (rigType === 'tower' && rig) {
+            if (rig.pennant) rig.pennant.rotation.y = Math.sin(a.elapsed * 22) * 0.38 * env;
+          } else if (rig) {
+            const swing = env * 0.62 * strideSign;
+            if (rig.legL) rig.legL.rotation.x = swing;
+            if (rig.legR) rig.legR.rotation.x = -swing;
+            if (rig.shieldArm) rig.shieldArm.rotation.x = -swing * 0.48;
+            if (rig.weaponArm) {
+              if (isLastSeg && a.isCapture) {
+                rig.weaponArm.rotation.x = u < 0.50 ? -1.12 * (u / 0.50) : -1.12 + 2.18 * ((u - 0.50) / 0.50);
+              } else {
+                rig.weaponArm.rotation.x = swing * 0.55;
+              }
+            }
+          }
+          a.mesh.rotation.x = (rigType === 'cavalry') ? a.mesh.rotation.x : env * 0.12;
+          a.mesh.rotation.z = env * 0.045 * strideSign;
+        }
+
+        if (isLastSeg && u >= 0.62 && a.onMidpoint) {
+          a.onMidpoint();
+          a.onMidpoint = null;
+        }
+
+        if (t >= 1) {
+          if (a.onComplete) a.onComplete();
+          this.activeAnims.splice(i, 1);
+          this.shadowDirty = true;
+        }
+        continue;
+      }
+
+      // Styles 1, 3, 4: Chivalry March (Default), Heroic Vault (High Arc), Royal Glide (Smooth Tabletop Slide)
       let posT;
-      if (isLichess) {
-        // Crisp Lichess ease-out linear slide
-        posT = 1 - Math.pow(1 - t, 2.2);
+      if (isLichess || style === 'glide') {
+        posT = 1 - Math.pow(1 - t, 2.35);
       } else if (a.isCapture) {
         // Approach into strike range, decisive lunge burst at t=0.64..0.88!
         posT = t < 0.64
@@ -4234,7 +4628,11 @@ export class ChessScene {
 
       const baseLift = (a.startY || 0) * (1 - posT);
       let hopY = 0;
-      if (isLichess) {
+      if (style === 'glide') {
+        hopY = 0;
+      } else if (style === 'heroic') {
+        hopY = Math.sin(t * Math.PI) * a.arcHeight;
+      } else if (isLichess) {
         hopY = Math.sin(t * Math.PI) * 0.02;
       } else if (a.isKnight) {
         // Equestrian vault arc over pieces!
@@ -4252,6 +4650,18 @@ export class ChessScene {
       const dir = a.moveDir || _scratchDir.subVectors(a.to, a.from).normalize();
       if (isLichess && a.mesh.userData.isLichessSprite) {
         a.mesh.rotation.set(0, lichessYaw, 0);
+      } else if (style === 'glide') {
+        // Royal Glide: sleek, dignified tabletop chessman slide without running limbs or bouncing!
+        if (isPixelMode && a.mesh.userData.isPixelSprite) {
+          a.mesh.rotation.y = camYaw;
+          a.mesh.rotation.x = 0;
+          a.mesh.rotation.z = 0;
+        } else {
+          a.mesh.rotation.order = 'YXZ';
+          a.mesh.rotation.y = a.mesh.userData.baseRotationY || 0;
+          a.mesh.rotation.x = 0;
+          a.mesh.rotation.z = 0;
+        }
       } else if (isPixelMode && a.mesh.userData.isPixelSprite) {
         a.mesh.rotation.y = camYaw;
         if (isLichess) {

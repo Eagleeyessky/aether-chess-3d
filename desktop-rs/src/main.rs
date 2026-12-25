@@ -401,7 +401,7 @@ fn handle_http_client(mut stream: TcpStream, port: u16, proxy: EventLoopProxy<Us
         if has_oauth && (raw_path == "/" || raw_path == "/index.html") {
             let full_url = format!("http://127.0.0.1:{}{}", port, raw_target);
             let _ = proxy.send_event(UserEvent::OAuthCallback(full_url));
-            let html = b"<!doctype html><html><body style=\"background:#0a0c12;color:#f5c451;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center\"><div><h2>CROWNBREAKER Connected</h2><p style=\"color:#cbd5e1\">You may close this browser tab and return to Crownbreaker PC.</p></div><script>setTimeout(function(){window.close();},900);</script></body></html>";
+            let html = b"<!doctype html><html><body style=\"background:#0a0c12;color:#f5c451;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center\"><div><h2>CHIVALRY CHESS Connected</h2><p style=\"color:#cbd5e1\">You may close this browser tab and return to Chivalry Chess PC.</p></div><script>setTimeout(function(){window.close();},900);</script></body></html>";
             write_http_response(&mut stream, "200 OK", "text/html; charset=utf-8", html);
             return;
         }
@@ -465,7 +465,7 @@ fn main() -> wry::Result<()> {
     let server_url = format!("http://127.0.0.1:{}/", port);
 
     let mut builder = WindowBuilder::new()
-        .with_title("CROWNBREAKER — 4K 3D, HD-2D & Lichess War-Table")
+        .with_title("CHIVALRY CHESS — 4K 3D, HD-2D & Lichess War-Table")
         .with_inner_size(LogicalSize::new(saved.width, saved.height))
         .with_min_inner_size(LogicalSize::new(820.0, 540.0))
         .with_maximized(saved.maximized)
@@ -513,10 +513,10 @@ fn main() -> wry::Result<()> {
         Ok(wv) => wv,
         Err(err) => {
             let msg = format!(
-                "CROWNBREAKER could not initialize Microsoft Edge WebView2.\n\nDetails: {}\n\nInstall the Microsoft Edge WebView2 Evergreen Runtime from:\nhttps://developer.microsoft.com/en-us/microsoft-edge/webview2/",
+                "Chivalry Chess could not initialize Microsoft Edge WebView2.\n\nDetails: {}\n\nInstall the Microsoft Edge WebView2 Evergreen Runtime from:\nhttps://developer.microsoft.com/en-us/microsoft-edge/webview2/",
                 err
             );
-            show_error_dialog("CROWNBREAKER — WebView2 Runtime Required", &msg);
+            show_error_dialog("Chivalry Chess — WebView2 Runtime Required", &msg);
             return Err(err);
         }
     };

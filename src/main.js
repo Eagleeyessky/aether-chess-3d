@@ -119,6 +119,7 @@ class AetherChessApp {
       theme: 'celestial',
       cameraPreset: 'classic',
       animSpeed: 'cinematic',
+      moveStyle: 'march',
       quality: 'ultra',
       fpsTarget: 'auto',
       bloomScale: 1.0,
@@ -230,6 +231,7 @@ class AetherChessApp {
     }
     this.scene.updateSettings({
       animSpeed: this.settings.animSpeed,
+      moveStyle: this.settings.moveStyle || 'march',
       quality: this.settings.quality,
       fpsTarget: this.settings.fpsTarget,
       bloomScale: this.settings.bloomScale,
@@ -280,6 +282,8 @@ class AetherChessApp {
     });
 
     document.getElementById('set-anim-speed').value = this.settings.animSpeed;
+    const moveStyleEl = document.getElementById('set-move-style');
+    if (moveStyleEl) moveStyleEl.value = this.settings.moveStyle || 'march';
     document.getElementById('set-quality').value = this.settings.quality;
     document.getElementById('set-fps-target').value = this.settings.fpsTarget || 'auto';
     document.getElementById('set-bloom').value = String(this.settings.bloomScale);
@@ -330,9 +334,9 @@ class AetherChessApp {
     const desktopRuntime = typeof window !== 'undefined' ? window.CrownbreakerDesktop?.runtime : null;
     const isPcDesktop = !!(typeof window !== 'undefined' && window.CrownbreakerDesktop);
     const tier = desktopRuntime === 'rust'
-      ? (this.scene.isIntegratedDesktop ? 'Crownbreaker PC (Rust • Direct iGPU Fast-Path)' : 'Crownbreaker PC (Rust • 4K HDR)')
+      ? (this.scene.isIntegratedDesktop ? 'Chivalry Chess PC (Rust • Direct iGPU Fast-Path)' : 'Chivalry Chess PC (Rust • 4K HDR)')
       : isPcDesktop
-        ? 'Crownbreaker PC Desktop'
+        ? 'Chivalry Chess PC Desktop'
         : !this.scene.isMobile
           ? (this.scene.isIntegratedDesktop ? 'Desktop Direct iGPU' : 'Desktop 4K HDR')
           : this.scene.isFlagshipMobile
@@ -662,10 +666,10 @@ class AetherChessApp {
     const now = new Date();
     const dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
     const eventName = this.match.source === 'lichess'
-      ? 'Crownbreaker Lichess Match'
+      ? 'Chivalry Chess Lichess Match'
       : this.mode === 'cinema'
-        ? 'Crownbreaker Cinema Archive'
-        : 'Crownbreaker Tabletop Match';
+        ? 'Chivalry Chess Cinema Archive'
+        : 'Chivalry Chess Tabletop Match';
     const whiteName = (this.match.white?.name || 'White').replace(/"/g, "'");
     const blackName = (this.match.black?.name || 'Black').replace(/"/g, "'");
     let result = '*';
@@ -676,7 +680,7 @@ class AetherChessApp {
     }
     const headers = [
       `[Event "${eventName}"]`,
-      `[Site "Crownbreaker PC / Android"]`,
+      `[Site "Chivalry Chess PC / Android"]`,
       `[Date "${dateStr}"]`,
       `[Round "-"]`,
       `[White "${whiteName}"]`,
@@ -1052,6 +1056,9 @@ class AetherChessApp {
       isCheckmate,
       kingSquare,
       attackerSquares: checkers,
+      onStep: () => {
+        this.sound.playSelect();
+      },
       onImpact: (kind) => {
         if (kind === 'capture') {
           this.sound.playCapture(move.to);
@@ -2176,6 +2183,11 @@ class AetherChessApp {
       { label: 'Pixel Scale: Fine 2px (High Detail)', category: 'HD-2D', run: () => { this.settings.pixelMode = true; this.settings.pixelScale = 2; this.saveSettings(); this.applyAllSettings(); this.ui.toast('Pixel Scale: Fine 2px'); } },
       { label: 'Pixel Scale: Classic Conquest 3px', category: 'HD-2D', run: () => { this.settings.pixelMode = true; this.settings.pixelScale = 3; this.saveSettings(); this.applyAllSettings(); this.ui.toast('Pixel Scale: Conquest 3px'); } },
       { label: 'Pixel Scale: Tactical Retro 4px', category: 'HD-2D', run: () => { this.settings.pixelMode = true; this.settings.pixelScale = 4; this.saveSettings(); this.applyAllSettings(); this.ui.toast('Pixel Scale: Retro 4px'); } },
+      { label: 'Move Animation: Chivalry March (Walk & Gallop)', category: 'Anim', run: () => this.setMoveStyle('march') },
+      { label: 'Move Animation: Square-by-Square (1 Square at a Time)', category: 'Anim', run: () => this.setMoveStyle('step') },
+      { label: 'Move Animation: Heroic Vault (High Parabolic Leap)', category: 'Anim', run: () => this.setMoveStyle('heroic') },
+      { label: 'Move Animation: Royal Glide (Smooth Tabletop Slide)', category: 'Anim', run: () => this.setMoveStyle('glide') },
+      { label: 'Move Animation: Arcane Blink (Portal Teleport)', category: 'Anim', run: () => this.setMoveStyle('blink') },
       { label: 'Flip Board Perspective [F]', category: 'Board', run: () => this.flipBoard() },
       { label: 'Show Best-Move 3D Arrow Hint [H]', category: 'Analysis', run: () => this.showBestMoveHint() },
       { label: 'Toggle Territory Control Heatmap [V]', category: 'QOL', run: () => this.toggleHeatmap() },
@@ -2834,6 +2846,7 @@ class AetherChessApp {
     };
 
     bindSetting('set-anim-speed', 'animSpeed');
+    bindSetting('set-move-style', 'moveStyle');
     bindSetting('set-quality', 'quality');
     bindSetting('set-fps-target', 'fpsTarget');
     bindSetting('set-sound-pack', 'soundPack');
@@ -2941,6 +2954,8 @@ class AetherChessApp {
         this.cycleCamera();
       } else if (e.key === 't' || e.key === 'T') {
         this.cycleTheme();
+      } else if (e.key === 'y' || e.key === 'Y') {
+        this.cycleMoveStyle();
       } else if (e.key === 'x' || e.key === 'X') {
         this.togglePixelConquestMode();
       } else if (e.key === 'l' || e.key === 'L') {
@@ -2997,6 +3012,26 @@ class AetherChessApp {
     const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
     this.selectTheme(next);
     this.ui.toast(`Realm: ${THEMES[next].name}`);
+  }
+
+  setMoveStyle(style) {
+    const names = {
+      march: 'Chivalry March (Walk & Gallop)',
+      step: 'Square-by-Square (1 Square at a Time)',
+      heroic: 'Heroic Vault (High Leap)',
+      glide: 'Royal Glide (Tabletop Slide)',
+      blink: 'Arcane Blink (Portal Teleport)',
+    };
+    this.settings.moveStyle = names[style] ? style : 'march';
+    this.saveSettings();
+    this.applyAllSettings({ skipTheme: true });
+    this.ui.toast(`Move Style: ${names[this.settings.moveStyle]}`);
+  }
+
+  cycleMoveStyle() {
+    const order = ['march', 'step', 'heroic', 'glide', 'blink'];
+    const idx = order.indexOf(this.settings.moveStyle || 'march');
+    this.setMoveStyle(order[(idx + 1) % order.length]);
   }
 
   cycleCamera() {

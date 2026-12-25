@@ -23,4 +23,4 @@ fs.writeFileSync(cargoPath, updatedCargo, 'utf8');
 fs.rmSync(wwwDst, { recursive: true, force: true });
 fs.cpSync(wwwSrc, wwwDst, { recursive: true });
 
-console.log(`Prepared desktop-rs/ for Crownbreaker Native Rust PC v${rootPkg.version} (www staged for rust-embed).`);
+console.log(`Prepared desktop-rs/ for Chivalry Chess Native Rust PC v${rootPkg.version} (www staged for rust-embed).`);

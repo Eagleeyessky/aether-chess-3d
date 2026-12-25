@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <title>Crownbreaker — Pro 3D &amp; HD-2D Chess War-Table</title>
+  <title>Chivalry Chess — Pro 3D &amp; HD-2D Chess War-Table</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
@@ -25,10 +25,10 @@
   </script>
 </head>
 <body class="ledger-closed">
-  <!-- Instant Frame-0 Branded Splash Curtain (Bespoke Crownbreaker Crest!) -->
+  <!-- Instant Frame-0 Branded Splash Curtain (Bespoke Chivalry Chess Crest!) -->
   <div id="boot-splash" class="boot-splash">
-    <img src="./icons/icon-192.png" class="boot-emblem-img" alt="Crownbreaker Crest" />
-    <div class="boot-title">CROWNBREAKER</div>
+    <img src="./icons/icon-192.png" class="boot-emblem-img" alt="Chivalry Chess Crest" />
+    <div class="boot-title">CHIVALRY CHESS</div>
     <div class="boot-sub">Forging War-Table...</div>
   </div>
 
@@ -528,7 +528,7 @@
         <button id="btn-oauth-pkce" class="key-btn accent-key full lg">Sign in with Lichess (OAuth2)</button>
         <div class="sep-label"><span>or Personal Access Token</span></div>
         <p class="muted-note">
-          <a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:read&scopes[]=challenge:write&scopes[]=puzzle:read&description=Crownbreaker" target="_blank" rel="noopener">Create a pre-scoped Lichess token ↗</a>
+          <a href="https://lichess.org/account/oauth/token/create?scopes[]=board:play&scopes[]=challenge:read&scopes[]=challenge:write&scopes[]=puzzle:read&description=ChivalryChess" target="_blank" rel="noopener">Create a pre-scoped Lichess token ↗</a>
         </p>
         <div class="row-2">
           <input id="pat-input" type="password" class="input-field" placeholder="Paste your Lichess personal access token" />
@@ -552,7 +552,7 @@
   <div id="modal-settings" class="modal-backdrop hidden">
     <div class="sheet-modal wide settings-sheet">
       <div class="modal-head">
-        <h2>Crownbreaker 3.4 Settings</h2>
+        <h2>Chivalry Chess 4.0 Settings</h2>
         <button class="close-x" data-close="modal-settings">✕</button>
       </div>
 
@@ -615,6 +615,15 @@
         <div class="two-col">
           <div class="col-stack">
             <div class="col-heading">Combat & Move Rules</div>
+            <label class="field">Piece Movement Animation [Y]
+              <select id="set-move-style" class="input-field">
+                <option value="march" selected>Chivalry March (Articulated Walk &amp; Gallop)</option>
+                <option value="step">Square-by-Square (1 Square at a Time)</option>
+                <option value="heroic">Heroic Vault (High Parabolic Leap)</option>
+                <option value="glide">Royal Glide (Smooth Tabletop Slide)</option>
+                <option value="blink">Arcane Blink (Spark Portal Teleport)</option>
+              </select>
+            </label>
             <label class="field">Move-Wheel & Combat Tempo
               <select id="set-anim-speed" class="input-field">
                 <option value="cinematic" selected>Cinematic (Move Wheels, Hit-Stop & Slashes)</option>
@@ -732,7 +741,7 @@
         <div><kbd>/</kbd><span>Type SAN Move</span></div>
         <div><kbd>X</kbd><span>Songs of Conquest HD-2D Pixel Mode</span></div>
         <div><kbd>L</kbd><span>Lock / Unlock Board Camera</span></div>
-        <div><kbd>F / C / T</kbd><span>Flip Board / Cycle Camera / Cycle Theme</span></div>
+        <div><kbd>F / C / T / Y</kbd><span>Flip Board / Camera / Theme / Move Style</span></div>
         <div><kbd>G / E / N</kbd><span>Tactical X-Ray / Multi-PV Engine / Vision Blitz</span></div>
         <div><kbd>V / B</kbd><span>Territory Heatmap / Blindfold Mode</span></div>
         <div><kbd>H / M / Z / F11</kbd><span>Hint Arrow / Mute / Zen / PC Fullscreen</span></div>

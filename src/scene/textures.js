@@ -761,3 +761,133 @@ export function createCoordAtlasTexture(colorHex = '#e6c278') {
   textureCache.set(key, tex);
   return tex;
 }
+
+// Ornate Radial Gilded Compass-Mosaic Texture for the Upper Imperial Council Terrace Floor
+export function createPlazaFloorTexture(themeId = 'celestial') {
+  const key = `plaza_floor_${themeId}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+
+  const palettes = {
+    celestial: { base: '#1a2234', stone: '#253048', mortar: '#0e131e', gold: '#d8a648', glow: 'rgba(92,196,245,0.22)' },
+    cyber:     { base: '#0c0d1f', stone: '#161b3a', mortar: '#060712', gold: '#00e8ff', glow: 'rgba(255,42,133,0.24)' },
+    arcane:    { base: '#1e141a', stone: '#2d1e26', mortar: '#0f090d', gold: '#ff8a42', glow: 'rgba(114,239,221,0.22)' },
+    conquest:  { base: '#1a2722', stone: '#263930', mortar: '#0e1613', gold: '#e0b254', glow: 'rgba(66,245,212,0.20)' },
+    walnut:    { base: '#211914', stone: '#31241c', mortar: '#120d0a', gold: '#d6a456', glow: 'rgba(245,204,128,0.20)' },
+  };
+  const pal = palettes[themeId] || palettes.celestial;
+
+  ctx.fillStyle = pal.base;
+  ctx.fillRect(0, 0, size, size);
+
+  // Radial concentric stone paving rings
+  const rings = [248, 224, 196, 166, 134, 102];
+  for (let r = 0; r < rings.length; r++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, rings[r], 0, Math.PI * 2);
+    ctx.fillStyle = r % 2 === 0 ? pal.stone : pal.base;
+    ctx.fill();
+    ctx.strokeStyle = pal.mortar;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Radial ashlar paving joints
+  ctx.strokeStyle = pal.mortar;
+  ctx.lineWidth = 2.2;
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const rStart = i % 2 === 0 ? 102 : 166;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * rStart, cy + Math.sin(a) * rStart);
+    ctx.lineTo(cx + Math.cos(a) * 248, cy + Math.sin(a) * 248);
+    ctx.stroke();
+  }
+
+  // Soft arcane glow ring & double gilded inlaid compass borders
+  const grad = ctx.createRadialGradient(cx, cy, 110, cx, cy, 245);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.55, pal.glow);
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  ctx.strokeStyle = pal.gold;
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(cx, cy, 236, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, 222, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, 168, 0, Math.PI * 2); ctx.stroke();
+
+  // 16-point gilded heraldic compass spikes radiating across the courtyard
+  ctx.fillStyle = pal.gold;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const major = i % 2 === 0;
+    const rIn = major ? 168 : 196;
+    const rOut = major ? 234 : 220;
+    const halfW = major ? 0.045 : 0.025;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
+    ctx.lineTo(cx + Math.cos(a + halfW) * rIn, cy + Math.sin(a + halfW) * rIn);
+    ctx.lineTo(cx + Math.cos(a - halfW) * rIn, cy + Math.sin(a - halfW) * rIn);
+    ctx.closePath();
+    ctx.globalAlpha = major ? 0.65 : 0.35;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1.0;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(maxTextureAnisotropy, 4);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// Seamless Soft High-Altitude Twilight Cloud Belt Texture for 360° 3D Sky Ring
+export function createSkyCloudTexture() {
+  if (textureCache.has('sky_clouds')) return textureCache.get('sky_clouds');
+  const w = 512;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+
+  const rand = seededRand(7474);
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * w;
+    const y = 26 + rand() * (h - 52);
+    const rx = 28 + rand() * 58;
+    const ry = 10 + rand() * 20;
+    const alpha = 0.08 + rand() * 0.14;
+    for (const ox of [0, -w, w]) {
+      ctx.save();
+      ctx.translate(x + ox, y);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx);
+      g.addColorStop(0, `rgba(255, 248, 236, ${alpha})`);
+      g.addColorStop(0.55, `rgba(210, 224, 248, ${alpha * 0.45})`);
+      g.addColorStop(1, 'rgba(210, 224, 248, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.repeat.set(3, 1);
+  textureCache.set('sky_clouds', tex);
+  return tex;
+}
