@@ -344,10 +344,10 @@ export class UIController {
     this.el.clockBottom.classList.toggle('low-time', botMs != null && botMs > 0 && botMs < 15000);
 
     if (this.el.clockBarTop && this.el.clockBarBottom) {
-      const topPct = topMs == null ? 100 : Math.min(100, (topMs / maxMs) * 100);
-      const botPct = botMs == null ? 100 : Math.min(100, (botMs / maxMs) * 100);
-      this.el.clockBarTop.style.width = `${topPct}%`;
-      this.el.clockBarBottom.style.width = `${botPct}%`;
+      const topRatio = topMs == null ? 1 : Math.max(0, Math.min(1, topMs / maxMs));
+      const botRatio = botMs == null ? 1 : Math.max(0, Math.min(1, botMs / maxMs));
+      this.el.clockBarTop.style.transform = `scaleX(${topRatio.toFixed(4)})`;
+      this.el.clockBarBottom.style.transform = `scaleX(${botRatio.toFixed(4)})`;
     }
 
     if (material) {

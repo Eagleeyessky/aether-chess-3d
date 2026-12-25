@@ -2296,10 +2296,29 @@ class AetherChessApp {
     const botMs = topIsBlack ? this.match.clocks.w : this.match.clocks.b;
     const maxMs = this.match.clocks.initialMs || 600000;
 
-    this.ui.el.clockTop.textContent = formatClock(topMs);
-    this.ui.el.clockBottom.textContent = formatClock(botMs);
-    this.ui.el.clockBarTop.style.width = `${topMs == null ? 100 : Math.min(100, (topMs / maxMs) * 100)}%`;
-    this.ui.el.clockBarBottom.style.width = `${botMs == null ? 100 : Math.min(100, (botMs / maxMs) * 100)}%`;
+    // Zero-reflow GPU compositor updates: skip DOM writes when displayed string/ratio hasn't changed!
+    const topStr = formatClock(topMs);
+    const botStr = formatClock(botMs);
+    if (topStr !== this._lastClockTopStr) {
+      this._lastClockTopStr = topStr;
+      this.ui.el.clockTop.textContent = topStr;
+    }
+    if (botStr !== this._lastClockBotStr) {
+      this._lastClockBotStr = botStr;
+      this.ui.el.clockBottom.textContent = botStr;
+    }
+    const topScale = topMs == null ? 1 : Math.max(0, Math.min(1, topMs / maxMs));
+    const botScale = botMs == null ? 1 : Math.max(0, Math.min(1, botMs / maxMs));
+    const topQ = Math.round(topScale * 500);
+    const botQ = Math.round(botScale * 500);
+    if (topQ !== this._lastClockTopQ) {
+      this._lastClockTopQ = topQ;
+      this.ui.el.clockBarTop.style.transform = `scaleX(${(topQ / 500).toFixed(4)})`;
+    }
+    if (botQ !== this._lastClockBotQ) {
+      this._lastClockBotQ = botQ;
+      this.ui.el.clockBarBottom.style.transform = `scaleX(${(botQ / 500).toFixed(4)})`;
+    }
   }
 
   async showBestMoveHint() {

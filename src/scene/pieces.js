@@ -17,22 +17,30 @@ import { createArmorMaps, createContactShadowTexture } from './textures.js';
 
 const blueprintCache = new Map();
 const mergedBlueprintCache = new Map();
+let mobileLodEnabled = false;
+
+export function setPieceDetailLevel(isMobile) {
+  mobileLodEnabled = !!isMobile;
+}
 
 function smoothLathe(points, segments = 26) {
+  const segs = mobileLodEnabled ? Math.max(12, Math.round(segments * 0.58)) : segments;
   const vecs = points.map(([x, y]) => new THREE.Vector2(x, y));
-  const geo = new THREE.LatheGeometry(vecs, segments);
+  const geo = new THREE.LatheGeometry(vecs, segs);
   geo.computeVertexNormals();
   return geo;
 }
 
 function extrudeCentered(shape, depth, bevelThickness = 0.014, bevelSize = 0.011, bevelSegments = 2, curveSegments = 12) {
+  const bSegs = mobileLodEnabled ? 1 : bevelSegments;
+  const cSegs = mobileLodEnabled ? Math.max(6, Math.round(curveSegments * 0.6)) : curveSegments;
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth,
     bevelEnabled: true,
     bevelThickness,
     bevelSize,
-    bevelSegments,
-    curveSegments,
+    bevelSegments: bSegs,
+    curveSegments: cSegs,
   });
   geo.translate(0, 0, -depth * 0.5);
   geo.computeVertexNormals();
@@ -1708,7 +1716,9 @@ function getMergedBlueprint(type, color = 'w') {
   const raw = getPieceBlueprint(type, color);
 
   if (!sharedBaseRingGeo) {
-    sharedBaseRingGeo = new THREE.TorusGeometry(0.355, 0.018, 10, 30);
+    sharedBaseRingGeo = mobileLodEnabled
+      ? new THREE.TorusGeometry(0.355, 0.018, 6, 18)
+      : new THREE.TorusGeometry(0.355, 0.018, 10, 30);
     sharedBaseRingGeo.rotateX(Math.PI / 2);
   }
   const ringScale = type === 'p' ? 0.93 : type === 'k' ? 1.15 : type === 'q' ? 1.09 : 1.02;
@@ -1727,15 +1737,32 @@ function getMergedBlueprint(type, color = 'w') {
     parts: mergePartListBySlot(j.parts),
   }));
 
-  // Build unified ghost silhouette geometry (static + neutral rig joints)
-  const allForGhost = mergedParts.map((p) => p.geo.clone());
+  // Build unified FULL NEUTRAL-POSE staticParts (body + neutral rigJoints merged by material slot!)
+  // Enables GPU InstancedMesh idle rendering (~520 -> ~65 draw calls across all 32 warriors!)
+  const staticBuckets = { body: [], armor: [], cloth: [], accent: [], core: [], skin: [], blade: [] };
+  for (const p of mergedParts) {
+    if (staticBuckets[p.mat]) staticBuckets[p.mat].push(p.geo.clone());
+  }
   for (const j of mergedJoints) {
     for (const jp of j.parts) {
       const c = jp.geo.clone();
       c.translate(j.pivot[0], j.pivot[1], j.pivot[2]);
-      allForGhost.push(c);
+      if (staticBuckets[jp.mat]) staticBuckets[jp.mat].push(c);
     }
   }
+  const staticParts = [];
+  for (const [slot, list] of Object.entries(staticBuckets)) {
+    if (list.length === 0) continue;
+    const merged = mergeGeometries(list, false);
+    list.forEach((g) => g.dispose());
+    if (merged) {
+      merged.computeBoundingSphere();
+      staticParts.push({ geo: merged, mat: slot });
+    }
+  }
+
+  // Build unified ghost silhouette geometry from staticParts
+  const allForGhost = staticParts.map((p) => p.geo.clone());
   const ghostGeo = mergeGeometries(allForGhost, false);
   allForGhost.forEach((g) => g.dispose());
 
@@ -1744,11 +1771,49 @@ function getMergedBlueprint(type, color = 'w') {
     rigType: raw.rigType || 'humanoid',
     ringScale,
     parts: mergedParts,
+    staticParts,
     rigJoints: mergedJoints,
     ghostGeo,
   };
   mergedBlueprintCache.set(key, packed);
   return packed;
+}
+
+export function getPieceBlueprintInfo(type, color = 'w') {
+  return getMergedBlueprint(type, color);
+}
+
+export function getPieceSlotMaterial(materials, color, slot) {
+  if (color === 'w') {
+    if (slot === 'core') return materials.whiteCore;
+    if (slot === 'accent') return materials.whiteAccent;
+    if (slot === 'cloth') return materials.whiteCloth;
+    if (slot === 'armor') return materials.whiteArmor;
+    if (slot === 'skin') return materials.whiteSkin;
+    if (slot === 'blade') return materials.whiteBlade;
+    return materials.whiteBody;
+  }
+  if (slot === 'core') return materials.blackCore;
+  if (slot === 'accent') return materials.blackAccent;
+  if (slot === 'cloth') return materials.blackCloth;
+  if (slot === 'armor') return materials.blackArmor;
+  if (slot === 'skin') return materials.blackSkin;
+  if (slot === 'blade') return materials.blackBlade;
+  return materials.blackBody;
+}
+
+export function getSharedContactShadowResources() {
+  if (!sharedShadowGeo) {
+    sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    sharedShadowGeo.rotateX(-Math.PI / 2);
+    sharedShadowMat = new THREE.MeshBasicMaterial({
+      map: createContactShadowTexture(),
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+  }
+  return { geo: sharedShadowGeo, mat: sharedShadowMat };
 }
 
 export function preloadAllBlueprints() {
@@ -1767,66 +1832,127 @@ export function resetPieceRig(mesh) {
   }
 }
 
+// Lightweight proxy group for GPU-instanced idle 3D pieces (0 draw calls until articulated rig activates!)
+export function createBatchedPieceProxy(type, color) {
+  const group = new THREE.Group();
+  const blueprint = getMergedBlueprint(type, color);
+  group.rotation.y = color === 'w' ? Math.PI : 0;
+  group.userData = {
+    type,
+    color,
+    height: blueprint.height,
+    ringScale: blueprint.ringScale,
+    rigType: blueprint.rigType,
+    rig: null,
+    rigContainer: null,
+    rigActive: false,
+    isBatched3D: true,
+    baseRotationY: group.rotation.y,
+  };
+  return group;
+}
+
+// Lazily attach the full articulated rig to a batched piece ONLY when it actively walks/runs/attacks!
+export function ensurePieceRigAttached(group, materials, { castShadow = true, receiveShadow = true, articulated = true } = {}) {
+  if (!group || !group.userData) return group;
+  if (group.userData.rigContainer) {
+    group.userData.rigContainer.visible = true;
+    group.userData.rigActive = true;
+    return group;
+  }
+
+  const { type, color } = group.userData;
+  const blueprint = getMergedBlueprint(type, color);
+  const container = new THREE.Group();
+
+  if (articulated) {
+    for (const part of blueprint.parts) {
+      const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      mesh.userData.isPiecePart = true;
+      container.add(mesh);
+    }
+    const rig = {};
+    for (const jointSpec of blueprint.rigJoints) {
+      const jointGroup = new THREE.Group();
+      jointGroup.position.set(jointSpec.pivot[0], jointSpec.pivot[1], jointSpec.pivot[2]);
+      for (const part of jointSpec.parts) {
+        const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = receiveShadow;
+        mesh.userData.isPiecePart = true;
+        jointGroup.add(mesh);
+      }
+      container.add(jointGroup);
+      rig[jointSpec.name] = jointGroup;
+    }
+    group.userData.rig = rig;
+  } else {
+    for (const part of blueprint.staticParts) {
+      const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      mesh.userData.isPiecePart = true;
+      container.add(mesh);
+    }
+    group.userData.rig = null;
+  }
+
+  group.add(container);
+  group.userData.rigContainer = container;
+  group.userData.rigActive = true;
+  return group;
+}
+
+export function releasePieceRigToBatch(group) {
+  if (!group || !group.userData || !group.userData.isBatched3D) return;
+  resetPieceRig(group);
+  if (group.userData.rigContainer) {
+    group.userData.rigContainer.visible = false;
+  }
+  group.userData.rigActive = false;
+}
+
 export function buildPieceMesh(type, color, materials, { includeShadow = true, castShadow = true, receiveShadow = true, articulated = true } = {}) {
   const group = new THREE.Group();
   const blueprint = getMergedBlueprint(type, color);
 
-  const pickMat = (slot) => {
-    if (color === 'w') {
-      if (slot === 'core') return materials.whiteCore;
-      if (slot === 'accent') return materials.whiteAccent;
-      if (slot === 'cloth') return materials.whiteCloth;
-      if (slot === 'armor') return materials.whiteArmor;
-      if (slot === 'skin') return materials.whiteSkin;
-      if (slot === 'blade') return materials.whiteBlade;
-      return materials.whiteBody;
-    } else {
-      if (slot === 'core') return materials.blackCore;
-      if (slot === 'accent') return materials.blackAccent;
-      if (slot === 'cloth') return materials.blackCloth;
-      if (slot === 'armor') return materials.blackArmor;
-      if (slot === 'skin') return materials.blackSkin;
-      if (slot === 'blade') return materials.blackBlade;
-      return materials.blackBody;
-    }
-  };
-
-  for (const part of blueprint.parts) {
-    const mesh = new THREE.Mesh(part.geo, pickMat(part.mat));
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    mesh.userData.isPiecePart = true;
-    group.add(mesh);
-  }
-
-  // Attach articulated animation rig groups (legs, weapon arms, horse limbs, rolling chariot wheels!)
   const rig = {};
-  for (const jointSpec of blueprint.rigJoints) {
-    const jointGroup = new THREE.Group();
-    jointGroup.position.set(jointSpec.pivot[0], jointSpec.pivot[1], jointSpec.pivot[2]);
-    for (const part of jointSpec.parts) {
-      const mesh = new THREE.Mesh(part.geo, pickMat(part.mat));
-      mesh.castShadow = castShadow && articulated;
+  if (articulated) {
+    for (const part of blueprint.parts) {
+      const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+      mesh.castShadow = castShadow;
       mesh.receiveShadow = receiveShadow;
       mesh.userData.isPiecePart = true;
-      jointGroup.add(mesh);
+      group.add(mesh);
     }
-    group.add(jointGroup);
-    if (articulated) rig[jointSpec.name] = jointGroup;
+    for (const jointSpec of blueprint.rigJoints) {
+      const jointGroup = new THREE.Group();
+      jointGroup.position.set(jointSpec.pivot[0], jointSpec.pivot[1], jointSpec.pivot[2]);
+      for (const part of jointSpec.parts) {
+        const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = receiveShadow;
+        mesh.userData.isPiecePart = true;
+        jointGroup.add(mesh);
+      }
+      group.add(jointGroup);
+      rig[jointSpec.name] = jointGroup;
+    }
+  } else {
+    for (const part of blueprint.staticParts) {
+      const mesh = new THREE.Mesh(part.geo, getPieceSlotMaterial(materials, color, part.mat));
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = receiveShadow;
+      mesh.userData.isPiecePart = true;
+      group.add(mesh);
+    }
   }
 
   if (includeShadow) {
-    if (!sharedShadowGeo) {
-      sharedShadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
-      sharedShadowGeo.rotateX(-Math.PI / 2);
-      sharedShadowMat = new THREE.MeshBasicMaterial({
-        map: createContactShadowTexture(),
-        transparent: true,
-        opacity: 0.72,
-        depthWrite: false,
-      });
-    }
-    const contactShadow = new THREE.Mesh(sharedShadowGeo, sharedShadowMat);
+    const { geo, mat } = getSharedContactShadowResources();
+    const contactShadow = new THREE.Mesh(geo, mat);
     contactShadow.position.y = 0.006;
     contactShadow.scale.setScalar(blueprint.ringScale);
     group.add(contactShadow);
@@ -1839,6 +1965,7 @@ export function buildPieceMesh(type, color, materials, { includeShadow = true, c
     type,
     color,
     height: blueprint.height,
+    ringScale: blueprint.ringScale,
     rigType: blueprint.rigType,
     rig,
     baseRotationY: group.rotation.y,

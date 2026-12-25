@@ -70,18 +70,27 @@ fs.mkdirSync(path.dirname(mainActPath), { recursive: true });
 
 const mainActJava = `package com.crownbreaker.chess;
 
+import android.app.GameManager;
+import android.app.GameState;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.view.WindowCompat;
@@ -93,6 +102,10 @@ import org.json.JSONObject;
 public class MainActivity extends BridgeActivity {
     private long lastBackPressMs = 0L;
     private String pendingOAuthUrl = null;
+    private float targetRefreshRate = 120.0f;
+    private float currentDisplayHz = 60.0f;
+    private SurfaceView refreshVoterView = null;
+    private Surface voterSurface = null;
 
     private class CrownbreakerNativeBridge {
         @JavascriptInterface
@@ -105,6 +118,11 @@ public class MainActivity extends BridgeActivity {
                 } catch (Exception ignored) {
                 }
             });
+        }
+
+        @JavascriptInterface
+        public int getDisplayHz() {
+            return Math.max(60, Math.round(currentDisplayHz));
         }
     }
 
@@ -141,6 +159,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         requestHighestRefreshRate();
+        signalAndroid13GameMode();
         applyImmersiveSystemBars();
         deliverPendingOAuth();
     }
@@ -150,6 +169,7 @@ public class MainActivity extends BridgeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             requestHighestRefreshRate();
+            signalAndroid13GameMode();
             applyImmersiveSystemBars();
         }
     }
@@ -158,7 +178,9 @@ public class MainActivity extends BridgeActivity {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView wv = this.bridge.getWebView();
             wv.addJavascriptInterface(new CrownbreakerNativeBridge(), "CrownbreakerNative");
-            wv.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            // Keep LAYER_TYPE_NONE on a FLAG_HARDWARE_ACCELERATED window so HWUI skips
+            // allocating a redundant 2560x1600 offscreen FBO copy every frame!
+            wv.setLayerType(View.LAYER_TYPE_NONE, null);
             wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             wv.setVerticalScrollBarEnabled(false);
             wv.setHorizontalScrollBarEnabled(false);
@@ -168,7 +190,75 @@ public class MainActivity extends BridgeActivity {
             settings.setDomStorageEnabled(true);
             settings.setDatabaseEnabled(true);
             settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            attachHighRefreshVoter();
+            signalAndroid13GameMode();
             deliverPendingOAuth();
+        }
+    }
+
+    // Cast an explicit Android 11-13 SurfaceFlinger frame-rate vote via a 1x1 transparent SurfaceView
+    // so SurfaceFlinger & ZUI / HyperOS / OneUI prioritize the panel's peak 120Hz mode!
+    private void attachHighRefreshVoter() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || refreshVoterView != null) return;
+        ViewGroup content = findViewById(android.R.id.content);
+        if (content == null) return;
+        try {
+            SurfaceView sv = new SurfaceView(this);
+            sv.setZOrderOnTop(false);
+            sv.setFocusable(false);
+            sv.setClickable(false);
+            sv.getHolder().setFormat(PixelFormat.TRANSPARENT);
+            sv.getHolder().addCallback(new SurfaceHolder.Callback() {
+                @Override
+                public void surfaceCreated(SurfaceHolder holder) {
+                    voterSurface = holder.getSurface();
+                    voteSurfaceRefreshRate(voterSurface);
+                }
+
+                @Override
+                public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+                    voterSurface = holder.getSurface();
+                    voteSurfaceRefreshRate(voterSurface);
+                }
+
+                @Override
+                public void surfaceDestroyed(SurfaceHolder holder) {
+                    voterSurface = null;
+                }
+            });
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(1, 1, Gravity.TOP | Gravity.START);
+            content.addView(sv, 0, params);
+            refreshVoterView = sv;
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void voteSurfaceRefreshRate(Surface surface) {
+        if (surface == null || !surface.isValid()) return;
+        float hz = Math.max(60.0f, targetRefreshRate);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                surface.setFrameRate(
+                    hz,
+                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                    Surface.CHANGE_FRAME_RATE_ALWAYS
+                );
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void signalAndroid13GameMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                GameManager gm = getSystemService(GameManager.class);
+                if (gm != null) {
+                    gm.setGameState(new GameState(false, GameState.MODE_GAMEPLAY_UNINTERRUPTIBLE));
+                }
+            } catch (Exception ignored) {
+            }
         }
     }
 
@@ -216,6 +306,7 @@ public class MainActivity extends BridgeActivity {
             Display display = getDisplay();
             if (display != null) {
                 Display.Mode current = display.getMode();
+                currentDisplayHz = current.getRefreshRate();
                 Display.Mode best = current;
                 for (Display.Mode mode : display.getSupportedModes()) {
                     if (mode.getPhysicalWidth() == current.getPhysicalWidth()
@@ -224,6 +315,7 @@ public class MainActivity extends BridgeActivity {
                         best = mode;
                     }
                 }
+                targetRefreshRate = best.getRefreshRate();
                 WindowManager.LayoutParams lp = getWindow().getAttributes();
                 boolean changed = false;
                 if (lp.preferredDisplayModeId != best.getModeId()) {
@@ -237,6 +329,7 @@ public class MainActivity extends BridgeActivity {
                 if (changed) {
                     getWindow().setAttributes(lp);
                 }
+                voteSurfaceRefreshRate(voterSurface);
             }
         }
     }

@@ -498,7 +498,9 @@ html, body {
   height: 100%;
   width: 100%;
   background: var(--accent);
-  transition: width 0.3s linear;
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 0.25s linear;
 }
 
 .seat-spoils {
