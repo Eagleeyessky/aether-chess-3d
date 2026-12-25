@@ -90,10 +90,9 @@ function normalizeStaticGeo(geo, matrix = null) {
   return g;
 }
 
-// Hardware tier detection tailored for Snapdragon 870 (Adreno 650, 12GB RAM) & flagship mobile GPUs
+// Hardware tier detection tailored for Snapdragon 870 (Adreno 650), Intel UHD / AMD iGPUs & Discrete Desktop GPUs
 function detectHardwareTier(renderer) {
   const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if (!isMobile) return { isMobile: false, isFlagshipMobile: false, gpuName: 'Desktop' };
 
   const gl = renderer.getContext();
   let gpuName = '';
@@ -104,11 +103,29 @@ function detectHardwareTier(renderer) {
     gpuName = '';
   }
 
+  if (!isMobile) {
+    const isDiscreteDesktop = /NVIDIA|GeForce|RTX|GTX|Quadro|Radeon RX|Radeon Pro|Intel\(R\) Arc|Apple M[1-9]/i.test(gpuName);
+    const isIntegratedDesktop = !isDiscreteDesktop && /Intel|UHD|Iris|HD Graphics|Microsoft Basic|SwiftShader|llvmpipe|Radeon\(TM\) Graphics|Radeon Graphics|Vega\s*[3-9]/i.test(gpuName);
+    return {
+      isMobile: false,
+      isFlagshipMobile: false,
+      isIntegratedDesktop,
+      isLeanGPU: isIntegratedDesktop,
+      gpuName: gpuName || 'Desktop GPU',
+    };
+  }
+
   const mem = navigator.deviceMemory || 0;
   const cores = navigator.hardwareConcurrency || 0;
   const isFlagshipGPU = /Adreno.*(640|650|660|680|690|7\d\d|8\d\d)|Immortalis|Mali-G(77|78|710|715|720)|Apple GPU|Xclipse/i.test(gpuName);
   const isFlagshipMobile = isFlagshipGPU || (mem >= 8 && cores >= 8);
-  return { isMobile: true, isFlagshipMobile, gpuName };
+  return {
+    isMobile: true,
+    isFlagshipMobile,
+    isIntegratedDesktop: false,
+    isLeanGPU: true,
+    gpuName,
+  };
 }
 
 // Live-probe WebGL2 RenderTarget support on a tiny 16x16 FBO before committing (guarantees ZERO black-screens!)
@@ -270,7 +287,7 @@ export class ChessScene {
     this.initLighting();
     this.initEnvironment();
     this.initBoard();
-    this.vfx = new VFXManager(this.scene, this.theme, { isMobile: this.isMobile });
+    this.vfx = new VFXManager(this.scene, this.theme, { isMobile: this.isLeanGPU });
     this.initOverlays();
     this.initEvents();
     this.applyTheme(this.theme.id, true);
@@ -304,14 +321,16 @@ export class ChessScene {
       stencil: false,
     });
 
-    // Detect Snapdragon 870 / Adreno 650 / 12GB flagship mobile hardware!
+    // Detect Snapdragon 870 / Adreno 650, Intel UHD / AMD iGPU, or Discrete Desktop GPU!
     const hw = detectHardwareTier(this.renderer);
     this.isMobile = hw.isMobile;
     this.isFlagshipMobile = hw.isFlagshipMobile;
+    this.isIntegratedDesktop = !!hw.isIntegratedDesktop;
+    this.isLeanGPU = !!hw.isLeanGPU;
     this.gpuName = hw.gpuName;
 
-    // Enable mobile 3D geometry LOD (~45% fewer vertices, imperceptible on 8.8" 343 PPI screens!)
-    setPieceDetailLevel(this.isMobile);
+    // Enable lean geometry LOD on mobile & integrated desktop GPUs (~45% fewer vertices!)
+    setPieceDetailLevel(this.isLeanGPU);
 
     // Read real Android hardware display Hz from MainActivity bridge when available
     if (typeof window !== 'undefined' && window.CrownbreakerNative && typeof window.CrownbreakerNative.getDisplayHz === 'function') {
@@ -326,20 +345,26 @@ export class ChessScene {
       }
     }
 
-    // Clamp anisotropy cleanly to Adreno 650 optimal bandwidth (8x mobile / max desktop)
+    // Clamp anisotropy cleanly to mobile/iGPU optimal bandwidth (4x lean GPU / max discrete desktop)
     const hwAniso = this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 8;
-    setMaxTextureAnisotropy(this.isMobile ? Math.min(8, hwAniso) : hwAniso);
+    setMaxTextureAnisotropy(this.isLeanGPU ? Math.min(4, hwAniso) : hwAniso);
 
-    // On mobile (Snapdragon 870 / Adreno 650), render 3D DIRECTLY to native hardware swapchain (0 FBO GMEM flushes!)
-    // Eliminates the 8-pass EffectComposer + 4x MSAA HalfFloat VRAM/GMEM stall that caused 3D stuttering!
-    const maxDpr = !this.isMobile ? 3 : this.isFlagshipMobile ? 1.75 : 1.25;
+    // Mobile & Integrated Desktop GPUs (Adreno 650, Intel UHD, AMD Vega) render 3D DIRECTLY to native swapchain
+    // with 120Hz-calibrated DPR (eliminates 10-pass HalfFloat16 MSAA Bloom composer stall!).
+    const maxDpr = !this.isLeanGPU
+      ? 3
+      : this.isIntegratedDesktop
+        ? 1.0
+        : this.isFlagshipMobile
+          ? 1.25
+          : 1.0;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
-    // Fast 4-tap PCF on mobile vs 9-tap PCFSoft on desktop (massive Adreno 650 fragment speedup!)
-    this.renderer.shadowMap.type = this.isMobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    // Fast 4-tap PCF on mobile/iGPU vs 9-tap PCFSoft on discrete desktop GPUs
+    this.renderer.shadowMap.type = this.isLeanGPU ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     // On-demand shadow map updates: skips redundant shadow passes when pieces are stationary!
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
@@ -365,12 +390,13 @@ export class ChessScene {
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = this.isMobile ? 0.78 : 0.68;
+    this.scene.environmentIntensity = this.isLeanGPU ? 0.72 : 0.68;
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Desktop uses full HDR MSAA EffectComposer (Bloom + CAS); Mobile uses zero-stall Direct Native Hardware AA!
-    if (!this.isMobile) {
+    // Discrete desktop GPUs use full HDR MSAA EffectComposer (Bloom + CAS);
+    // Mobile & Integrated Desktop GPUs (Intel UHD / Adreno 650) use zero-stall Direct Native Hardware AA!
+    if (!this.isLeanGPU) {
       const rtCfg = probeBestRenderTargetConfig(this.renderer, false, false);
       this.msaaSamples = rtCfg.samples;
 
@@ -453,12 +479,12 @@ export class ChessScene {
 
     this.keyLight = new THREE.DirectionalLight(
       this.theme.keyLightColor,
-      this.theme.keyLightIntensity * (this.isMobile ? 1.02 : 0.98)
+      this.theme.keyLightIntensity * (this.isLeanGPU ? 1.02 : 0.98)
     );
     this.keyLight.position.set(6.5, 16, 7.5);
     this.keyLight.castShadow = true;
-    // Mobile uses crisp 1024px on-demand PCF shadows (4x fewer shadow texels = zero stutter on Adreno 650!)
-    const shadowRes = this.isMobile ? 1024 : 2048;
+    // Lean GPUs (Adreno 650, Intel UHD) use crisp 768px on-demand PCF shadows for 120Hz cache efficiency!
+    const shadowRes = this.isLeanGPU ? 768 : 2048;
     this.keyLight.shadow.mapSize.width = shadowRes;
     this.keyLight.shadow.mapSize.height = shadowRes;
     this.keyLight.shadow.camera.near = 2;
@@ -473,17 +499,17 @@ export class ChessScene {
     this.scene.add(this.keyLight);
 
     // Crisp non-shadowing Rim DirectionalLight gives every 3D warrior dramatic silhouette edge lighting at ~0ms GPU cost!
-    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isMobile ? 1.15 : 0.88);
+    this.rimDirLight = new THREE.DirectionalLight(this.theme.rimLight2Color, this.isLeanGPU ? 1.15 : 0.88);
     this.rimDirLight.position.set(-8.5, 8.2, -10.5);
     this.rimDirLight.castShadow = false;
     this.scene.add(this.rimDirLight);
 
-    // On mobile, skip adding extra PointLights into the scene so PBR shaders evaluate 1 PointLight instead of 4!
+    // On mobile & integrated desktop GPUs, skip adding extra PointLights into the scene!
     this.rimLight1 = new THREE.PointLight(this.theme.rimLight1Color, this.theme.rimLight1Intensity, 30, 1.4);
     this.rimLight1.position.set(-8.8, 4.8, -7.8);
     this.rimLight2 = new THREE.PointLight(this.theme.rimLight2Color, this.theme.rimLight2Intensity, 30, 1.4);
     this.rimLight2.position.set(8.8, 4.8, 7.8);
-    if (!this.isMobile) {
+    if (!this.isLeanGPU) {
       this.scene.add(this.rimLight1);
       this.scene.add(this.rimLight2);
     }
@@ -504,8 +530,8 @@ export class ChessScene {
     this.skyDome = new THREE.Mesh(skyGeo, this.skyDomeMat);
     this.scene.add(this.skyDome);
 
-    // Deep starfield (leaner on mobile for extra 120Hz headroom!)
-    const starCount = this.isMobile ? 420 : 1200;
+    // Deep starfield (leaner on mobile/iGPU for extra 120Hz headroom!)
+    const starCount = this.isLeanGPU ? 420 : 1200;
     const posArr = new Float32Array(starCount * 3);
     const colArr = new Float32Array(starCount * 3);
     const c1 = new THREE.Color(0xf8e6b8);
@@ -541,7 +567,7 @@ export class ChessScene {
     this.scene.add(this.starfield);
 
     // Drifting ambient motes / golden pixel fireflies
-    const moteCount = this.isMobile ? 55 : 110;
+    const moteCount = this.isLeanGPU ? 55 : 110;
     const mPos = new Float32Array(moteCount * 3);
     this.moteMeta = [];
     for (let i = 0; i < moteCount; i++) {
@@ -700,12 +726,9 @@ export class ChessScene {
       tPos.setY(i, vy);
     }
     terrainGeo.computeVertexNormals();
-    this.arenaGroundMat = new THREE.MeshStandardMaterial({
-      color: 0x161e26,
-      metalness: 0.08,
-      roughness: 0.90,
-      flatShading: true,
-    });
+    this.arenaGroundMat = this.isLeanGPU
+      ? new THREE.MeshLambertMaterial({ color: 0x161e26, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0x161e26, metalness: 0.08, roughness: 0.90, flatShading: true });
     this.dioramaGroup.add(new THREE.Mesh(terrainGeo, this.arenaGroundMat));
 
     // Shimmering Valley Moat River Ring beneath the Causeway Bridges!
@@ -996,37 +1019,27 @@ export class ChessScene {
       return m;
     };
 
-    this.arenaStoneMat = new THREE.MeshStandardMaterial({
-      color: 0x1b2130,
-      metalness: 0.22,
-      roughness: 0.78,
-      flatShading: true,
-    });
+    // On mobile & integrated desktop GPUs, use zero-IBL MeshLambertMaterial for distant stone/roofs/foliage (~40% viewport!)
+    this.arenaStoneMat = this.isLeanGPU
+      ? new THREE.MeshLambertMaterial({ color: 0x1b2130, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0x1b2130, metalness: 0.22, roughness: 0.78, flatShading: true });
     this.arenaGoldMat = new THREE.MeshStandardMaterial({
       color: 0xc9963b,
       emissive: 0x3b2406,
       emissiveIntensity: 0.35,
       metalness: 0.84,
       roughness: 0.26,
+      envMapIntensity: this.isLeanGPU ? 0.35 : 1.0,
     });
-    this.arenaWhiteRoofMat = new THREE.MeshStandardMaterial({
-      color: 0x244a8a,
-      metalness: 0.20,
-      roughness: 0.54,
-      flatShading: true,
-    });
-    this.arenaBlackRoofMat = new THREE.MeshStandardMaterial({
-      color: 0x7c1b2e,
-      metalness: 0.24,
-      roughness: 0.48,
-      flatShading: true,
-    });
-    this.arenaFoliageMat = new THREE.MeshStandardMaterial({
-      color: 0x1d3b2f,
-      metalness: 0.06,
-      roughness: 0.86,
-      flatShading: true,
-    });
+    this.arenaWhiteRoofMat = this.isLeanGPU
+      ? new THREE.MeshLambertMaterial({ color: 0x244a8a, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0x244a8a, metalness: 0.20, roughness: 0.54, flatShading: true });
+    this.arenaBlackRoofMat = this.isLeanGPU
+      ? new THREE.MeshLambertMaterial({ color: 0x7c1b2e, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0x7c1b2e, metalness: 0.24, roughness: 0.48, flatShading: true });
+    this.arenaFoliageMat = this.isLeanGPU
+      ? new THREE.MeshLambertMaterial({ color: 0x1d3b2f, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0x1d3b2f, metalness: 0.06, roughness: 0.86, flatShading: true });
     this.arenaFlameMat = new THREE.MeshBasicMaterial({
       color: 0xffb347,
     });
@@ -1465,19 +1478,19 @@ export class ChessScene {
     }
     uvAttr.needsUpdate = true;
 
-    const TileMatCtor = this.isMobile ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
+    const TileMatCtor = this.isLeanGPU ? THREE.MeshStandardMaterial : THREE.MeshPhysicalMaterial;
     this.lightTileMat = new TileMatCtor({
       color: 0xffffff,
       roughness: this.theme.lightTileRoughness,
       metalness: this.theme.lightTileMetalness,
-      ...(this.isMobile ? {} : { clearcoat: 0.32, clearcoatRoughness: 0.22 }),
+      ...(this.isLeanGPU ? {} : { clearcoat: 0.32, clearcoatRoughness: 0.22 }),
       normalScale: new THREE.Vector2(0.85, 0.85),
     });
     this.darkTileMat = new TileMatCtor({
       color: 0xffffff,
       roughness: this.theme.darkTileRoughness,
       metalness: this.theme.darkTileMetalness,
-      ...(this.isMobile ? {} : { clearcoat: 0.42, clearcoatRoughness: 0.16 }),
+      ...(this.isLeanGPU ? {} : { clearcoat: 0.42, clearcoatRoughness: 0.16 }),
       normalScale: new THREE.Vector2(0.95, 0.95),
     });
 
@@ -1530,7 +1543,7 @@ export class ChessScene {
     // Pieces container
     this.piecesGroup = new THREE.Group();
     this.scene.add(this.piecesGroup);
-    this.pieceMaterials = createPieceMaterials(this.theme, { isMobile: this.isMobile });
+    this.pieceMaterials = createPieceMaterials(this.theme, { isMobile: this.isLeanGPU });
     this.init3DInstancedPieceBatcher();
   }
 
@@ -1553,7 +1566,7 @@ export class ChessScene {
           const mat = getPieceSlotMaterial(this.pieceMaterials, color, part.mat);
           const im = new THREE.InstancedMesh(part.geo, mat, capacity);
           im.castShadow = true;
-          im.receiveShadow = !this.isMobile;
+          im.receiveShadow = !this.isLeanGPU;
           im.frustumCulled = false;
           im.count = 0;
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1573,12 +1586,23 @@ export class ChessScene {
     this.piecesGroup.add(this.contactShadowsInstanced);
   }
 
-  updateInstanced3DPieces() {
+  updateInstanced3DPieces(force = false) {
     if (!this.instanced3DGroup || !this._instancedPools) return;
     const is3D = !this.settings.pixelMode && !this.settings.lichessMode;
     this.instanced3DGroup.visible = is3D;
     if (this.contactShadowsInstanced) this.contactShadowsInstanced.visible = is3D;
     if (!is3D || !this.piecesGroup.visible) return;
+
+    // Skip uploading ~65 InstancedMesh GPU buffers every frame when no pieces are moving/bobbing!
+    const hasLiveMotion = force
+      || this._instanced3DDirty
+      || this.activeAnims.length > 0
+      || !!(this.dragState && this.dragState.dragging)
+      || !!this.selectedSquare
+      || !!this.hoveredSquare
+      || this._tilesRecoiling;
+    if (!hasLiveMotion) return;
+    this._instanced3DDirty = false;
 
     for (const pool of this._instancedPools.values()) {
       pool.count = 0;
@@ -2045,7 +2069,7 @@ export class ChessScene {
     const lightMaps = createTileMaterialMaps(theme.textureStyle, true);
     this.lightTileMat.map = lightMaps.map;
     this.lightTileMat.normalMap = lightMaps.normalMap;
-    this.lightTileMat.roughnessMap = lightMaps.roughnessMap;
+    this.lightTileMat.roughnessMap = this.isLeanGPU ? null : lightMaps.roughnessMap;
     this.lightTileMat.roughness = theme.textureStyle === 'conquest' ? 0.9 : Math.max(0.28, theme.lightTileRoughness + 0.12);
     this.lightTileMat.metalness = theme.lightTileMetalness;
     if ('clearcoat' in this.lightTileMat) {
@@ -2056,7 +2080,7 @@ export class ChessScene {
     const darkMaps = createTileMaterialMaps(theme.textureStyle, false);
     this.darkTileMat.map = darkMaps.map;
     this.darkTileMat.normalMap = darkMaps.normalMap;
-    this.darkTileMat.roughnessMap = darkMaps.roughnessMap;
+    this.darkTileMat.roughnessMap = this.isLeanGPU ? null : darkMaps.roughnessMap;
     this.darkTileMat.roughness = theme.textureStyle === 'conquest' ? 0.88 : Math.max(0.22, theme.darkTileRoughness + 0.1);
     this.darkTileMat.metalness = theme.darkTileMetalness;
     if ('clearcoat' in this.darkTileMat) {
@@ -2286,6 +2310,7 @@ export class ChessScene {
 
     // 3-5. Sync board, overlays & world layers cleanly across 3D / HD-2D / Crisp Lichess!
     this.syncBoardModeVisuals();
+    this._instanced3DDirty = true;
     this.shadowDirty = true;
   }
 
@@ -2324,23 +2349,38 @@ export class ChessScene {
     this.vfx.setQuality(this.settings.quality);
 
     const nativeDpr = window.devicePixelRatio || 1;
-    // Crisp, stutter-free DPR caps on mobile (Adreno 650 runs locked 60-120Hz at 1.35x-1.75x with Direct Native AA!)
-    const flagshipCap = this.isMobile ? (this.isFlagshipMobile ? 1.75 : 1.25) : 3;
-    let targetDpr = Math.min(nativeDpr, flagshipCap);
+    // Calibrated 120Hz-ready DPR tiers (Adreno 650: 1.25x ultra / 1.05x high; Intel UHD iGPU: 1.0x ultra / 0.90x high!)
+    const ultraCap = !this.isLeanGPU
+      ? 3
+      : this.isIntegratedDesktop
+        ? 1.0
+        : this.isFlagshipMobile
+          ? 1.25
+          : 1.0;
+    const highCap = !this.isLeanGPU
+      ? 1.75
+      : this.isIntegratedDesktop
+        ? 0.90
+        : this.isFlagshipMobile
+          ? 1.05
+          : 0.90;
+    const perfCap = this.isLeanGPU ? 0.80 : 1.0;
+
+    let targetDpr = Math.min(nativeDpr, ultraCap);
     if (this.settings.quality === 'performance') {
-      targetDpr = Math.min(nativeDpr, 1.0);
+      targetDpr = Math.min(nativeDpr, perfCap);
       this.keyLight.castShadow = false;
       this.scene.environmentIntensity = 0.55;
     } else if (this.settings.quality === 'high') {
-      targetDpr = Math.min(nativeDpr, this.isMobile ? 1.35 : 1.75);
+      targetDpr = Math.min(nativeDpr, highCap);
       this.keyLight.castShadow = true;
-      this.scene.environmentIntensity = 0.72;
+      this.scene.environmentIntensity = 0.70;
     } else {
-      targetDpr = Math.min(nativeDpr, flagshipCap);
+      targetDpr = Math.min(nativeDpr, ultraCap);
       this.keyLight.castShadow = true;
-      this.scene.environmentIntensity = this.isMobile ? 0.62 : 0.60;
+      this.scene.environmentIntensity = this.isLeanGPU ? 0.65 : 0.60;
     }
-    targetDpr = Math.max(0.85, targetDpr * this.thermalScale);
+    targetDpr = Math.max(0.68, targetDpr * this.thermalScale);
 
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -2383,6 +2423,7 @@ export class ChessScene {
     }
 
     this.shadowDirty = true;
+    this._instanced3DDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
     this.heatmapGroup.visible = this.settings.showHeatmap;
     if (this.xrayGroup) this.xrayGroup.visible = !!this.settings.showXRay;
@@ -2534,6 +2575,7 @@ export class ChessScene {
         }
       }
     }
+    this._instanced3DDirty = true;
     this.shadowDirty = true;
   }
 
@@ -2617,6 +2659,7 @@ export class ChessScene {
       pushRackSide(capturedByBlack, 'w', -5.18);
       this._rack3DInstances = nextInsts;
       this._rackMode = modeKey;
+      this._instanced3DDirty = true;
       return;
     }
 
@@ -2749,10 +2792,11 @@ export class ChessScene {
     if (movingMesh.userData && movingMesh.userData.isBatched3D && this.settings.animSpeed !== 'instant') {
       ensurePieceRigAttached(movingMesh, this.pieceMaterials, {
         castShadow: true,
-        receiveShadow: !this.isMobile,
+        receiveShadow: !this.isLeanGPU,
         articulated: true,
       });
     }
+    this._instanced3DDirty = true;
 
     this.activeAnims.push({
       mesh: movingMesh,
@@ -2798,6 +2842,7 @@ export class ChessScene {
       onComplete: () => {
         if (attachedWheel) this.vfx.disposeAttachedWheel(attachedWheel);
         releasePieceRigToBatch(movingMesh);
+        this._instanced3DDirty = true;
         resetPieceRig(movingMesh);
         if (movingMesh.userData && movingMesh.userData.isPixelSprite) {
           setPixelPieceAnimFrame(movingMesh, null);
@@ -2924,6 +2969,7 @@ export class ChessScene {
           ghostMarks: [],
           onComplete: () => {
             releasePieceRigToBatch(rookMesh);
+            this._instanced3DDirty = true;
             resetPieceRig(rookMesh);
             if (rookMesh.userData && rookMesh.userData.isPixelSprite) {
               setPixelPieceAnimFrame(rookMesh, null);
@@ -2972,6 +3018,7 @@ export class ChessScene {
     this.legalTargets.clear();
     this.vfx.clearGroup(this.legalGroup);
     this.vfx.clearGroup(this.selectionWheelGroup);
+    this._instanced3DDirty = true;
     this.shadowDirty = true;
 
     if (!sq) {
@@ -3145,6 +3192,7 @@ export class ChessScene {
       this.threatGroup.add(ring);
     }
     this.shadowDirty = true;
+    this._instanced3DDirty = true;
     this.threatGroup.visible = this.settings.showThreatRadar;
   }
 
@@ -3641,17 +3689,17 @@ export class ChessScene {
       this.fpsAccum = 0;
       if (this.cb.onFpsUpdate) this.cb.onFpsUpdate(this.currentFps);
 
-      // Keep sustained 90-120Hz fluidity in 3D mode (HD-2D is already featherweight!)
-      if (this.isMobile && !this.settings.pixelMode && this.settings.quality !== 'performance') {
+      // Keep sustained 95-120Hz fluidity in 3D mode on BOTH Android & Integrated Desktop GPUs (Intel UHD / Vega)!
+      if (this.isLeanGPU && !this.settings.pixelMode && this.settings.quality !== 'performance') {
         const highRefreshTarget = this.detectedHz >= 90 && this.settings.fpsTarget !== '60';
-        const dropThresh = highRefreshTarget ? 76 : 48;
-        const restoreThresh = highRefreshTarget ? 105 : 59;
+        const dropThresh = highRefreshTarget ? 88 : 54;
+        const restoreThresh = highRefreshTarget ? 112 : 59;
 
         if (this.currentFps < dropThresh) {
           this.lowFpsStreak++;
           this.highFpsStreak = 0;
-          if (this.lowFpsStreak >= 5 && this.thermalScale > 0.78) {
-            this.thermalScale = Math.max(0.75, this.thermalScale - 0.12);
+          if (this.lowFpsStreak >= 4 && this.thermalScale > 0.68) {
+            this.thermalScale = Math.max(0.68, this.thermalScale - 0.08);
             this.lowFpsStreak = 0;
             this.updateSettings({});
           }
@@ -3659,7 +3707,7 @@ export class ChessScene {
           this.highFpsStreak++;
           this.lowFpsStreak = 0;
           if (this.highFpsStreak >= 10) {
-            this.thermalScale = Math.min(1.0, this.thermalScale + 0.12);
+            this.thermalScale = Math.min(1.0, this.thermalScale + 0.08);
             this.highFpsStreak = 0;
             this.updateSettings({});
           }
@@ -3750,8 +3798,8 @@ export class ChessScene {
         p.position.y = p.userData.baseY + Math.sin(this.elapsed * 0.65 + p.userData.phase) * 0.24;
         if (p.userData.rune) p.userData.rune.rotation.y += dt * 0.9;
       }
-      // Smooth cloth wind wave: zero-GPU-upload sway on mobile, full vertex ripple on desktop!
-      if (this.isMobile) {
+      // Smooth cloth wind wave: zero-GPU-upload sway on mobile & iGPU, full vertex ripple on discrete desktop!
+      if (this.isLeanGPU) {
         for (let bi = 0; bi < this.bannerCloths.length; bi++) {
           const b = this.bannerCloths[bi];
           b.mesh.rotation.y = Math.sin(this.elapsed * 2.8 + b.phase) * 0.14;
@@ -3788,8 +3836,8 @@ export class ChessScene {
     // Float ambient motes / golden pixel fireflies (throttled cleanly to 30Hz on mobile, paused in Lichess mode!)
     if (this.ambientMotes && this.ambientMotes.visible) {
       this.moteAccum += dt;
-      if (!this.isMobile || this.moteAccum >= 0.032) {
-        const mDt = this.isMobile ? this.moteAccum : dt;
+      if (!this.isLeanGPU || this.moteAccum >= 0.032) {
+        const mDt = this.isLeanGPU ? this.moteAccum : dt;
         this.moteAccum = 0;
         const posAttr = this.ambientMotes.geometry.attributes.position;
         for (let i = 0; i < this.moteMeta.length; i++) {

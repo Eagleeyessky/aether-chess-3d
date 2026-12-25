@@ -1,4 +1,4 @@
-const CACHE_NAME = 'crownbreaker-v3.2.1';
+const CACHE_NAME = 'crownbreaker-v3.3';
 const SHELL_ASSETS = [
   './',
   './index.html',

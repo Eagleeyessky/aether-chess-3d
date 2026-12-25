@@ -330,13 +330,13 @@ class AetherChessApp {
     const desktopRuntime = typeof window !== 'undefined' ? window.CrownbreakerDesktop?.runtime : null;
     const isPcDesktop = !!(typeof window !== 'undefined' && window.CrownbreakerDesktop);
     const tier = desktopRuntime === 'rust'
-      ? 'Crownbreaker PC (Native Rust + WebView2 • 4K HDR)'
+      ? (this.scene.isIntegratedDesktop ? 'Crownbreaker PC (Rust • Direct iGPU Fast-Path)' : 'Crownbreaker PC (Rust • 4K HDR)')
       : isPcDesktop
-        ? 'Crownbreaker PC Desktop (4K HDR)'
+        ? 'Crownbreaker PC Desktop'
         : !this.scene.isMobile
-          ? 'Desktop 4K HDR'
+          ? (this.scene.isIntegratedDesktop ? 'Desktop Direct iGPU' : 'Desktop 4K HDR')
           : this.scene.isFlagshipMobile
-            ? '3D Direct Native AA (SD870 Fast-Path)'
+            ? '3D Direct 120Hz (SD870 Fast-Path)'
             : '3D Direct Mobile';
     const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 26)}` : '';
     const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;

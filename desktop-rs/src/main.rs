@@ -446,11 +446,11 @@ fn start_embedded_server(proxy: EventLoopProxy<UserEvent>) -> std::io::Result<u1
 }
 
 fn main() -> wry::Result<()> {
-    // Enable hardware-accelerated WebGL2, zero-copy GPU rasterization & high-refresh WebView2 rendering
+    // Enable hardware-accelerated WebGL2 & high-refresh WebView2 rendering (clean Windows ANGLE D3D11 flags!)
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
         std::env::set_var(
             "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --disable-renderer-backgrounding",
+            "--enable-gpu-rasterization --ignore-gpu-blocklist --disable-renderer-backgrounding",
         );
     }
 
