@@ -11,7 +11,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{WebContext, WebViewBuilder};
 
 #[derive(RustEmbed)]
 #[folder = "www/"]
@@ -377,7 +377,7 @@ fn main() -> wry::Result<()> {
     let mut web_context = WebContext::new(Some(webview_data));
 
     let ipc_proxy = proxy.clone();
-    let webview = WebViewBuilder::new_with_web_context(&mut web_context)
+    let webview = WebViewBuilder::with_web_context(&mut web_context)
         .with_background_color((10, 12, 18, 255))
         .with_initialization_script(INIT_BRIDGE_SCRIPT)
         .with_ipc_handler(move |req| {
@@ -388,9 +388,9 @@ fn main() -> wry::Result<()> {
                 open_external_url(url);
             }
         })
-        .with_new_window_req_handler(|url, _features| {
+        .with_new_window_req_handler(|url: String| {
             open_external_url(&url);
-            NewWindowResponse::Deny
+            false
         })
         .with_url(&server_url)
         .build(&window)?;
