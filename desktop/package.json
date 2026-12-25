@@ -1,0 +1,42 @@
+{
+  "name": "crownbreaker-pc",
+  "version": "3.0.0",
+  "description": "Crownbreaker — Pro 3D, HD-2D & Lichess Chess War-Table for Windows PC",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.crownbreaker.chess",
+    "productName": "Crownbreaker",
+    "compression": "normal",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "www/**/*",
+      "icons/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "icons/icon.ico",
+      "artifactName": "Crownbreaker-PC-Portable.exe"
+    },
+    "portable": {
+      "artifactName": "Crownbreaker-PC-Portable.exe"
+    }
+  }
+}

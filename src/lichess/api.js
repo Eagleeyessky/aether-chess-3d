@@ -60,8 +60,8 @@ export class LichessClient {
   }
 
   getOAuthRedirectUri() {
-    const isNative = !!(typeof window !== 'undefined' && (window.CrownbreakerNative || window.Capacitor));
-    return isNative ? 'crownbreaker://oauth' : `${window.location.origin}${window.location.pathname}`;
+    const isAndroidNative = !!(typeof window !== 'undefined' && window.Capacitor);
+    return isAndroidNative ? 'crownbreaker://oauth' : `${window.location.origin}${window.location.pathname}`;
   }
 
   // OAuth2 PKCE Redirect Login (uses native system browser + crownbreaker://oauth deep link on Android!)

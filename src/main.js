@@ -327,11 +327,14 @@ class AetherChessApp {
       gpuNote.textContent = `${modeLabel} • ${w}×${h} • ${pipe} • ${hz}${draws}`;
       return;
     }
-    const tier = !this.scene.isMobile
-      ? 'Desktop 4K HDR'
-      : this.scene.isFlagshipMobile
-        ? '3D Direct Native AA (SD870 Fast-Path)'
-        : '3D Direct Mobile';
+    const isPcDesktop = !!(typeof window !== 'undefined' && window.CrownbreakerDesktop);
+    const tier = isPcDesktop
+      ? 'Crownbreaker PC Desktop (4K HDR)'
+      : !this.scene.isMobile
+        ? 'Desktop 4K HDR'
+        : this.scene.isFlagshipMobile
+          ? '3D Direct Native AA (SD870 Fast-Path)'
+          : '3D Direct Mobile';
     const gpu = this.scene.gpuName ? ` • ${this.scene.gpuName.slice(0, 26)}` : '';
     const dpr = `DPR ${this.scene.renderer.getPixelRatio().toFixed(2)}×`;
     gpuNote.textContent = `${tier}${gpu} • ${hz} • ${dpr}${draws}`;
@@ -1263,6 +1266,7 @@ class AetherChessApp {
         this.ui.toast(`Lichess rejected move: ${err.message}`);
         this.chess.undo();
         this.moveHistory.pop();
+        this.moveTimes.pop();
         this.evalHistory.pop();
         this.viewPly = this.moveHistory.length;
         this.scene.syncPosition(this.chess.board(), { cascade: false });
@@ -2139,6 +2143,7 @@ class AetherChessApp {
       { label: 'Toggle 3D Hanging-Piece Threat Radar', category: 'QOL', run: () => this.toggleSetting('showThreatRadar', 'Threat Radar') },
       { label: 'Toggle Live FPS Telemetry', category: 'Perf', run: () => this.toggleSetting('showFps', 'FPS Telemetry') },
       { label: 'Toggle Zen Pure-3D Mode [Z]', category: 'View', run: () => this.toggleZen() },
+      { label: 'Toggle Fullscreen [F11]', category: 'View', run: () => this.toggleFullscreen() },
       { label: 'Toggle Notation & Opening Ledger [Tab]', category: 'View', run: () => this.toggleLedger() },
       { label: 'Toggle Audio Mute [M]', category: 'Audio', run: () => this.toggleMute() },
       { label: 'Open Atelier Settings', category: 'Settings', run: () => this.ui.showModal('modal-settings') },
@@ -2258,6 +2263,10 @@ class AetherChessApp {
   }
 
   async showBestMoveHint() {
+    if (this.match.source === 'lichess' && !this.match.gameOver) {
+      this.ui.toast('Tactical hints are disabled during live Lichess matches (Fair Play).');
+      return;
+    }
     if (this.mode === 'puzzle' && this.puzzleState && !this.puzzleState.solved) {
       const uci = this.puzzleState.solution[this.puzzleState.step];
       if (uci) {
@@ -2307,6 +2316,7 @@ class AetherChessApp {
         const lbl = document.getElementById('lbl-mode-active');
         if (lbl) lbl.textContent = btn.textContent;
         if (m === 'play') {
+          this.stopVisionBlitz();
           this.mode = 'play';
           this.ui.setModeUI('play');
           this.ui.showModal('modal-lobby');
@@ -2423,8 +2433,9 @@ class AetherChessApp {
     document.getElementById('btn-rematch').addEventListener('click', () => {
       const opp = this.match.source === 'local-human' ? 'human' : `ai-${this.match.aiLevel || 2}`;
       const nextColor = this.match.myColor === 'w' ? 'b' : 'w';
-      const mins = Math.round((this.match.clocks.initialMs || 600000) / 60000);
-      const inc = Math.round((this.match.clocks.incW || 0) / 1000);
+      const isUntimed = this.match.clocks.w == null && this.match.clocks.b == null;
+      const mins = isUntimed ? 0 : Math.round((this.match.clocks.initialMs || 600000) / 60000);
+      const inc = isUntimed ? 0 : Math.round((this.match.clocks.incW || 0) / 1000);
       this.startLocalGame({ opponent: opp, color: nextColor, clockStr: `${mins}+${inc}`, cascade: true });
       this.ui.toast('Rematch — Sides Swapped!');
     });
@@ -2474,6 +2485,7 @@ class AetherChessApp {
         for (let i = 0; i < steps; i++) {
           this.chess.undo();
           this.moveHistory.pop();
+          this.moveTimes.pop();
           this.evalHistory.pop();
         }
         this.viewPly = this.moveHistory.length;
@@ -2635,7 +2647,12 @@ class AetherChessApp {
     });
     document.getElementById('btn-open-lichess').addEventListener('click', () => {
       const fen = encodeURIComponent(this.getViewChess().fen()).replace(/%20/g, '_');
-      window.open(`https://lichess.org/analysis/${fen}`, '_blank', 'noopener');
+      const url = `https://lichess.org/analysis/${fen}`;
+      if (window.CrownbreakerNative && typeof window.CrownbreakerNative.openExternalUrl === 'function') {
+        window.CrownbreakerNative.openExternalUrl(url);
+      } else {
+        window.open(url, '_blank', 'noopener');
+      }
     });
 
     // Lobby buttons
@@ -2848,6 +2865,12 @@ class AetherChessApp {
         return;
       }
 
+      if (e.key === 'F11') {
+        e.preventDefault();
+        this.toggleFullscreen();
+        return;
+      }
+
       if (e.key === '/') {
         e.preventDefault();
         document.getElementById('san-input').focus();
@@ -2952,10 +2975,22 @@ class AetherChessApp {
     document.body.classList.toggle('zen-mode', on);
     document.getElementById('btn-exit-zen').classList.toggle('hidden', !on);
   }
+
+  toggleFullscreen() {
+    if (window.CrownbreakerDesktop && typeof window.CrownbreakerDesktop.toggleFullscreen === 'function') {
+      window.CrownbreakerDesktop.toggleFullscreen();
+      return;
+    }
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
 }
 
 window.aetherApp = new AetherChessApp();
 
-if ('serviceWorker' in navigator && !window.Capacitor && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+if ('serviceWorker' in navigator && !window.Capacitor && !window.CrownbreakerDesktop && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }

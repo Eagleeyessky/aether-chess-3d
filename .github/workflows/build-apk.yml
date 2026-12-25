@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Windows PC App
 
 on:
   push:
@@ -113,16 +113,74 @@ jobs:
           path: Crownbreaker-release.apk
           retention-days: 30
 
-      - name: Publish GitHub Release with Signed APK
+  build-pc:
+    name: Compile Crownbreaker Windows PC Portable EXE (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Bundle Offline Web Assets & Stage Desktop App
+        run: |
+          npm install
+          npm run prepare:desktop
+
+      - name: Install Electron & Build Windows x64 Portable EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          cd desktop
+          npm install
+          npm run build:win
+
+      - name: Verify Portable EXE Output
+        shell: pwsh
+        run: |
+          $exe = Get-Item "desktop/dist/Crownbreaker-PC-Portable.exe"
+          Write-Host "Built $($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB"
+
+      - name: Upload Windows PC Portable EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Crownbreaker-PC-Windows-x64
+          path: desktop/dist/Crownbreaker-PC-Portable.exe
+          retention-days: 30
+
+  publish-release:
+    name: Publish Unified GitHub Release (Android APK + Windows PC EXE)
+    runs-on: ubuntu-latest
+    needs: [ build-apk, build-pc ]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download Android APK & Windows PC EXE Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish GitHub Release with Android APK & Windows PC Portable EXE
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls -lh release-assets/
           VER=$(node -p "require('./package.json').version")
           TAG="v${VER}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" Crownbreaker-release.apk --clobber
+            gh release upload "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Portable.exe --clobber
           else
-            gh release create "$TAG" Crownbreaker-release.apk \
-              --title "CROWNBREAKER ${TAG} — Rebuilt 3D Corsair Pirate & Warrior Detail, Vector Lichess Pieces, Rich HD-2D Scene, Zero-Drop Captures & Sovereign Command Deck" \
-              --notes "Signed Android 13 (API 33) Release APK (${TAG}) — installs directly IN-PLACE over v2.2.0-v2.8.0! Highlights: (1) Higher-Detail 3D Pieces & Authentic Black Pawn Corsair Pirate: added sculpted humanoid skin/face material slot across all warriors, completely rebuilt the Black Pawn into an authentic Corsair Pirate (swept curved 3-pointed Tricorne with white skull-and-crossbones & crimson ostrich plume, red bandana with rear tails, black eyepatch with diagonal strap, gold hoop earring, open captain frock coat over laced shirt with diagonal baldric & crimson sash, aimed brass Flintlock Pistol in left hand, curved Cutlass with brass basket guard in right hand, cuffed sea-boots), plus extra sculpted detail on White Pawn tassets/rondels, Horse muzzles/reins/peytral, Chariot Ottoman crescent prow & charioteer, Inquisitor sealed grimoire, and 8 Cossack gazyr tubes; (2) Zero-Drop Capture Performance (Fixed -4 FPS Dip): converted InstancedMesh shards & GPU particles to compact swap-remove active lists with exact instance count & drawRange (10-30x less GPU work on capture), pre-pooled Move-Wheels, Pixel Bursts & Quality Badges for zero runtime alloc/dispose, made captured spoils rack incremental (appends 1 miniature instead of rebuilding all 15), disabled shadow casting on knocked-back victims, throttled mobile motion shadow passes cleanly, and removed GPU-stalling backdrop-filter readbacks; (3) Dedicated Ultra-Crisp 256px Vector Lichess Mode: brand-new Grandmaster Staunton anti-aliased vector piece set (src/scene/lichessSprites.js) on a luxury micro-grained 1024x1024 tournament board with recessed ebony-brass bezel; (4) Upgraded HD-2D Sprites & Rich Songs of Conquest Scene: rebuilt HD-2D Pirate sprite + 1024x1024 illustrated battlefield courtyard with moat lily pads, arched causeway bridges with heraldic runners & braziers, plus 5 new HD-2D diorama props (Western Gatehouse Towers, Ottoman Domed Palaces, Royal & Sultanate War-Camp Tents, Fantasy Oaks); (5) New Sovereign Command Deck Layout: architectural split-wing top header letting the sky & citadels shine through, chamfered left-edge Eval Thermometer with gold center notch, sleek Left Broadcast Match Plates with active-turn glow & tabular digital clocks, and sculpted Bottom Tactical Console with 1-tap X-Ray."
+            gh release create "$TAG" release-assets/Crownbreaker-release.apk release-assets/Crownbreaker-PC-Portable.exe \
+              --title "CROWNBREAKER ${TAG} — Native Windows PC Edition, Forged Weapon Overhaul & Codebase Audit" \
+              --notes "CROWNBREAKER ${TAG} Dual-Platform Release — includes BOTH the Signed Android 13+ Release APK (installs directly IN-PLACE over v2.2.0-v2.9.0) AND the brand-new 1-click Windows PC Portable Desktop App (Crownbreaker-PC-Portable.exe)! Highlights: (1) Masterpiece 3D & HD-2D Weapon Overhaul + Dedicated Forged-Steel Blade Material: new mirror-forged & blued-Damascus steel blade material slot across all 12 warriors — White King tapered diamond Gothic Claymore Greatsword with parrying lugs, arched quillions & wheel pommel; Black King authentic flared Yalman-tip Ottoman Kilij + jeweled sash Hançer dagger; Black Pawn broad clipped-point Corsair Cutlass with ribbed brass cage basket guard + flared-muzzle brass Flintlock Pistol with ramrod & trigger guard; White Pawn fluted Halberd with rear armor-piercer beak & ferrule; White Rook defensive bronze culverin cannons, iron portcullis spikes & swallowtail war-banner; Black Rook curved forged-steel hub scythes, Ottoman crescent Tugh standards & charioteer crescent war-axe; White Knight sculpted gothic jousting lance with flared bell vamplate & diamond coronel tip; Black Knight authentic guardless split-ear Cossack Shashka saber & slung scabbard; White Bishop true 3D helical Papal Crozier with flowing sudarium ribbon & inner jewel cross; Black Bishop barbed Gothic Inquisitor Censer-Halberd with twin crescent side-blades; White Queen 3-petal Fleur-de-Lis Scepter & banded Globus Cruciger orb; Black Queen tasseled Imperial Steppe Dao & jeweled Mongol wrist-buckler; (2) Native Windows PC Desktop App (Crownbreaker-PC-Portable.exe): standalone offline-capable Electron x64 app with bespoke 6-size Sovereign Crest Windows ICO icon, hardware-accelerated 4K HDR 120-240Hz WebGL2, local 127.0.0.1 worker & Lichess OAuth2 PKCE desktop loopback, F11 borderless fullscreen toggle, window-size persistence, and zero installer required; (3) Deep Codebase Audit Fixes: added Lichess Fair-Play Guard to Best-Move Hint ([H]), synced moveTimes on Undo & rejected Lichess moves, fixed Unlimited (0+0) Rematch preserving untimed play, stopped Vision Blitz timer cleanly on Play dropdown switch, and wired native external-browser routing on both PC & Android."
           fi

@@ -896,13 +896,17 @@ function drawBlackQueen(P, pal, frame) {
   P.rect(cx - 2 + pf, 4 + bob, 5, 8, '#38e8c8');
   P.rect(cx - 1 + pf, 3 + bob, 3, 4, '#d9fff8');
 
+  // Curved Steppe Empress Dao Scimitar with Phoenix Disc-Guard & Flowing Silk Tassel!
   const swLift = isMove ? (stride > 0 ? -3 : -1) : 0;
-  for (let i = 0; i < 28; i++) {
-    const bx = cx + 15 + (isMove ? stride : 0) + Math.round(Math.sin(i * 0.12) * 3);
+  for (let i = 0; i < 29; i++) {
+    const bx = cx + 15 + (isMove ? stride : 0) + Math.round(Math.sin(i * 0.12) * 4);
     const by = 56 + bob + swLift - i;
-    P.rect(bx, by, 3, 2, ((frame === 1 || isMove) && i > 18) ? pal.spec : pal.steelH);
+    const bw = i > 18 ? 5 : 3;
+    P.rect(bx, by, bw, 2, ((frame === 1 || isMove) && i > 17) ? pal.spec : pal.steelH);
+    P.px(bx + bw - 1, by, pal.steelD);
   }
-  P.rect(cx + 14 + (isMove ? stride : 0), 56 + bob + swLift, 5, 3, pal.goldHi);
+  P.rect(cx + 13 + (isMove ? stride : 0), 56 + bob + swLift, 7, 3, pal.goldS);
+  P.rect(cx + 15 + (isMove ? stride : 0), 59 + bob + swLift, 3, 5, pal.clothH); // red silk sword tassel!
 }
 
 // ==================== 6A. WHITE KING: WESTERN EUROPEAN KING ====================
@@ -942,15 +946,23 @@ function drawWhiteKing(P, pal, frame) {
   P.rect(cx - 6, 6 + bob,  12, 4, pal.goldHi);
   P.drawGem(cx, 7 + bob, 1, pal, frame & 1);
 
-  // Two-Handed Broadsword (raises to right shoulder when marching/running!)
+  // Two-Handed Tapered Gothic Greatsword with Arched Quillions, Parrying Lugs & Jewel Pommel!
   const swX = isMove ? cx + 15 + stride : cx;
   const swY = isMove ? 34 + bob : 50 + bob;
-  P.rect(swX - 3, swY, 6, 26, pal.steel);
-  P.vline(swX - 3, swY, 26, pal.steelH);
-  P.vline(swX,     swY + 2, 22, (frame === 1 || isMove) ? pal.spec : pal.gemHi);
-  P.cylBar(swX - 9, swY - 3, 18, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  for (let i = 0; i < 27; i++) {
+    const bw = i > 21 ? Math.max(1, 6 - (i - 21)) : 6;
+    const bx = swX - Math.floor(bw / 2);
+    P.rect(bx, swY + i, bw, 1, pal.steel);
+    P.px(bx, swY + i, pal.steelH);
+    if (i > 2 && i < 21) P.px(swX, swY + i, (frame === 1 || isMove) ? pal.spec : pal.gemHi);
+  }
+  // Parrying lugs & sweeping golden crossguard quillions
+  P.rect(swX - 5, swY + 4, 11, 2, pal.steelH);
+  P.cylBar(swX - 10, swY - 3, 20, pal.goldS, pal.goldHi, pal.gold, pal.goldD, pal.deep);
+  P.px(swX - 10, swY - 4, pal.goldS); P.px(swX + 9, swY - 4, pal.goldS);
   P.rect(swX - 2, swY - 9, 4, 6, pal.cloth);
-  P.rect(swX - 3, swY - 11, 6, 3, pal.goldS);
+  P.rect(swX - 3, swY - 12, 6, 4, pal.goldHi);
+  P.px(swX, swY - 11, pal.gemHi);
 }
 
 // ==================== 6B. BLACK KING: OTTOMAN SULTAN (KAVUK TURBAN, KAFTAN & KILIJ!) ====================
@@ -994,15 +1006,21 @@ function drawBlackKing(P, pal, frame) {
   P.rect(cx - 1 + pf, 2 + bob, 4, 8, pal.spec);
   P.rect(cx + 1 + pf, 4 + bob, 3, 6, pal.goldS);
 
+  // Authentic Flared-Tip Ottoman Yalman Kilij Scimitar + Sash Hançer Royal Dagger!
+  P.rect(cx - 10, 56 + bob, 9, 3, pal.goldS); // jeweled sash Hançer dagger!
+  P.px(cx - 11, 56 + bob, pal.gemHi);
   const swLift = isMove ? (stride > 0 ? -5 : -2) : 0;
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < 33; i++) {
     const bx = cx + 14 + (isMove ? stride : 0) + Math.round(Math.sin(i * 0.12) * 5);
     const by = 66 + bob + swLift - i;
-    P.rect(bx, by, 4, 2, ((frame === 1 || isMove) && i > 20) ? pal.spec : pal.steelH);
-    P.px(bx + 3, by, pal.steelD);
+    const bw = i > 20 ? 6 : 4; // iconic widened Yalman double-edged tip!
+    P.rect(bx, by, bw, 2, ((frame === 1 || isMove) && i > 18) ? pal.spec : pal.steelH);
+    P.px(bx + bw - 1, by, pal.steelD);
   }
-  P.rect(cx + 11 + (isMove ? stride : 0), 66 + bob + swLift, 9, 3, pal.goldS);
-  P.rect(cx + 14 + (isMove ? stride : 0), 69 + bob + swLift, 3, 6, pal.gold);
+  P.rect(cx + 10 + (isMove ? stride : 0), 66 + bob + swLift, 11, 3, pal.goldS);
+  P.px(cx + 15 + (isMove ? stride : 0), 67 + bob + swLift, pal.gem);
+  P.rect(cx + 14 + (isMove ? stride : 0), 69 + bob + swLift, 3, 6, pal.cloth);
+  P.rect(cx + 13 + (isMove ? stride : 0), 74 + bob + swLift, 4, 2, pal.goldHi);
 }
 
 export function getPixelPieceTexture(type, color, frame = 0) {

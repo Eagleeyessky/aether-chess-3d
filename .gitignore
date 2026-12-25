@@ -1,6 +1,11 @@
 node_modules/
 www/
 android/
+desktop/node_modules/
+desktop/dist/
+desktop/www/
+desktop/icons/
 *.apk
+*.exe
 .DS_Store
 Thumbs.db
