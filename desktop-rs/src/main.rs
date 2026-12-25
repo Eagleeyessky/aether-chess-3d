@@ -169,6 +169,111 @@ fn apply_windows_dark_titlebar(window: &Window) {
 fn apply_windows_dark_titlebar(_window: &Window) {}
 
 #[cfg(target_os = "windows")]
+fn show_error_dialog(title: &str, message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let msg_w: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            msg_w.as_ptr(),
+            title_w.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn show_error_dialog(_title: &str, _message: &str) {}
+
+// Parse dotted numeric version directory names (e.g. "159.0.4402.55") so we always pick the newest runtime
+fn parse_version_tuple(name: &str) -> Option<Vec<u32>> {
+    let mut parts = Vec::new();
+    for seg in name.split('.') {
+        parts.push(seg.parse::<u32>().ok()?);
+    }
+    if parts.is_empty() { None } else { Some(parts) }
+}
+
+// Auto-discover installed WebView2 / Edge runtime folders on Windows when EdgeUpdate registry keys are missing
+fn discover_webview2_folders() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(dir) = exe_path.parent() {
+            roots.push(dir.join("WebView2"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        roots.push(local.join("Microsoft").join("EdgeWebView").join("Application"));
+        roots.push(local.join("Microsoft").join("Edge").join("Application"));
+        roots.push(local.join("Microsoft").join("Edge SxS").join("Application"));
+    }
+    if let Some(pf86) = std::env::var_os("ProgramFiles(x86)").map(PathBuf::from) {
+        roots.push(pf86.join("Microsoft").join("EdgeWebView").join("Application"));
+        roots.push(pf86.join("Microsoft").join("Edge").join("Application"));
+        roots.push(pf86.join("Microsoft").join("Edge Beta").join("Application"));
+        roots.push(pf86.join("Microsoft").join("Edge Dev").join("Application"));
+    }
+    if let Some(pf) = std::env::var_os("ProgramFiles").map(PathBuf::from) {
+        roots.push(pf.join("Microsoft").join("EdgeWebView").join("Application"));
+        roots.push(pf.join("Microsoft").join("Edge").join("Application"));
+    }
+
+    let mut found: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        if root.join("msedgewebview2.exe").is_file() {
+            found.push(root);
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&root) else { continue };
+        let mut versioned: Vec<(Vec<u32>, PathBuf)> = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && path.join("msedgewebview2.exe").is_file() {
+                let ver = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(parse_version_tuple)
+                    .unwrap_or_else(|| vec![0]);
+                versioned.push((ver, path));
+            }
+        }
+        versioned.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, p) in versioned {
+            found.push(p);
+        }
+    }
+    found
+}
+
+fn build_webview(
+    window: &Window,
+    web_context: &mut WebContext,
+    server_url: &str,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> wry::Result<wry::WebView> {
+    let ipc_proxy = proxy.clone();
+    WebViewBuilder::with_web_context(web_context)
+        .with_background_color((10, 12, 18, 255))
+        .with_initialization_script(INIT_BRIDGE_SCRIPT)
+        .with_ipc_handler(move |req| {
+            let msg = req.body().as_str();
+            if msg == "fullscreen" {
+                let _ = ipc_proxy.send_event(UserEvent::ToggleFullscreen);
+            } else if let Some(url) = msg.strip_prefix("open:") {
+                open_external_url(url);
+            }
+        })
+        .with_new_window_req_handler(|url: String| {
+            open_external_url(&url);
+            false
+        })
+        .with_url(server_url)
+        .build(window)
+}
+
+#[cfg(target_os = "windows")]
 fn open_external_url(url: &str) {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -363,7 +468,8 @@ fn main() -> wry::Result<()> {
         .with_title("CROWNBREAKER — 4K 3D, HD-2D & Lichess War-Table")
         .with_inner_size(LogicalSize::new(saved.width, saved.height))
         .with_min_inner_size(LogicalSize::new(820.0, 540.0))
-        .with_maximized(saved.maximized);
+        .with_maximized(saved.maximized)
+        .with_visible(false);
 
     if let Some(icon) = load_window_icon() {
         builder = builder.with_window_icon(Some(icon));
@@ -372,28 +478,51 @@ fn main() -> wry::Result<()> {
     let window = builder.build(&event_loop).expect("Failed to create Crownbreaker window");
     apply_windows_dark_titlebar(&window);
 
+    // Clamp non-maximized initial size to 90% of the active monitor's logical resolution (ideal for 1080p/1220p HiDPI!)
+    if !saved.maximized {
+        if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
+            let scale = mon.scale_factor().max(1.0);
+            let mon_w = mon.size().width as f64 / scale;
+            let mon_h = mon.size().height as f64 / scale;
+            let clamped_w = saved.width.min((mon_w * 0.90).max(820.0));
+            let clamped_h = saved.height.min((mon_h * 0.88).max(540.0));
+            if clamped_w < saved.width || clamped_h < saved.height {
+                window.set_inner_size(LogicalSize::new(clamped_w, clamped_h));
+            }
+        }
+    }
+
     let webview_data = data_dir.join("WebView2");
     let _ = fs::create_dir_all(&webview_data);
     let mut web_context = WebContext::new(Some(webview_data));
 
-    let ipc_proxy = proxy.clone();
-    let webview = WebViewBuilder::with_web_context(&mut web_context)
-        .with_background_color((10, 12, 18, 255))
-        .with_initialization_script(INIT_BRIDGE_SCRIPT)
-        .with_ipc_handler(move |req| {
-            let msg = req.body().as_str();
-            if msg == "fullscreen" {
-                let _ = ipc_proxy.send_event(UserEvent::ToggleFullscreen);
-            } else if let Some(url) = msg.strip_prefix("open:") {
-                open_external_url(url);
+    // Try standard OS-registered WebView2 first; if registry keys are missing (0x80070002),
+    // automatically scan installed EdgeWebView / Edge folders and retry seamlessly!
+    let mut webview_res = build_webview(&window, &mut web_context, &server_url, &proxy);
+    if webview_res.is_err() && std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER").is_none() {
+        for folder in discover_webview2_folders() {
+            std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &folder);
+            webview_res = build_webview(&window, &mut web_context, &server_url, &proxy);
+            if webview_res.is_ok() {
+                break;
             }
-        })
-        .with_new_window_req_handler(|url: String| {
-            open_external_url(&url);
-            false
-        })
-        .with_url(&server_url)
-        .build(&window)?;
+        }
+    }
+
+    let webview = match webview_res {
+        Ok(wv) => wv,
+        Err(err) => {
+            let msg = format!(
+                "CROWNBREAKER could not initialize Microsoft Edge WebView2.\n\nDetails: {}\n\nInstall the Microsoft Edge WebView2 Evergreen Runtime from:\nhttps://developer.microsoft.com/en-us/microsoft-edge/webview2/",
+                err
+            );
+            show_error_dialog("CROWNBREAKER — WebView2 Runtime Required", &msg);
+            return Err(err);
+        }
+    };
+
+    window.set_visible(true);
+    window.set_focus();
 
     let save_dir = data_dir.clone();
     event_loop.run(move |event, _, control_flow| {
