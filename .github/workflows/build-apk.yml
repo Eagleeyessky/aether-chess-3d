@@ -110,34 +110,52 @@ jobs:
       - name: Zipalign & Sign Release APK (v1 + v2 + v3 Persistent Keystore)
         env:
           CROWNBREAKER_KEYSTORE_B64: ${{ secrets.CROWNBREAKER_KEYSTORE_B64 }}
-          CROWNBREAKER_KEYSTORE_PASS: ${{ secrets.CROWNBREAKER_KEYSTORE_PASS }}
         run: |
-          BT=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
-          RAW="android-native/app/build/outputs/apk/release/app-release-unsigned.apk"
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BUILD_TOOLS=$(ls -d "$SDK/build-tools/"* | sort -V | tail -n 1)
+          RAW_APK=$(find android-native/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "Found release APK: $RAW_APK (using build-tools: $BUILD_TOOLS)"
+          if [ -z "$RAW_APK" ]; then
+            echo "::error::No release APK found in android-native/app/build/outputs/apk/release"
+            exit 1
+          fi
+
+          if [ -n "$CROWNBREAKER_KEYSTORE_B64" ]; then
+            echo "Using persistent Crownbreaker release keystore from GitHub Secrets (in-place updates enabled!)"
+            printf "%s" "$CROWNBREAKER_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > crownbreaker-release.p12
+            KS_FILE="crownbreaker-release.p12"
+            KS_TYPE="PKCS12"
+            keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass crownbreaker2026 | head -n 12
+          else
+            echo "No CROWNBREAKER_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
+            keytool -genkeypair -v \
+              -keystore crownbreaker-release.jks \
+              -alias crownbreaker \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass crownbreaker2026 \
+              -keypass crownbreaker2026 \
+              -dname "CN=ChivalryChess, OU=Studio, O=ChivalryChess, L=Earth, S=Web, C=US"
+            KS_FILE="crownbreaker-release.jks"
+            KS_TYPE="JKS"
+          fi
+
           ALIGNED="android-native/app/build/outputs/apk/release/chivalry-aligned.apk"
           SIGNED="android-native/app/build/outputs/apk/release/ChivalryChess-release.apk"
 
-          "$BT/zipalign" -f -p 4 "$RAW" "$ALIGNED"
-          if [ -n "$CROWNBREAKER_KEYSTORE_B64" ]; then
-            echo "$CROWNBREAKER_KEYSTORE_B64" | base64 -d > release.keystore
-            PASS="${CROWNBREAKER_KEYSTORE_PASS:-crownbreaker2026}"
-          else
-            PASS="crownbreaker2026"
-            keytool -genkey -v -keystore release.keystore -alias crownbreaker \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$PASS" -keypass "$PASS" \
-              -dname "CN=ChivalryChess, OU=Studio, O=ChivalryChess, L=Earth, S=Web, C=US"
-          fi
-          "$BT/apksigner" sign \
-            --ks release.keystore \
-            --ks-key-alias crownbreaker \
-            --ks-pass "pass:$PASS" \
-            --key-pass "pass:$PASS" \
+          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS_FILE" \
+            --ks-type "$KS_TYPE" \
+            --ks-pass pass:crownbreaker2026 \
+            --key-pass pass:crownbreaker2026 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --out "$SIGNED" "$ALIGNED"
-          "$BT/apksigner" verify --verbose "$SIGNED"
+            --out "$SIGNED" \
+            "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$SIGNED"
           ls -lh "$SIGNED"
 
       - name: Upload Pure Native Android APK
