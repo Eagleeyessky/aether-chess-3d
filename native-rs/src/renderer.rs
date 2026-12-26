@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Mat4;
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
@@ -787,7 +787,7 @@ impl GpuRenderer {
         // Pre-allocated dynamic instance buffers (zero reallocations per frame!)
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dynamic_instances"),
-            size: (std::mem::size_of::<InstanceRaw>() * 512) as u64,
+            size: (std::mem::size_of::<InstanceRaw>() * 1024) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1060,7 +1060,7 @@ impl GpuRenderer {
         let cnt_sqs = lists.vfx_squares.len() as u32;
 
         if !all_inst.is_empty() {
-            let cap_count = all_inst.len().min(512);
+            let cap_count = all_inst.len().min(1024);
             self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&all_inst[..cap_count]));
         }
 

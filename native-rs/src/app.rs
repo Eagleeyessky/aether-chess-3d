@@ -14,8 +14,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 
 use crate::audio::SoundEngine;
 use crate::chess_core::{
-    make_sq, sq_file, sq_name, sq_rank, Board, ChessMove, Color, GameStatus, PieceKind,
-    BUILTIN_PUZZLES,
+    make_sq, sq_file, sq_rank, Board, ChessMove, Color, GameStatus, PieceKind, BUILTIN_PUZZLES,
 };
 use crate::geometry::InstanceRaw;
 use crate::lichess::{LichessClient, LichessEvent};
@@ -987,21 +986,29 @@ impl ChivalryApp {
 
         // Build egui UI & collect Liquid Glass Panel Rects!
         let Some(window) = self.window.clone() else { return };
-        let Some(egui_state) = self.egui_state.as_mut() else { return };
-        let raw_input = egui_state.take_egui_input(&window);
+        let raw_input = {
+            let Some(egui_state) = self.egui_state.as_mut() else { return };
+            egui_state.take_egui_input(&window)
+        };
         let ppp = window.scale_factor() as f32;
         let mut glass_panels: Vec<GlassPanelInstance> = Vec::with_capacity(16);
 
-        let full_output = self.egui_ctx.run(raw_input, |ctx| {
+        let egui_ctx = self.egui_ctx.clone();
+        let full_output = egui_ctx.run(raw_input, |ctx| {
             self.build_liquid_glass_ui(ctx, ppp, &mut glass_panels);
         });
-        egui_state.handle_platform_output(&window, full_output.platform_output);
-        let egui_tris = self.egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
+        if let Some(egui_state) = self.egui_state.as_mut() {
+            egui_state.handle_platform_output(&window, full_output.platform_output);
+        }
+        let egui_tris = egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
 
-        // Assemble GPU Draw Lists
-        let Some(renderer) = self.renderer.as_mut() else { return };
-        let w = renderer.config.width.max(1) as f32;
-        let h = renderer.config.height.max(1) as f32;
+        // Assemble GPU Draw Lists (read viewport size before mutable renderer borrow)
+        let (cfg_w, cfg_h) = match self.renderer.as_ref() {
+            Some(r) => (r.config.width.max(1), r.config.height.max(1)),
+            None => return,
+        };
+        let w = cfg_w as f32;
+        let h = cfg_h as f32;
         let aspect = w / h;
         let (vp, inv_vp, eye) = self.camera_matrices(aspect);
         let sun_dir = Vec3::new(0.45, 0.82, 0.40).normalize();
@@ -1218,6 +1225,7 @@ impl ChivalryApp {
             ));
         }
 
+        let Some(renderer) = self.renderer.as_mut() else { return };
         let screen_desc = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [renderer.config.width, renderer.config.height],
             pixels_per_point: full_output.pixels_per_point,
@@ -1252,7 +1260,7 @@ impl ChivalryApp {
         let deep_tint = [0.12, 0.18, 0.30];
 
         // 1. TOP-LEFT FLOATING LIQUID GLASS BRAND & MODE CAPSULE
-        let r = egui::Area::new("top_left".into())
+        let r = egui::Area::new(egui::Id::new("top_left"))
             .anchor(egui::Align2::LEFT_TOP, [14.0, 12.0])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
@@ -1273,7 +1281,7 @@ impl ChivalryApp {
         push_glass(glass, r, 99.0, 0.16, clear_tint);
 
         // 2. TOP-CENTER 3-WAY ENGINE SWITCHER CAPSULE (3D | HD-2D | LICHESS)
-        let r = egui::Area::new("top_center".into())
+        let r = egui::Area::new(egui::Id::new("top_center"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 12.0])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
@@ -1309,7 +1317,7 @@ impl ChivalryApp {
         push_glass(glass, r, 99.0, 0.16, clear_tint);
 
         // 3. TOP-RIGHT UTILITY CAPSULE (LEDGER, LOBBY, SETTINGS)
-        let r = egui::Area::new("top_right".into())
+        let r = egui::Area::new(egui::Id::new("top_right"))
             .anchor(egui::Align2::RIGHT_TOP, [-14.0, 12.0])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
@@ -1331,7 +1339,7 @@ impl ChivalryApp {
         push_glass(glass, r, 99.0, 0.16, clear_tint);
 
         // 4. LEFT FLOATING MATCH CLOCK & AGATHA vs MASON PLATE
-        let r = egui::Area::new("clock_plate".into())
+        let r = egui::Area::new(egui::Id::new("clock_plate"))
             .anchor(egui::Align2::LEFT_TOP, [14.0, 62.0])
             .show(ctx, |ui| {
                 card_frame.show(ui, |ui| {
@@ -1344,7 +1352,7 @@ impl ChivalryApp {
                     ui.horizontal(|ui| {
                         let active = self.board.side == Color::Black;
                         ui.label(egui::RichText::new("●").color(egui::Color32::from_rgb(235, 52, 62)));
-                        ui.label(egui::RichText::new(&self.black_name).strong().color(if active { egui::Color32::from_rgb(255, 224, 138) } else { egui::Color32::WHITE }));
+                        ui.label(egui::RichText::new(self.black_name.as_str()).strong().color(if active { egui::Color32::from_rgb(255, 224, 138) } else { egui::Color32::WHITE }));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(egui::RichText::new(fmt_t(self.black_time)).monospace().strong());
                         });
@@ -1354,7 +1362,7 @@ impl ChivalryApp {
                     ui.horizontal(|ui| {
                         let active = self.board.side == Color::White;
                         ui.label(egui::RichText::new("●").color(egui::Color32::from_rgb(82, 162, 255)));
-                        ui.label(egui::RichText::new(&self.white_name).strong().color(if active { egui::Color32::from_rgb(255, 224, 138) } else { egui::Color32::WHITE }));
+                        ui.label(egui::RichText::new(self.white_name.as_str()).strong().color(if active { egui::Color32::from_rgb(255, 224, 138) } else { egui::Color32::WHITE }));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(egui::RichText::new(fmt_t(self.white_time)).monospace().strong());
                         });
@@ -1376,7 +1384,7 @@ impl ChivalryApp {
         push_glass(glass, r, 20.0, 0.24, deep_tint);
 
         // 5. BOTTOM-CENTER FLOATING LIQUID GLASS COMMAND DOCK
-        let r = egui::Area::new("bottom_dock".into())
+        let r = egui::Area::new(egui::Id::new("bottom_dock"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -14.0])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
@@ -1424,7 +1432,7 @@ impl ChivalryApp {
 
         // 6. OPTIONAL SLIDE-OUT MOVE LEDGER (RIGHT LIQUID GLASS SHEET)
         if self.show_ledger {
-            let r = egui::Area::new("ledger_sheet".into())
+            let r = egui::Area::new(egui::Id::new("ledger_sheet"))
                 .anchor(egui::Align2::RIGHT_TOP, [-14.0, 62.0])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
@@ -1461,7 +1469,7 @@ impl ChivalryApp {
 
         // 7. SETTINGS MODAL (LIQUID GLASS SHEET)
         if self.show_settings {
-            let r = egui::Area::new("settings_sheet".into())
+            let r = egui::Area::new(egui::Id::new("settings_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
@@ -1530,7 +1538,7 @@ impl ChivalryApp {
 
         // 8. NEW GAME & LICHESS LOBBY MODAL
         if self.show_lobby {
-            let r = egui::Area::new("lobby_sheet".into())
+            let r = egui::Area::new(egui::Id::new("lobby_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
@@ -1593,7 +1601,7 @@ impl ChivalryApp {
 
         // 9. PROMOTION PICKER
         if let Some((from, to)) = self.pending_promo {
-            let r = egui::Area::new("promo_sheet".into())
+            let r = egui::Area::new(egui::Id::new("promo_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
@@ -1627,11 +1635,11 @@ impl ChivalryApp {
 
         // 10. FLOATING LIQUID GLASS TOAST CALLOUT
         if self.toast_timer > 0.0 && !self.toast_msg.is_empty() {
-            let r = egui::Area::new("toast_pill".into())
+            let r = egui::Area::new(egui::Id::new("toast_pill"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -64.0])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
-                        ui.label(egui::RichText::new(&self.toast_msg).strong().color(egui::Color32::from_rgb(255, 242, 198)));
+                        ui.label(egui::RichText::new(self.toast_msg.as_str()).strong().color(egui::Color32::from_rgb(255, 242, 198)));
                     });
                 })
                 .response
@@ -1662,6 +1670,13 @@ impl ApplicationHandler for ChivalryApp {
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.egui_state = Some(egui_state);
+    }
+
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.renderer = None;
+        self.egui_state = None;
+        self.window = None;
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {

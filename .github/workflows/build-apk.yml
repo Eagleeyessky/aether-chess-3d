@@ -56,7 +56,14 @@ jobs:
       - name: Compile Pure Native Rust ARM64 Vulkan Library (libchivalry_chess.so)
         run: |
           mkdir -p android-native/app/src/main/jniLibs
-          cargo ndk -t arm64-v8a -p 26 -o android-native/app/src/main/jniLibs build --manifest-path native-rs/Cargo.toml --release --lib
+          set +e
+          cargo ndk -t arm64-v8a -p 26 -o android-native/app/src/main/jniLibs build --manifest-path native-rs/Cargo.toml --release --lib --message-format=short 2>&1 | tee /tmp/android-build.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            grep -E "error(\[E[0-9]+\])?:" /tmp/android-build.log | head -n 25 | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$RC"
+          fi
           ls -lh android-native/app/src/main/jniLibs/arm64-v8a/
 
       - name: Stage Bespoke Chivalry Chess Launcher Icons
@@ -144,8 +151,13 @@ jobs:
       - name: Compile Pure Native Rust Windows Binary (DX12 / Vulkan + Liquid Glass Shader)
         shell: pwsh
         run: |
-          cargo build --manifest-path native-rs/Cargo.toml --release --bin chivalry-chess-pc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = cargo build --manifest-path native-rs/Cargo.toml --release --bin chivalry-chess-pc --message-format=short 2>&1
+          $rc = $LASTEXITCODE
+          $out | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) {
+            $out | Select-String -Pattern "error(\[E\d+\])?:" | Select-Object -First 25 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            exit $rc
+          }
           Copy-Item "native-rs/target/release/chivalry-chess-pc.exe" "native-rs/ChivalryChess-PC-Native.exe" -Force
           $exe = Get-Item "native-rs/ChivalryChess-PC-Native.exe"
           Write-Host "Built $($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB"

@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
 use crate::chess_core::{Color, PieceKind};
