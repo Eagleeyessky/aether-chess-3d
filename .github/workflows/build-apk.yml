@@ -85,13 +85,27 @@ jobs:
 
       - name: Build Pure Native Android APK (Gradle 8.6)
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            if [ ! -d "$SDK/platforms/android-34" ]; then
+              "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+            fi
+          fi
+          curl -fsSL -o /tmp/gradle-8.6-bin.zip https://services.gradle.org/distributions/gradle-8.6-bin.zip
+          rm -rf /tmp/gradle86
+          unzip -q /tmp/gradle-8.6-bin.zip -d /tmp/gradle86
           cd android-native
-          gradle --version || true
-          curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.6-bin.zip
-          unzip -q gradle.zip -d /tmp/gradle86
-          /tmp/gradle86/gradle-8.6/bin/gradle assembleRelease --no-daemon
+          set +e
+          /tmp/gradle86/gradle-8.6/bin/gradle assembleRelease --no-daemon 2>&1 | tee /tmp/gradle-build.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -ne 0 ]; then
+            tail -n 30 /tmp/gradle-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit "$RC"
+          fi
+          ls -lh app/build/outputs/apk/release/
 
       - name: Zipalign & Sign Release APK (v1 + v2 + v3 Persistent Keystore)
         env:
