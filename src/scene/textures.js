@@ -263,38 +263,38 @@ export function createTileMaterialMaps(style, isLight) {
   rctx.fillRect(0, 0, size, size);
 
   if (style === 'marble') {
-    ctx.fillStyle = isLight ? '#d4c8b2' : '#161e32';
+    ctx.fillStyle = isLight ? '#e4d8c2' : '#202b44';
     ctx.fillRect(0, 0, size, size);
 
-    // Rich stratified mineral marbling
-    for (let i = 0; i < 65; i++) {
+    // Rich stratified mineral marbling + soft architectural vignette depth
+    for (let i = 0; i < 85; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = (60 + rand() * 210) * sc;
+      const r = (50 + rand() * 220) * sc;
       const grad = ctx.createRadialGradient(x, y, 4 * sc, x, y, r);
       const col = isLight
-        ? `rgba(148, 134, 110, ${0.07 + rand() * 0.10})`
-        : `rgba(56, 82, 138, ${0.08 + rand() * 0.11})`;
+        ? `rgba(148, 130, 102, ${0.08 + rand() * 0.11})`
+        : `rgba(74, 106, 174, ${0.10 + rand() * 0.12})`;
       grad.addColorStop(0, col);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, size, size);
     }
 
-    // Fine crystalline stone grain + micro-relief speckles
-    for (let i = 0; i < 1200; i++) {
+    // Fine crystalline stone grain + micro-relief speckles (2x denser)
+    for (let i = 0; i < 2200; i++) {
       const sx = rand() * size;
       const sy = rand() * size;
-      const a = 0.05 + rand() * 0.08;
+      const a = 0.05 + rand() * 0.09;
       ctx.fillStyle = rand() > 0.5 ? `rgba(255,250,240,${a})` : `rgba(18,14,10,${a})`;
       ctx.fillRect(sx, sy, 2 * sc, 2 * sc);
-      const hv = rand() > 0.5 ? 160 : 128;
+      const hv = rand() > 0.5 ? 168 : 122;
       hctx.fillStyle = `rgb(${hv},${hv},${hv})`;
       hctx.fillRect(sx, sy, 2 * sc, 2 * sc);
     }
 
-    // Kintsugi gold / quartz mineral veins carved into normal + gleaming in roughness
-    for (let v = 0; v < 12; v++) {
+    // Kintsugi gold / quartz mineral veins carved into normal + gleaming in roughness (2x richer)
+    for (let v = 0; v < 18; v++) {
       ctx.beginPath();
       hctx.beginPath();
       rctx.beginPath();
@@ -304,74 +304,104 @@ export function createTileMaterialMaps(style, isLight) {
       hctx.moveTo(x, y);
       rctx.moveTo(x, y);
       while (y < size) {
-        y += (24 + rand() * 38) * sc;
-        x += (rand() - 0.5) * 86 * sc;
+        y += (18 + rand() * 32) * sc;
+        x += (rand() - 0.5) * 82 * sc;
         ctx.lineTo(x, y);
         hctx.lineTo(x, y);
         rctx.lineTo(x, y);
       }
-      const w = (1.5 + rand() * 2.8) * sc;
+      const w = (1.4 + rand() * 2.6) * sc;
       ctx.strokeStyle = isLight
-        ? `rgba(176, 136, 68, ${0.26 + rand() * 0.24})`
-        : `rgba(232, 180, 74, ${0.24 + rand() * 0.26})`;
+        ? `rgba(186, 144, 72, ${0.30 + rand() * 0.25})`
+        : `rgba(242, 192, 82, ${0.28 + rand() * 0.28})`;
       ctx.lineWidth = w;
       ctx.stroke();
 
-      hctx.strokeStyle = 'rgba(38, 38, 38, 0.78)';
-      hctx.lineWidth = w + 1.4 * sc;
+      hctx.strokeStyle = 'rgba(32, 32, 32, 0.82)';
+      hctx.lineWidth = w + 1.6 * sc;
       hctx.stroke();
 
-      rctx.strokeStyle = '#202020';
+      rctx.strokeStyle = '#181818';
       rctx.lineWidth = w;
       rctx.stroke();
     }
 
-    // Double Precision Inset Brass Filigree Frame + Carved Mitered Corner Medallions & Center Rosette!
-    const f1 = 34 * sc;
-    const f2 = 60 * sc;
-    ctx.strokeStyle = isLight ? 'rgba(150, 114, 54, 0.52)' : 'rgba(228, 182, 86, 0.44)';
-    ctx.lineWidth = 4.5 * sc;
+    // Triple Precision Inset Brass Filigree Frame + Carved Gothic Corner Medallions & 8-Point Rosette!
+    const f1 = 30 * sc;
+    const f2 = 54 * sc;
+    const f3 = 72 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(164, 124, 52, 0.68)' : 'rgba(236, 190, 88, 0.58)';
+    ctx.lineWidth = 5 * sc;
     ctx.strokeRect(f1, f1, size - f1 * 2, size - f1 * 2);
-    ctx.strokeStyle = isLight ? 'rgba(128, 98, 48, 0.30)' : 'rgba(178, 148, 86, 0.26)';
-    ctx.lineWidth = 2.5 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(136, 102, 46, 0.42)' : 'rgba(196, 160, 86, 0.36)';
+    ctx.lineWidth = 2.8 * sc;
     ctx.strokeRect(f2, f2, size - f2 * 2, size - f2 * 2);
+    ctx.strokeStyle = isLight ? 'rgba(136, 102, 46, 0.24)' : 'rgba(140, 174, 232, 0.24)';
+    ctx.lineWidth = 1.8 * sc;
+    ctx.strokeRect(f3, f3, size - f3 * 2, size - f3 * 2);
 
-    // 4 Corner Mitered Brass Rivet Diamonds
-    const cOff = 47 * sc;
-    const cRad = 12 * sc;
-    ctx.fillStyle = isLight ? 'rgba(164, 126, 60, 0.55)' : 'rgba(232, 186, 86, 0.50)';
+    // Engraved Gold Beading Rivet Dots along all 4 square borders!
+    ctx.fillStyle = isLight ? 'rgba(176, 134, 58, 0.62)' : 'rgba(242, 196, 92, 0.58)';
+    for (let k = 1; k <= 7; k++) {
+      const p = f1 + ((size - f1 * 2) * k) / 8;
+      for (const [bx, by] of [[p, 42 * sc], [p, size - 42 * sc], [42 * sc, p], [size - 42 * sc, p]]) {
+        ctx.beginPath(); ctx.arc(bx, by, 3.6 * sc, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // 4 Carved Gothic Corner Heraldic Fleur/Diamond Rosettes
+    const cOff = 62 * sc;
+    const cRad = 18 * sc;
+    ctx.fillStyle = isLight ? 'rgba(172, 132, 58, 0.65)' : 'rgba(238, 192, 90, 0.62)';
     for (const [cx, cy] of [[cOff, cOff], [size - cOff, cOff], [cOff, size - cOff], [size - cOff, size - cOff]]) {
       ctx.beginPath();
-      ctx.moveTo(cx, cy - cRad); ctx.lineTo(cx + cRad, cy);
-      ctx.lineTo(cx, cy + cRad); ctx.lineTo(cx - cRad, cy);
+      ctx.moveTo(cx, cy - cRad); ctx.lineTo(cx + cRad * 0.42, cy - cRad * 0.42);
+      ctx.lineTo(cx + cRad, cy); ctx.lineTo(cx + cRad * 0.42, cy + cRad * 0.42);
+      ctx.lineTo(cx, cy + cRad); ctx.lineTo(cx - cRad * 0.42, cy + cRad * 0.42);
+      ctx.lineTo(cx - cRad, cy); ctx.lineTo(cx - cRad * 0.42, cy - cRad * 0.42);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Subtle Carved Central Compass Diamond Medallion
+    // Crisp Engraved 8-Point Central Compass Star & Concentric Filigree Ring
     const mid = size * 0.5;
-    const mr = 96 * sc;
-    ctx.strokeStyle = isLight ? 'rgba(148, 116, 62, 0.22)' : 'rgba(220, 178, 88, 0.24)';
-    ctx.lineWidth = 3 * sc;
+    const mr = 112 * sc;
+    ctx.strokeStyle = isLight ? 'rgba(156, 120, 60, 0.30)' : 'rgba(232, 188, 92, 0.34)';
+    ctx.lineWidth = 3.2 * sc;
+    ctx.beginPath(); ctx.arc(mid, mid, mr * 0.72, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    for (let s = 0; s < 8; s++) {
+      const a = (s / 8) * Math.PI * 2;
+      const rad = s % 2 === 0 ? mr : mr * 0.68;
+      ctx.moveTo(mid, mid);
+      ctx.lineTo(mid + Math.cos(a) * rad, mid + Math.sin(a) * rad);
+    }
+    ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(mid, mid - mr); ctx.lineTo(mid + mr, mid);
     ctx.lineTo(mid, mid + mr); ctx.lineTo(mid - mr, mid);
     ctx.closePath();
     ctx.stroke();
 
-    hctx.strokeStyle = '#242424';
-    hctx.lineWidth = 20 * sc;
+    hctx.strokeStyle = '#1d1d1d';
+    hctx.lineWidth = 22 * sc;
     hctx.strokeRect(10 * sc, 10 * sc, size - 20 * sc, size - 20 * sc);
-    hctx.strokeStyle = '#e0e0e0';
-    hctx.lineWidth = 7 * sc;
+    hctx.strokeStyle = '#ececec';
+    hctx.lineWidth = 8 * sc;
     hctx.strokeRect(f1, f1, size - f1 * 2, size - f1 * 2);
-    hctx.strokeStyle = '#484848';
-    hctx.lineWidth = 4 * sc;
+    hctx.strokeStyle = '#404040';
+    hctx.lineWidth = 5 * sc;
     hctx.strokeRect(f2, f2, size - f2 * 2, size - f2 * 2);
+    hctx.strokeStyle = '#dcdcdc';
+    hctx.lineWidth = 4 * sc;
+    hctx.beginPath(); hctx.arc(mid, mid, mr * 0.72, 0, Math.PI * 2); hctx.stroke();
 
-    rctx.strokeStyle = '#c0c0c0';
+    rctx.strokeStyle = '#c8c8c8';
     rctx.lineWidth = 18 * sc;
     rctx.strokeRect(10 * sc, 10 * sc, size - 20 * sc, size - 20 * sc);
+    rctx.strokeStyle = '#181818';
+    rctx.lineWidth = 6 * sc;
+    rctx.strokeRect(f1, f1, size - f1 * 2, size - f1 * 2);
   } else if (style === 'holo') {
     ctx.fillStyle = isLight ? '#141f3a' : '#070b16';
     ctx.fillRect(0, 0, size, size);
@@ -775,11 +805,11 @@ export function createPlazaFloorTexture(themeId = 'celestial') {
   const cy = size / 2;
 
   const palettes = {
-    celestial: { base: '#1a2234', stone: '#253048', mortar: '#0e131e', gold: '#d8a648', glow: 'rgba(92,196,245,0.22)' },
+    celestial: { base: '#7d7668', stone: '#9a9282', mortar: '#4b453c', gold: '#ebc154', glow: 'rgba(255,214,132,0.28)' },
     cyber:     { base: '#0c0d1f', stone: '#161b3a', mortar: '#060712', gold: '#00e8ff', glow: 'rgba(255,42,133,0.24)' },
-    arcane:    { base: '#1e141a', stone: '#2d1e26', mortar: '#0f090d', gold: '#ff8a42', glow: 'rgba(114,239,221,0.22)' },
-    conquest:  { base: '#1a2722', stone: '#263930', mortar: '#0e1613', gold: '#e0b254', glow: 'rgba(66,245,212,0.20)' },
-    walnut:    { base: '#211914', stone: '#31241c', mortar: '#120d0a', gold: '#d6a456', glow: 'rgba(245,204,128,0.20)' },
+    arcane:    { base: '#2b1d24', stone: '#3f2b34', mortar: '#160d12', gold: '#ff8a42', glow: 'rgba(114,239,221,0.24)' },
+    conquest:  { base: '#304438', stone: '#425c4c', mortar: '#1a261f', gold: '#e8bc58', glow: 'rgba(110,245,212,0.24)' },
+    walnut:    { base: '#3d2f24', stone: '#544032', mortar: '#211812', gold: '#e0b05c', glow: 'rgba(255,218,142,0.24)' },
   };
   const pal = palettes[themeId] || palettes.celestial;
 

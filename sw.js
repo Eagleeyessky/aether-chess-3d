@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chivalry-chess-v4.2';
+const CACHE_NAME = 'chivalry-chess-v4.3';
 const SHELL_ASSETS = [
   './',
   './index.html',

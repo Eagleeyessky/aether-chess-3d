@@ -320,11 +320,9 @@ export class ChessScene {
     this.camera.position.set(0, 8.6, 8.8);
     this.lastAspectPortrait = (w / h) < 0.95;
 
-    // Disable 4x MSAA on high-PPI mobile screens (340+ PPI) to eliminate Adreno GMEM tile-splits (+20-30 FPS -> 105-120 FPS!)
-    // Desktop monitors (~100 PPI) keep crisp hardware MSAA!
-    const isMobileUA = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    // Enable hardware MSAA anti-aliasing across ALL platforms (on Adreno 650 default swapchain, GMEM MSAA eliminates jagged edges cleanly!)
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !isMobileUA,
+      antialias: true,
       powerPreference: 'high-performance',
       alpha: false,
       stencil: false,
@@ -338,8 +336,8 @@ export class ChessScene {
     this.isLeanGPU = !!hw.isLeanGPU;
     this.gpuName = hw.gpuName;
 
-    // Enable lean geometry LOD on mobile & integrated desktop GPUs (~45% fewer vertices!)
-    setPieceDetailLevel(this.isLeanGPU);
+    // Keep FULL 28-segment sculpted 3D warrior detail on Flagship Mobile (SD870+) & Desktop; only decimate on low-end phones!
+    setPieceDetailLevel(this.isMobile && !this.isFlagshipMobile);
 
     // Read real Android hardware display Hz from MainActivity bridge when available
     if (typeof window !== 'undefined' && window.CrownbreakerNative && typeof window.CrownbreakerNative.getDisplayHz === 'function') {
@@ -354,19 +352,19 @@ export class ChessScene {
       }
     }
 
-    // Clamp anisotropy cleanly to mobile/iGPU optimal bandwidth (4x lean GPU / max discrete desktop)
+    // Crisp 8x anisotropic filtering on flagship mobile/desktop so marble board & golden filigree stay razor-sharp at oblique angles!
     const hwAniso = this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 8;
-    setMaxTextureAnisotropy(this.isLeanGPU ? Math.min(4, hwAniso) : hwAniso);
+    setMaxTextureAnisotropy((this.isMobile && !this.isFlagshipMobile) ? Math.min(4, hwAniso) : Math.min(8, hwAniso));
 
     // Mobile & Integrated Desktop GPUs (Adreno 650, Intel UHD, AMD Vega) render 3D DIRECTLY to native swapchain
-    // with 120Hz-calibrated DPR (eliminates 10-pass HalfFloat16 MSAA Bloom composer stall!).
+    // with sharp anti-aliased DPR (eliminates 10-pass HalfFloat16 Bloom composer stall!).
     const maxDpr = !this.isLeanGPU
       ? 3
       : this.isIntegratedDesktop
-        ? 1.0
+        ? 1.15
         : this.isFlagshipMobile
-          ? 1.22
-          : 1.0;
+          ? 1.45
+          : 1.05;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
     this.renderer.setPixelRatio(dpr);
@@ -483,7 +481,7 @@ export class ChessScene {
     );
     this.scene.add(this.ambientLight);
 
-    this.hemiLight = new THREE.HemisphereLight(0xf6ecdc, 0x1d2945, this.isLeanGPU ? 0.72 : 0.48);
+    this.hemiLight = new THREE.HemisphereLight(0xfff4df, 0x4b5c42, this.isLeanGPU ? 1.08 : 0.88);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(
@@ -1386,29 +1384,48 @@ export class ChessScene {
     pushStatic(staticTrimGeos, groutPlateGeo, 0, -0.105, 0);
     groutPlateGeo.dispose();
 
-    // Sculpted beveled outer brass/neon armor rails, cardinal medallions & decorative corner clasps!
-    const railLong = new THREE.BoxGeometry(8.92, 0.075, 0.085);
-    const railSide = new THREE.BoxGeometry(0.085, 0.075, 8.92);
-    const railMedallion = new THREE.OctahedronGeometry(0.14, 0);
-    const railStud = new THREE.SphereGeometry(0.045, 6, 6);
+    // Sculpted beveled outer brass/neon armor rails, cardinal medallions, Gothic side relief arches & corner brackets!
+    const railLong = new THREE.BoxGeometry(8.92, 0.085, 0.095);
+    const railSide = new THREE.BoxGeometry(0.095, 0.085, 8.92);
+    const innerBezelLong = new THREE.BoxGeometry(8.18, 0.06, 0.055);
+    const innerBezelSide = new THREE.BoxGeometry(0.055, 0.06, 8.18);
+    const railMedallion = new THREE.OctahedronGeometry(0.16, 0);
+    const railStud = new THREE.SphereGeometry(0.052, 8, 6);
+    const sideArch = new THREE.TorusGeometry(0.28, 0.036, 6, 12, Math.PI);
+    const cornerBracket = new THREE.BoxGeometry(0.42, 0.38, 0.42);
     pushStatic(staticTrimGeos, railLong, 0, -0.095, -4.64);
     pushStatic(staticTrimGeos, railLong, 0, -0.095,  4.64);
     pushStatic(staticTrimGeos, railSide, -4.64, -0.095, 0);
     pushStatic(staticTrimGeos, railSide,  4.64, -0.095, 0);
-    // Cardinal diamond medallions & brass rivets along the War-Table borders (0 extra draw calls!)
+    pushStatic(staticTrimGeos, innerBezelLong, 0, -0.045, -4.08);
+    pushStatic(staticTrimGeos, innerBezelLong, 0, -0.045,  4.08);
+    pushStatic(staticTrimGeos, innerBezelSide, -4.08, -0.045, 0);
+    pushStatic(staticTrimGeos, innerBezelSide,  4.08, -0.045, 0);
+    // Cardinal diamond heraldic shields, Gothic perimeter relief arches & ornate brass rivets (0 extra draw calls!)
     for (const [mx, mz] of [[0, -4.64], [0, 4.64], [-4.64, 0], [4.64, 0]]) {
-      pushStatic(staticTrimGeos, railMedallion, mx, -0.08, mz);
+      pushStatic(staticTrimGeos, railMedallion, mx, -0.06, mz);
     }
-    for (const s of [-3.0, -1.5, 1.5, 3.0]) {
-      pushStatic(staticTrimGeos, railStud, s, -0.06, -4.64);
-      pushStatic(staticTrimGeos, railStud, s, -0.06,  4.64);
-      pushStatic(staticTrimGeos, railStud, -4.64, -0.06, s);
-      pushStatic(staticTrimGeos, railStud,  4.64, -0.06, s);
+    for (const s of [-3.3, -2.2, -1.1, 1.1, 2.2, 3.3]) {
+      pushStatic(staticTrimGeos, railStud, s, -0.05, -4.64);
+      pushStatic(staticTrimGeos, railStud, s, -0.05,  4.64);
+      pushStatic(staticTrimGeos, railStud, -4.64, -0.05, s);
+      pushStatic(staticTrimGeos, railStud,  4.64, -0.05, s);
+      pushStatic(staticTrimGeos, sideArch, s, -0.46,  4.70);
+      pushStatic(staticTrimGeos, sideArch, s, -0.46, -4.70);
+      pushStatic(staticTrimGeos, sideArch, -4.70, -0.46, s, 0, Math.PI / 2, 0);
+      pushStatic(staticTrimGeos, sideArch,  4.70, -0.46, s, 0, Math.PI / 2, 0);
+    }
+    for (const [bx, bz] of [[-4.36, -4.36], [4.36, -4.36], [-4.36, 4.36], [4.36, 4.36]]) {
+      pushStatic(staticTrimGeos, cornerBracket, bx, -0.34, bz, 0, Math.PI / 4, 0);
     }
     railLong.dispose();
     railSide.dispose();
+    innerBezelLong.dispose();
+    innerBezelSide.dispose();
     railMedallion.dispose();
     railStud.dispose();
+    sideArch.dispose();
+    cornerBracket.dispose();
 
     // 4 Sculpted Gothic Corner Lantern Braziers with 4 curved cage ribs & floating energy crystals!
     this.beaconCrystalMat = new THREE.MeshStandardMaterial({
@@ -1765,8 +1782,8 @@ export class ChessScene {
     this.boardGroup.add(this.capturedRackGroup);
     this._lastRackKey = '';
 
-    // 64 individually animated CHAMFERED BEVELED FLAGSTONES batched into 2 InstancedMeshes (64 -> 2 draw calls!)
-    const ts = 0.462;
+    // 64 individually animated 2-TIER CHAMFERED BEVELED FLAGSTONES batched into 2 InstancedMeshes (64 -> 2 draw calls!)
+    const ts = 0.456;
     const tileShape = new THREE.Shape();
     tileShape.moveTo(-ts, -ts);
     tileShape.lineTo(ts, -ts);
@@ -1775,11 +1792,11 @@ export class ChessScene {
     tileShape.closePath();
 
     const tileGeo = new THREE.ExtrudeGeometry(tileShape, {
-      depth: 0.105,
+      depth: 0.11,
       bevelEnabled: true,
-      bevelThickness: 0.022,
-      bevelSize: 0.018,
-      bevelSegments: 2,
+      bevelThickness: 0.026,
+      bevelSize: 0.022,
+      bevelSegments: 3,
     });
     tileGeo.rotateX(Math.PI / 2);
     const uvAttr = tileGeo.attributes.uv;
@@ -2317,10 +2334,13 @@ export class ChessScene {
     // Clearer atmospheric fog depth so Western Castle, Ottoman Palace & glowing windows shine vividly!
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity * 0.68);
 
-    // Update Atmospheric 3-Stop Twilight Horizon Sky Dome so castle silhouettes pop against a luminous horizon band!
+    // Luminous Golden-Hour 3-Stop Horizon Sky Dome (bright cerulean zenith -> golden-peach horizon glow -> sunlit valley haze!)
     if (this.skyDome) {
+      const isDaylight = theme.id === 'celestial' || theme.id === 'conquest' || theme.id === 'walnut';
       const topC = new THREE.Color(theme.bgTop);
-      const midC = new THREE.Color(theme.bgBottom).lerp(new THREE.Color(theme.particleColorA), 0.24);
+      const midC = isDaylight
+        ? new THREE.Color(theme.bgBottom).lerp(new THREE.Color(0xf2ba76), 0.38)
+        : new THREE.Color(theme.bgBottom).lerp(new THREE.Color(theme.particleColorA), 0.24);
       const lowC = new THREE.Color(theme.fogColor);
       const posAttr = this.skyDome.geometry.attributes.position;
       const colAttr = this.skyDome.geometry.attributes.color;
@@ -2328,9 +2348,9 @@ export class ChessScene {
       for (let i = 0; i < posAttr.count; i++) {
         const ny = THREE.MathUtils.clamp(posAttr.getY(i) / 86, -1, 1);
         if (ny >= 0) {
-          tmpC.copy(midC).lerp(topC, Math.pow(ny, 0.52));
+          tmpC.copy(midC).lerp(topC, Math.pow(ny, 0.48));
         } else {
-          tmpC.copy(midC).lerp(lowC, Math.min(1, -ny * 1.6));
+          tmpC.copy(midC).lerp(lowC, Math.min(1, -ny * 1.4));
         }
         colAttr.setXYZ(i, tmpC.r, tmpC.g, tmpC.b);
       }
@@ -2338,13 +2358,13 @@ export class ChessScene {
     }
 
     this.ambientLight.color.setHex(theme.ambientColor);
-    this.ambientLight.intensity = theme.ambientIntensity * (this.isLeanGPU ? 0.78 : 0.68);
+    this.ambientLight.intensity = theme.ambientIntensity * (this.isLeanGPU ? 0.96 : 0.84);
     if (this.hemiLight) {
       this.hemiLight.color.setHex(theme.keyLightColor);
-      this.hemiLight.groundColor.setHex(theme.bgBottom);
+      this.hemiLight.groundColor.setHex(theme.id === 'celestial' ? 0x4e6146 : theme.bgBottom);
     }
     this.keyLight.color.setHex(theme.keyLightColor);
-    this.keyLight.intensity = theme.keyLightIntensity * (this.isLeanGPU ? 1.12 : 1.04);
+    this.keyLight.intensity = theme.keyLightIntensity * (this.isLeanGPU ? 1.16 : 1.06);
     this.rimLight1.color.setHex(theme.rimLight1Color);
     this.rimLight1.intensity = theme.rimLight1Intensity;
     this.rimLight2.color.setHex(theme.rimLight2Color);
@@ -2355,11 +2375,11 @@ export class ChessScene {
     if (this.celestialRayMat) this.celestialRayMat.color.setHex(theme.particleColorA);
     if (this.waterGlintMat) this.waterGlintMat.color.setHex(theme.keyLightColor);
     if (this.arenaCloudMat) {
-      const cloudTint = theme.id === 'cyber' ? 0x5ae8ff : theme.id === 'arcane' ? 0xffa47a : theme.id === 'conquest' ? 0xd4e8c4 : theme.id === 'walnut' ? 0xf5d6a8 : 0xcbd9f8;
+      const cloudTint = theme.id === 'cyber' ? 0x5ae8ff : theme.id === 'arcane' ? 0xffa47a : theme.id === 'conquest' ? 0xe8f2d8 : theme.id === 'walnut' ? 0xf8e0b8 : 0xfff0d8;
       this.arenaCloudMat.color.setHex(cloudTint);
     }
     if (this.arenaPeakCapMat) {
-      const capTint = theme.id === 'cyber' ? 0x264878 : theme.id === 'arcane' ? 0x5c363e : theme.id === 'conquest' ? 0x54726c : theme.id === 'walnut' ? 0x726458 : 0x5c6f94;
+      const capTint = theme.id === 'cyber' ? 0x3b68a8 : theme.id === 'arcane' ? 0x7c4c54 : theme.id === 'conquest' ? 0xc8d8d0 : theme.id === 'walnut' ? 0xc8baa8 : 0xe4ecf6;
       this.arenaPeakCapMat.color.setHex(capTint);
     }
     if (this.plazaMosaicMat) {
@@ -2367,26 +2387,29 @@ export class ChessScene {
       this.plazaMosaicMat.needsUpdate = true;
     }
     if (this.arenaWaterMat) {
-      const waterTint = theme.id === 'cyber' ? 0x0b2648 : theme.id === 'arcane' ? 0x3b1822 : theme.id === 'conquest' ? 0x12383a : theme.id === 'walnut' ? 0x162b30 : 0x102240;
+      const waterTint = theme.id === 'cyber' ? 0x0b2e5a : theme.id === 'arcane' ? 0x4c1d28 : theme.id === 'conquest' ? 0x1e5c62 : theme.id === 'walnut' ? 0x22464e : 0x246b94;
       this.arenaWaterMat.color.setHex(waterTint);
       this.arenaWaterMat.emissive.setHex(waterTint);
     }
-    if (this.arenaMistMat) this.arenaMistMat.color.setHex(theme.bgBottom).lerp(new THREE.Color(theme.particleColorB), 0.28);
-    if (this.arenaFlameMat) this.arenaFlameMat.color.setHex(theme.id === 'cyber' ? 0x00f5ff : theme.id === 'arcane' ? 0xff6b2b : 0xffb84d);
-    if (this.arenaWindowMat) this.arenaWindowMat.color.setHex(theme.id === 'cyber' ? 0x38f8ff : theme.id === 'arcane' ? 0xff9452 : 0xffd782);
-    if (this.arenaGlowMat) this.arenaGlowMat.color.setHex(theme.id === 'cyber' ? 0x00e5ff : theme.id === 'arcane' ? 0xff6a2b : 0xffa83c);
+    if (this.arenaMistMat) this.arenaMistMat.color.setHex(theme.bgBottom).lerp(new THREE.Color(0xffe0b2), theme.id === 'celestial' ? 0.35 : 0.18);
+    if (this.arenaFlameMat) this.arenaFlameMat.color.setHex(theme.id === 'cyber' ? 0x00f5ff : theme.id === 'arcane' ? 0xff6b2b : 0xffc052);
+    if (this.arenaWindowMat) this.arenaWindowMat.color.setHex(theme.id === 'cyber' ? 0x38f8ff : theme.id === 'arcane' ? 0xff9452 : 0xffe08a);
+    if (this.arenaGlowMat) this.arenaGlowMat.color.setHex(theme.id === 'cyber' ? 0x00e5ff : theme.id === 'arcane' ? 0xff6a2b : 0xffb244);
     if (this.arenaGroundMat) {
-      const groundTint = theme.id === 'conquest' ? 0x182b23 : theme.id === 'walnut' ? 0x201812 : theme.id === 'cyber' ? 0x0c0b1e : theme.id === 'arcane' ? 0x1c1218 : 0x121828;
+      const groundTint = theme.id === 'conquest' ? 0x32543a : theme.id === 'walnut' ? 0x463628 : theme.id === 'cyber' ? 0x12102c : theme.id === 'arcane' ? 0x2e1e26 : 0x415c3a;
       this.arenaGroundMat.color.setHex(groundTint);
     }
     if (this.arenaFoliageMat) {
-      const foliageTint = theme.id === 'conquest' ? 0x1f4530 : theme.id === 'walnut' ? 0x263d28 : theme.id === 'cyber' ? 0x112a42 : theme.id === 'arcane' ? 0x2d1d29 : 0x182a3a;
+      const foliageTint = theme.id === 'conquest' ? 0x2e643e : theme.id === 'walnut' ? 0x3a5a34 : theme.id === 'cyber' ? 0x183c5e : theme.id === 'arcane' ? 0x462b3c : 0x2f633c;
       this.arenaFoliageMat.color.setHex(foliageTint);
     }
-    if (this.arenaStoneMat) this.arenaStoneMat.color.setHex(theme.boardFrameColor).lerp(new THREE.Color(0x2a3142), 0.35);
+    if (this.arenaStoneMat) {
+      const stoneTint = theme.id === 'cyber' ? 0x2c3454 : theme.id === 'arcane' ? 0x52424a : theme.id === 'walnut' ? 0x7c6c5c : 0x8f877a;
+      this.arenaStoneMat.color.setHex(stoneTint);
+    }
     if (this.arenaGoldMat) this.arenaGoldMat.color.setHex(theme.boardTrimColor);
-    if (this.arenaWhiteRoofMat) this.arenaWhiteRoofMat.color.setHex(theme.whiteClothColor || 0x244a8a);
-    if (this.arenaBlackRoofMat) this.arenaBlackRoofMat.color.setHex(theme.blackClothColor || 0x7c1b2e);
+    if (this.arenaWhiteRoofMat) this.arenaWhiteRoofMat.color.setHex(theme.whiteClothColor || 0x1d56c4);
+    if (this.arenaBlackRoofMat) this.arenaBlackRoofMat.color.setHex(theme.blackClothColor || 0xb81822);
 
     if (this.bloomPass) {
       this.bloomPass.strength = theme.bloomStrength * 0.72 * this.settings.bloomScale;
@@ -2677,21 +2700,21 @@ export class ChessScene {
     this.vfx.setQuality(this.settings.quality);
 
     const nativeDpr = window.devicePixelRatio || 1;
-    // Calibrated 120Hz-ready DPR tiers (Adreno 650: 1.22x ultra / 1.05x high; Intel UHD iGPU: 1.0x ultra / 0.90x high!)
+    // Calibrated sharp anti-aliased DPR tiers (Adreno 650: 1.45x ultra / 1.18x high; Intel UHD iGPU: 1.15x ultra / 0.95x high!)
     const ultraCap = !this.isLeanGPU
       ? 3
       : this.isIntegratedDesktop
-        ? 1.0
+        ? 1.15
         : this.isFlagshipMobile
-          ? 1.22
-          : 1.0;
+          ? 1.45
+          : 1.05;
     const highCap = !this.isLeanGPU
       ? 1.75
       : this.isIntegratedDesktop
-        ? 0.90
+        ? 0.95
         : this.isFlagshipMobile
-          ? 1.12
-          : 0.90;
+          ? 1.18
+          : 0.92;
     const perfCap = this.isLeanGPU ? 0.80 : 1.0;
 
     let targetDpr = Math.min(nativeDpr, ultraCap);
