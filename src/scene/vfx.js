@@ -37,6 +37,9 @@ function getSharedVfxGeos() {
   const shockwave = new THREE.RingGeometry(0.20, 0.34, 32);
   shockwave.rotateX(-Math.PI / 2);
 
+  const flashGlow = new THREE.PlaneGeometry(2.6, 2.6);
+  flashGlow.rotateX(-Math.PI / 2);
+
   const slashArc = new THREE.RingGeometry(0.55, 0.96, 24, 1, -Math.PI * 0.42, Math.PI * 0.84);
 
   const squareRing = new THREE.RingGeometry(0.37, 0.46, 8);
@@ -124,6 +127,7 @@ function getSharedVfxGeos() {
 
   sharedVfxGeos = {
     shockwave,
+    flashGlow,
     slashArc,
     squareRing,
     wheelPointer,
@@ -143,7 +147,10 @@ export class VFXManager {
     this.scene = scene;
     this.theme = theme;
     this.isMobile = isMobile;
-    this.maxFlashLights = isMobile ? 1 : 2;
+    // Zero dynamic PointLights on mobile/iGPU: eliminates per-fragment PointLight shader loop across entire screen!
+    this.maxFlashLights = isMobile ? 0 : 2;
+    this.maxShards = isMobile ? 40 : MAX_SHARDS;
+    this.maxParticles = isMobile ? 160 : MAX_PARTICLES;
     this.sprite = createParticleSprite();
     this.qualityScale = 1.0;
     this.pixelStyle = false;
@@ -330,6 +337,24 @@ export class VFXManager {
       this.scene.add(mesh);
       this.lancePool.push({ mesh, mat, active: false, life: 0, duration: 0.48 });
     }
+
+    // Zero-lighting-cost radial additive ground flash pool (replaces expensive per-fragment PointLight on Android!)
+    this.flashGlowPool = [];
+    this.flashGlowCursor = 0;
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.sprite,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(this.geos.flashGlow, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.flashGlowPool.push({ mesh, mat, active: false, maxScale: 1.4, life: 0, duration: 0.36 });
+    }
   }
 
   // ==================== PERMANENT POOLED FLASH LIGHTS (ZERO SHADER RECOMPILES!) ====================
@@ -355,7 +380,7 @@ export class VFXManager {
       emissiveIntensity: 0.55,
       flatShading: true,
     });
-    this.shardInstanced = new THREE.InstancedMesh(geo, mat, MAX_SHARDS);
+    this.shardInstanced = new THREE.InstancedMesh(geo, mat, this.maxShards);
     this.shardInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.shardInstanced.frustumCulled = false;
     this.shardInstanced.count = 0;
@@ -364,7 +389,7 @@ export class VFXManager {
     this.activeShards = [];
     _dummy.scale.setScalar(0);
     _dummy.updateMatrix();
-    for (let i = 0; i < MAX_SHARDS; i++) {
+    for (let i = 0; i < this.maxShards; i++) {
       this.shardInstanced.setMatrixAt(i, _dummy.matrix);
       this.shardInstanced.setColorAt(i, _color.setHex(0xffffff));
       this.shardFree.push({
@@ -384,21 +409,27 @@ export class VFXManager {
 
   // ==================== ZERO-ALLOCATION COMPACT GPU PARTICLE BUFFER (EXACT DRAW RANGE!) ====================
   initParticlePool() {
-    const positions = new Float32Array(MAX_PARTICLES * 3);
-    const colors = new Float32Array(MAX_PARTICLES * 3);
-    const sizes = new Float32Array(MAX_PARTICLES);
+    const positions = new Float32Array(this.maxParticles * 3);
+    const colors = new Float32Array(this.maxParticles * 3);
+    const sizes = new Float32Array(this.maxParticles);
 
     this.particleGeo = new THREE.BufferGeometry();
-    this.particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    this.particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.particleGeo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+    const posAttr = new THREE.BufferAttribute(positions, 3);
+    const colAttr = new THREE.BufferAttribute(colors, 3);
+    const sizeAttr = new THREE.BufferAttribute(sizes, 1);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    colAttr.setUsage(THREE.DynamicDrawUsage);
+    sizeAttr.setUsage(THREE.DynamicDrawUsage);
+    this.particleGeo.setAttribute('position', posAttr);
+    this.particleGeo.setAttribute('color', colAttr);
+    this.particleGeo.setAttribute('size', sizeAttr);
     this.particleGeo.setDrawRange(0, 0);
 
     // Custom crisp additive point shader with mobile max-size clamp (eliminates Adreno 650 capture overdraw!)
     this.particleMat = new THREE.ShaderMaterial({
       uniforms: {
         pointTexture: { value: this.sprite },
-        uMaxPointSize: { value: this.isMobile ? 28.0 : 88.0 },
+        uMaxPointSize: { value: this.isMobile ? 22.0 : 88.0 },
       },
       vertexShader: `
         attribute float size;
@@ -432,7 +463,7 @@ export class VFXManager {
 
     this.particleFree = [];
     this.activeParticles = [];
-    for (let i = 0; i < MAX_PARTICLES; i++) {
+    for (let i = 0; i < this.maxParticles; i++) {
       this.particleFree.push({
         pos: new THREE.Vector3(0, -100, 0),
         vel: new THREE.Vector3(),
@@ -493,7 +524,22 @@ export class VFXManager {
   }
 
   spawnFlashLight(pos, color, intensity = 6.0, duration = 0.45, distance = 9) {
-    if (!this.flashPool.length) return;
+    if (!this.flashPool.length) {
+      // Zero-shader-cost radial additive ground flash on mobile/iGPU!
+      if (!this.flashGlowPool || !this.flashGlowPool.length) return;
+      const g = this.flashGlowPool[this.flashGlowCursor];
+      this.flashGlowCursor = (this.flashGlowCursor + 1) % this.flashGlowPool.length;
+      g.active = true;
+      g.life = 0;
+      g.duration = Math.min(0.42, duration);
+      g.maxScale = Math.min(1.65, 0.9 + intensity * 0.08);
+      g.mat.color.setHex(color);
+      g.mat.opacity = 0.72;
+      g.mesh.position.set(pos.x, 0.065, pos.z);
+      g.mesh.scale.setScalar(0.45);
+      g.mesh.visible = true;
+      return;
+    }
     const slot = this.flashPool[this.flashCursor];
     this.flashCursor = (this.flashCursor + 1) % this.maxFlashLights;
     slot.light.color.setHex(color);
@@ -661,6 +707,7 @@ export class VFXManager {
   // BATTLE-CHESS INSPIRED PIECE-SPECIFIC SIGNATURE CAPTURE FINISHERS (100% ZERO-ALLOC POOLED!)
   spawnPieceFinisher(attackerType, fromPos, capPos, capturedColor, moveDir) {
     this.spawnCaptureExplosion(capPos, capturedColor, moveDir);
+    if (this.isMobile) return; // Mobile keeps single crisp slash + shards + shockwave + radial glow for zero-drop 120Hz captures!
 
     if (attackerType === 'b') {
       // Priest / Inquisitor: Piercing Arcane Energy Lance from range (pooled!)
@@ -832,8 +879,8 @@ export class VFXManager {
     this.spawnBladeSlash(pos, attackDir, burstHex);
 
     // 2. Compact Pooled Instanced Physics Shards (renders ONLY active shards — 10x faster on Adreno 650!)
-    const baseShards = this.isMobile ? 14 : 28;
-    const shardCount = Math.max(8, Math.round(baseShards * this.qualityScale));
+    const baseShards = this.isMobile ? 10 : 28;
+    const shardCount = Math.max(6, Math.round(baseShards * this.qualityScale));
     for (let i = 0; i < shardCount; i++) {
       let s;
       if (this.shardFree.length > 0) {
@@ -866,8 +913,8 @@ export class VFXManager {
     if (!this.isMobile) this.spawnShockwave(pos, accentHex, 1.8, 0.38, 0.14);
 
     // 4. Crisp tight GPU spark shower (exact drawRange -> zero mobile overdraw spikes!)
-    this.spawnParticles(pos, burstHex, this.isMobile ? 16 : 40, { speed: 4.8, upward: 4.2, life: 0.64, size: 0.28 });
-    this.spawnParticles(pos, accentHex, this.isMobile ? 8 : 22, { speed: 3.2, upward: 5.0, life: 0.76, size: 0.24 });
+    this.spawnParticles(pos, burstHex, this.isMobile ? 12 : 40, { speed: 4.8, upward: 4.2, life: 0.58, size: 0.26 });
+    this.spawnParticles(pos, accentHex, this.isMobile ? 6 : 22, { speed: 3.2, upward: 5.0, life: 0.68, size: 0.22 });
 
     // 5. Dynamic impact flash light (desktop / non-pixel only; mobile skips expensive per-fragment light spike if pixelMode!)
     if (!this.pixelStyle) {
@@ -1111,8 +1158,18 @@ export class VFXManager {
       }
       this.shardInstanced.count = nShards;
       if (nShards > 0) {
+        if (this.shardInstanced.instanceMatrix.clearUpdateRanges) {
+          this.shardInstanced.instanceMatrix.clearUpdateRanges();
+          this.shardInstanced.instanceMatrix.addUpdateRange(0, nShards * 16);
+        }
         this.shardInstanced.instanceMatrix.needsUpdate = true;
-        if (this.shardInstanced.instanceColor) this.shardInstanced.instanceColor.needsUpdate = true;
+        if (this.shardInstanced.instanceColor) {
+          if (this.shardInstanced.instanceColor.clearUpdateRanges) {
+            this.shardInstanced.instanceColor.clearUpdateRanges();
+            this.shardInstanced.instanceColor.addUpdateRange(0, nShards * 3);
+          }
+          this.shardInstanced.instanceColor.needsUpdate = true;
+        }
       } else {
         this.shardInstanced.visible = false;
       }
@@ -1162,9 +1219,17 @@ export class VFXManager {
 
       this.particleGeo.setDrawRange(0, nPart);
       if (nPart > 0) {
-        this.particleGeo.attributes.position.needsUpdate = true;
-        this.particleGeo.attributes.color.needsUpdate = true;
-        this.particleGeo.attributes.size.needsUpdate = true;
+        const pAttr = this.particleGeo.attributes.position;
+        const cAttr = this.particleGeo.attributes.color;
+        const sAttr = this.particleGeo.attributes.size;
+        if (pAttr.clearUpdateRanges) {
+          pAttr.clearUpdateRanges(); pAttr.addUpdateRange(0, nPart * 3);
+          cAttr.clearUpdateRanges(); cAttr.addUpdateRange(0, nPart * 3);
+          sAttr.clearUpdateRanges(); sAttr.addUpdateRange(0, nPart);
+        }
+        pAttr.needsUpdate = true;
+        cAttr.needsUpdate = true;
+        sAttr.needsUpdate = true;
       } else {
         this.particlePoints.visible = false;
       }
@@ -1325,7 +1390,7 @@ export class VFXManager {
       b.mesh.material.opacity = (1 - t) * (0.65 + 0.35 * Math.sin(b.life * 62));
     }
 
-    // 9. Update Permanent Pooled Flash Lights (zero scene graph mutations, zero shader recompiles!)
+    // 9. Update Permanent Pooled Flash Lights & Mobile Radial Impact Glows
     for (let i = 0; i < this.flashPool.length; i++) {
       const l = this.flashPool[i];
       if (!l.active) continue;
@@ -1337,6 +1402,22 @@ export class VFXManager {
       }
       const t = l.life / l.duration;
       l.light.intensity = l.maxIntensity * Math.pow(1 - t, 2);
+    }
+    if (this.flashGlowPool) {
+      for (let i = 0; i < this.flashGlowPool.length; i++) {
+        const g = this.flashGlowPool[i];
+        if (!g.active) continue;
+        g.life += dt;
+        if (g.life >= g.duration) {
+          g.active = false;
+          g.mesh.visible = false;
+          continue;
+        }
+        const t = g.life / g.duration;
+        const sc = 0.45 + Math.sin(t * Math.PI * 0.65) * g.maxScale;
+        g.mesh.scale.setScalar(sc);
+        g.mat.opacity = Math.pow(1 - t, 1.8) * 0.72;
+      }
     }
   }
 }

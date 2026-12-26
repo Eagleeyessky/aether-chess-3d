@@ -15,12 +15,15 @@ import {
   createPixelSparkSprite,
   createPlazaFloorTexture,
   createSkyCloudTexture,
+  createFactionBannerTexture,
   setMaxTextureAnisotropy,
 } from './textures.js';
 import {
   buildPieceMesh,
   createPieceMaterials,
   updatePieceMaterialsForTheme,
+  updateCloakWindTime,
+  patchWindClothMaterial,
   preloadAllBlueprints,
   resetPieceRig,
   setPieceDetailLevel,
@@ -362,7 +365,7 @@ export class ChessScene {
       : this.isIntegratedDesktop
         ? 1.0
         : this.isFlagshipMobile
-          ? 1.32
+          ? 1.22
           : 1.0;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
 
@@ -1387,23 +1390,31 @@ export class ChessScene {
     finialTipGeo.dispose();
     lanternRibGeo.dispose();
 
-    // 4 Fluttering Heraldic War-Banners mounted on corner spear-standards!
-    this.bannerWhiteMat = new THREE.MeshStandardMaterial({
-      color: this.theme.whitePieceAccent,
-      emissive: this.theme.whitePieceEmissive,
-      emissiveIntensity: 0.45,
-      roughness: 0.52,
-      metalness: 0.25,
-      side: THREE.DoubleSide,
-    });
-    this.bannerBlackMat = new THREE.MeshStandardMaterial({
-      color: this.theme.blackPieceAccent,
-      emissive: this.theme.blackPieceEmissive,
-      emissiveIntensity: 0.55,
-      roughness: 0.48,
-      metalness: 0.32,
-      side: THREE.DoubleSide,
-    });
+    // 4 GPU Wind-Billowing Agatha Knights & Mason Order Heraldic War-Banners mounted on corner spear-standards!
+    this.bannerWhiteMat = patchWindClothMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: createFactionBannerTexture('agatha'),
+        emissive: 0x0b2254,
+        emissiveIntensity: 0.34,
+        roughness: 0.54,
+        metalness: 0.16,
+        side: THREE.DoubleSide,
+      }),
+      1.45
+    );
+    this.bannerBlackMat = patchWindClothMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: createFactionBannerTexture('mason'),
+        emissive: 0x38080c,
+        emissiveIntensity: 0.38,
+        roughness: 0.50,
+        metalness: 0.20,
+        side: THREE.DoubleSide,
+      }),
+      1.45
+    );
 
     const poleGeo = new THREE.CylinderGeometry(0.024, 0.032, 2.35, 10);
     const crossBarGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.56, 8);
@@ -2313,12 +2324,12 @@ export class ChessScene {
     if (this.monolithMat) this.monolithMat.color.setHex(theme.boardFrameColor).offsetHSL(0, 0, 0.04);
     if (this.monolithRuneMat) this.monolithRuneMat.emissive.setHex(theme.particleColorA);
     if (this.bannerWhiteMat) {
-      this.bannerWhiteMat.color.setHex(theme.whitePieceAccent);
-      this.bannerWhiteMat.emissive.setHex(theme.whitePieceEmissive);
+      this.bannerWhiteMat.color.setHex(0xffffff);
+      this.bannerWhiteMat.emissive.setHex(0x0b2254);
     }
     if (this.bannerBlackMat) {
-      this.bannerBlackMat.color.setHex(theme.blackPieceAccent);
-      this.bannerBlackMat.emissive.setHex(theme.blackPieceEmissive);
+      this.bannerBlackMat.color.setHex(0xffffff);
+      this.bannerBlackMat.emissive.setHex(0x38080c);
     }
 
     this.ringMat.color.setHex(theme.ringColor);
@@ -2568,13 +2579,13 @@ export class ChessScene {
     this.vfx.setQuality(this.settings.quality);
 
     const nativeDpr = window.devicePixelRatio || 1;
-    // Calibrated 120Hz-ready DPR tiers (Adreno 650: 1.25x ultra / 1.05x high; Intel UHD iGPU: 1.0x ultra / 0.90x high!)
+    // Calibrated 120Hz-ready DPR tiers (Adreno 650: 1.22x ultra / 1.05x high; Intel UHD iGPU: 1.0x ultra / 0.90x high!)
     const ultraCap = !this.isLeanGPU
       ? 3
       : this.isIntegratedDesktop
         ? 1.0
         : this.isFlagshipMobile
-          ? 1.32
+          ? 1.22
           : 1.0;
     const highCap = !this.isLeanGPU
       ? 1.75
@@ -2746,7 +2757,7 @@ export class ChessScene {
   }
 
   triggerFovPunch(amount = -2.4) {
-    if (!this.settings.cameraShake || this.settings.lichessMode) return;
+    if (!this.settings.cameraShake || this.settings.lichessMode || this.isMobile) return;
     this.fovPunch = amount;
   }
 
@@ -3100,9 +3111,10 @@ export class ChessScene {
     };
 
     // Activate full articulated 3D rig ONLY on the moving warrior during its walk/run/gallop/strike!
+    // On mobile, moving rigs rely on their crisp 120Hz contact shadow (eliminates 14fps mid-capture shadow-pass drop!)
     if (movingMesh.userData && movingMesh.userData.isBatched3D && this.settings.animSpeed !== 'instant') {
       ensurePieceRigAttached(movingMesh, this.pieceMaterials, {
-        castShadow: true,
+        castShadow: !this.isMobile,
         receiveShadow: !this.isLeanGPU,
         articulated: true,
       });
@@ -3255,7 +3267,7 @@ export class ChessScene {
         rookMesh.userData.square = rookTo;
         if (rookMesh.userData && rookMesh.userData.isBatched3D && this.settings.animSpeed !== 'instant') {
           ensurePieceRigAttached(rookMesh, this.pieceMaterials, {
-            castShadow: true,
+            castShadow: !this.isMobile,
             receiveShadow: !this.isMobile,
             articulated: true,
           });
@@ -4090,6 +4102,9 @@ export class ChessScene {
         this._pixelOverheadTilt = overheadTilt;
       }
     } else if (!isPixelMode && !this.settings.lichessMode) {
+      // Drive live GPU wind waves across ALL 32 warrior cloaks & all 4 Agatha/Mason courtyard banners (1 float/frame!)
+      updateCloakWindTime(this.elapsed);
+
       // Rotate cosmic backdrop, astrolabe rings, drifting valley mist, braziers, corner crystals & 3D monoliths!
       if (this.starfield) this.starfield.rotation.y += dt * 0.011;
       if (this.arenaMistRing) this.arenaMistRing.rotation.y += dt * 0.018;
@@ -4144,31 +4159,7 @@ export class ChessScene {
         this.dioramaPillarsInstanced.instanceMatrix.needsUpdate = true;
         this.dioramaRunesInstanced.instanceMatrix.needsUpdate = true;
       }
-      // Smooth cloth wind wave: zero-GPU-upload sway on mobile & iGPU, full vertex ripple on discrete desktop!
-      if (this.isLeanGPU) {
-        for (let bi = 0; bi < this.bannerCloths.length; bi++) {
-          const b = this.bannerCloths[bi];
-          b.mesh.rotation.y = Math.sin(this.elapsed * 2.8 + b.phase) * 0.14;
-          b.mesh.rotation.x = Math.cos(this.elapsed * 2.1 + b.phase) * 0.05;
-        }
-      } else {
-        this.bannerAccum += dt;
-        if (this.bannerAccum >= 0.016) {
-          this.bannerAccum = 0;
-          for (let bi = 0; bi < this.bannerCloths.length; bi++) {
-            const b = this.bannerCloths[bi];
-            const posAttr = b.mesh.geometry.attributes.position;
-            for (let vi = 0; vi < posAttr.count; vi++) {
-              const vx = posAttr.getX(vi);
-              const vy = posAttr.getY(vi);
-              const hang = Math.max(0, (0.59 - vy) / 1.18);
-              const wave = Math.sin(this.elapsed * 3.4 + vy * 5.2 + vx * 3.0 + b.phase) * 0.095 * hang;
-              posAttr.setZ(vi, wave);
-            }
-            posAttr.needsUpdate = true;
-          }
-        }
-      }
+      // All 4 Agatha & Mason war-banners now ripple smoothly on GPU via patchWindClothMaterial (zero CPU upload!)
     }
 
     // Warm living torchlight & essence brazier flicker in Songs of Conquest realm
@@ -4554,6 +4545,10 @@ export class ChessScene {
           const rigType = a.mesh.userData && a.mesh.userData.rigType;
           const strideSign = (segIdx & 1) ? 1 : -1;
           const env = Math.sin(u * Math.PI);
+          if (rig && rig.cloak) {
+            rig.cloak.rotation.x = 0.24 * env + Math.sin(u * Math.PI * 2) * 0.06;
+            rig.cloak.rotation.z = strideSign * env * 0.07;
+          }
 
           if (rigType === 'cavalry' && rig) {
             a.mesh.rotation.x = -Math.cos(u * Math.PI) * (vaultMid ? 0.34 : 0.18);
@@ -4695,6 +4690,11 @@ export class ChessScene {
 
         const rig = a.mesh.userData && a.mesh.userData.rig;
         const rigType = a.mesh.userData && a.mesh.userData.rigType;
+        if (rig && rig.cloak) {
+          const rushLift = (isRun ? 0.56 : 0.30) * gaitEnv + (a.isCapture && t > 0.58 ? 0.24 * Math.sin(((t - 0.58) / 0.42) * Math.PI) : 0);
+          rig.cloak.rotation.x = rushLift + Math.sin(stridePhase * 1.2) * 0.065 * gaitEnv;
+          rig.cloak.rotation.z = Math.cos(stridePhase) * 0.08 * gaitEnv;
+        }
 
         if (rigType === 'cavalry' && rig) {
           // Authentic 4-Beat Gallop & Equestrian Leap Pitch!
@@ -4837,7 +4837,7 @@ export class ChessScene {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowDirty = false;
         this.shadowThrottleAccum = 0;
-      } else if (hasPieceMotion && this.shadowThrottleAccum >= (this.isMobile ? 0.042 : 0.018)) {
+      } else if (!this.isMobile && hasPieceMotion && this.shadowThrottleAccum >= 0.018) {
         this.renderer.shadowMap.needsUpdate = true;
         this.shadowThrottleAccum = 0;
       }

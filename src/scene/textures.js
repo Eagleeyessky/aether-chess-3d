@@ -891,3 +891,248 @@ export function createSkyCloudTexture() {
   textureCache.set('sky_clouds', tex);
   return tex;
 }
+
+// Chivalry-Inspired Faction Cloak Fabric Texture (White = Agatha Knights Blue/Gold | Black = Mason Order Crimson/Iron)
+export function createCloakTexture(faction = 'agatha') {
+  const key = `cloak_tex_${faction}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const w = 256;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  if (faction === 'agatha') {
+    // Agatha Knights: Rich Royal Cobalt Blue woven wool with golden lion-cross crest & triple gold hem border
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#10347a');
+    grad.addColorStop(0.45, '#1b55bd');
+    grad.addColorStop(0.85, '#154296');
+    grad.addColorStop(1, '#0e2c68');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle woven medieval twill cross-hatch
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < h; y += 6) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    for (let x = 0; x < w; x += 8) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+
+    // Center Agatha Golden Cross-and-Crown heraldic embroidery on the cloak back!
+    ctx.fillStyle = 'rgba(240, 194, 72, 0.88)';
+    ctx.fillRect(w * 0.5 - 11, 52, 22, 118);
+    ctx.fillRect(w * 0.5 - 48, 86, 96, 22);
+    // Crisp white inner cross inlay (Agatha blue/white/gold triad!)
+    ctx.fillStyle = 'rgba(240, 245, 255, 0.78)';
+    ctx.fillRect(w * 0.5 - 5, 58, 10, 106);
+    ctx.fillRect(w * 0.5 - 42, 92, 84, 10);
+    // Golden heraldic lozenge center & side gold edging
+    ctx.fillStyle = '#f5ca5c';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 80); ctx.lineTo(w * 0.5 + 17, 97);
+    ctx.lineTo(w * 0.5, 114); ctx.lineTo(w * 0.5 - 17, 97);
+    ctx.closePath(); ctx.fill();
+
+    // Triple-stitched Golden Hem & Side Trim Borders (v=0 is bottom hem, y=h in Canvas!)
+    ctx.fillStyle = '#e5b23e';
+    ctx.fillRect(0, 0, 14, h);
+    ctx.fillRect(w - 14, 0, 14, h);
+    ctx.fillRect(0, h - 24, w, 14);
+    ctx.fillStyle = '#fff0b3';
+    ctx.fillRect(0, h - 28, w, 3);
+    ctx.fillRect(0, h - 8, w, 4);
+  } else {
+    // Mason Order: Brutal Blood-Crimson & Blackened Charcoal split war-cloak with Iron Eagle chevron & spiked bronze hem!
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#5a090f');
+    grad.addColorStop(0.45, '#ad141e');
+    grad.addColorStop(0.84, '#7d0d16');
+    grad.addColorStop(1, '#2a080c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Dark obsidian side flanks & vertical battle-weathered slashes
+    ctx.fillStyle = 'rgba(14, 15, 20, 0.72)';
+    ctx.fillRect(0, 0, 34, h);
+    ctx.fillRect(w - 34, 0, 34, h);
+
+    // Coarse battle-wool weave + charcoal soot weathering
+    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = 1.5;
+    for (let y = 0; y < h; y += 5) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Mason Order Black-and-Bronze Stylized War-Eagle / Jagged Talon Emblem!
+    ctx.fillStyle = '#121318';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 48);
+    ctx.lineTo(w * 0.5 + 18, 72);
+    ctx.lineTo(w * 0.5 + 70, 62);
+    ctx.lineTo(w * 0.5 + 54, 102);
+    ctx.lineTo(w * 0.5 + 22, 114);
+    ctx.lineTo(w * 0.5 + 32, 166);
+    ctx.lineTo(w * 0.5, 146);
+    ctx.lineTo(w * 0.5 - 32, 166);
+    ctx.lineTo(w * 0.5 - 22, 114);
+    ctx.lineTo(w * 0.5 - 54, 102);
+    ctx.lineTo(w * 0.5 - 70, 62);
+    ctx.lineTo(w * 0.5 - 18, 72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#df8a38';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+
+    // Glowing crimson-bronze jagged sawtooth war-border along hem!
+    ctx.fillStyle = '#14161c';
+    ctx.fillRect(0, h - 30, w, 30);
+    ctx.fillStyle = '#d47c2e';
+    for (let x = 0; x < w; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x, h - 28);
+      ctx.lineTo(x + 12, h - 42);
+      ctx.lineTo(x + 24, h - 28);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillRect(28, 0, 7, h);
+    ctx.fillRect(w - 35, 0, 7, h);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(maxTextureAnisotropy, 4);
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// Tall Heraldic 3D Courtyard War-Banner Texture (Agatha Blue-Gold Lion & Cross vs Mason Red-Black War-Eagle)
+export function createFactionBannerTexture(faction = 'agatha') {
+  const key = `banner_tex_${faction}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const w = 256;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  if (faction === 'agatha') {
+    // Agatha Knights Royal Blue & Crisp Ivory Quartered War-Standard!
+    ctx.fillStyle = '#15469e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e7edf6';
+    ctx.fillRect(w * 0.5, 0, w * 0.5, h * 0.44);
+    ctx.fillRect(0, h * 0.44, w * 0.5, h * 0.56);
+
+    // Rich vertical shade & weave
+    const shade = ctx.createLinearGradient(0, 0, w, 0);
+    shade.addColorStop(0, 'rgba(0,0,0,0.28)');
+    shade.addColorStop(0.5, 'rgba(255,255,255,0.08)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, w, h);
+
+    // Bold Golden Agatha Cross dividing the standard
+    ctx.fillStyle = '#e6b53f';
+    ctx.fillRect(w * 0.5 - 16, 0, 32, h);
+    ctx.fillRect(0, h * 0.44 - 16, w, 32);
+
+    // Central Royal Blue & Gold Shield Medallion with Crowned Cross
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.44, 62, 0, Math.PI * 2);
+    ctx.fillStyle = '#10357a';
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#f2c652';
+    ctx.stroke();
+
+    // Stylized Golden Lion-Crown Emblem inside Medallion
+    ctx.fillStyle = '#ffe182';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - 30, h * 0.44 + 16);
+    ctx.lineTo(w * 0.5 - 36, h * 0.44 - 14);
+    ctx.lineTo(w * 0.5 - 14, h * 0.44 - 2);
+    ctx.lineTo(w * 0.5,      h * 0.44 - 30);
+    ctx.lineTo(w * 0.5 + 14, h * 0.44 - 2);
+    ctx.lineTo(w * 0.5 + 36, h * 0.44 - 14);
+    ctx.lineTo(w * 0.5 + 30, h * 0.44 + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(w * 0.5 - 32, h * 0.44 + 20, 64, 12);
+
+    // Gold border trim
+    ctx.strokeStyle = '#e6b53f';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+  } else {
+    // Mason Order Blood-Red & Obsidian Black War-Standard!
+    ctx.fillStyle = '#14161d';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#a8121c';
+    ctx.beginPath();
+    ctx.moveTo(26, 20);
+    ctx.lineTo(w - 26, 20);
+    ctx.lineTo(w - 26, h * 0.78);
+    ctx.lineTo(w * 0.5, h - 22);
+    ctx.lineTo(26, h * 0.78);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bold Black Chevron Slash & Iron Border
+    ctx.fillStyle = '#111319';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.24);
+    ctx.lineTo(w * 0.5, h * 0.42);
+    ctx.lineTo(w, h * 0.24);
+    ctx.lineTo(w, h * 0.34);
+    ctx.lineTo(w * 0.5, h * 0.52);
+    ctx.lineTo(0, h * 0.34);
+    ctx.closePath();
+    ctx.fill();
+
+    // Ferocious Mason Spread War-Eagle & Iron Horns in Blood-Gold & Obsidian!
+    ctx.fillStyle = '#0e1015';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, h * 0.28);
+    ctx.lineTo(w * 0.5 + 24, h * 0.36);
+    ctx.lineTo(w * 0.5 + 94, h * 0.32);
+    ctx.lineTo(w * 0.5 + 78, h * 0.48);
+    ctx.lineTo(w * 0.5 + 32, h * 0.53);
+    ctx.lineTo(w * 0.5 + 48, h * 0.68);
+    ctx.lineTo(w * 0.5,      h * 0.61);
+    ctx.lineTo(w * 0.5 - 48, h * 0.68);
+    ctx.lineTo(w * 0.5 - 32, h * 0.53);
+    ctx.lineTo(w * 0.5 - 78, h * 0.48);
+    ctx.lineTo(w * 0.5 - 94, h * 0.32);
+    ctx.lineTo(w * 0.5 - 24, h * 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#df8a36';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    // Glowing Crimson Core Eye on Mason Eagle
+    ctx.fillStyle = '#ff3848';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.44, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Forged Iron-Bronze perimeter trim
+    ctx.strokeStyle = '#c8772e';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(maxTextureAnisotropy, 4);
+  textureCache.set(key, tex);
+  return tex;
+}
