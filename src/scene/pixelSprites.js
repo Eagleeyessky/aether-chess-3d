@@ -1025,13 +1025,34 @@ function drawBlackKing(P, pal, frame) {
 
 export function getPixelPieceTexture(type, color, frame = 0) {
   const f = Math.max(0, Math.min(3, frame | 0));
-  const key = `px64v3_${type}_${color}_${f}`;
+  const key = `px64v4_${type}_${color}_${f}`;
   if (spriteTexCache.has(key)) return spriteTexCache.get(key);
 
   const { c, ctx } = makePixelCanvas(64, 88);
   const P = makePainter(ctx);
   const isW = color !== 'b';
   const pal = PALETTES[isW ? 'w' : 'b'];
+
+  // 1. Live Billowing Agatha Royal Blue / Mason Blood-Crimson Cloak Silhouette behind humanoid & cavalry warriors!
+  if (type !== 'r') {
+    const windShift = f === 0 ? -1 : f === 1 ? 2 : f === 2 ? -3 : 3;
+    const capeTopY = type === 'k' || type === 'q' ? 38 : type === 'b' ? 42 : type === 'n' ? 34 : 46;
+    const capeBotY = type === 'n' ? 66 : 78;
+    const baseHalfW = type === 'k' || type === 'q' ? 16 : type === 'n' ? 14 : 13;
+    for (let y = capeTopY; y <= capeBotY; y++) {
+      const hang = (y - capeTopY) / Math.max(1, capeBotY - capeTopY);
+      const sway = Math.round(windShift * hang * hang + Math.sin(hang * 5.2 + f * 1.4) * 1.6 * hang);
+      const hw = Math.round(baseHalfW + hang * 5);
+      // Draw flowing cape edges peeking dynamically outside armor flanks!
+      P.clothBar(32 - hw + sway, y, 5, pal.clothH, pal.cloth, pal.clothD, hang * 2.5 + f * 0.9);
+      P.clothBar(32 + hw - 5 + sway, y, 5, pal.clothH, pal.cloth, pal.clothD, hang * 2.5 + f * 0.9);
+      if (y >= capeBotY - 2) {
+        // Agatha golden hem trim vs Mason spiked iron-bronze tattered hem!
+        P.rect(32 - hw + sway, y, 5, 1, isW ? pal.goldHi : (y % 2 === 0 ? pal.gold : pal.deep));
+        P.rect(32 + hw - 5 + sway, y, 5, 1, isW ? pal.goldHi : (y % 2 === 0 ? pal.gold : pal.deep));
+      }
+    }
+  }
 
   switch (type) {
     case 'p': isW ? drawWhitePawn(P, pal, f)   : drawBlackPawn(P, pal, f);   break;
@@ -1041,6 +1062,27 @@ export function getPixelPieceTexture(type, color, frame = 0) {
     case 'q': isW ? drawWhiteQueen(P, pal, f)  : drawBlackQueen(P, pal, f);  break;
     case 'k': isW ? drawWhiteKing(P, pal, f)   : drawBlackKing(P, pal, f);   break;
     default:  isW ? drawWhitePawn(P, pal, f)   : drawBlackPawn(P, pal, f);   break;
+  }
+
+  // 2. Animated Glinting Steel & Gold Star-Sparkle across Weapons, Helms & Crowns!
+  const glintSpots = {
+    p: isW ? [[46, 20], [31, 30], [18, 48], [46, 26]] : [[48, 34], [32, 24], [14, 52], [49, 40]],
+    r: isW ? [[24, 24], [40, 26], [32, 16], [28, 34]] : [[14, 58], [50, 58], [32, 28], [44, 38]],
+    n: isW ? [[47, 18], [30, 22], [19, 44], [47, 26]] : [[48, 22], [30, 24], [46, 30], [22, 42]],
+    b: isW ? [[47, 16], [32, 14], [45, 22], [28, 44]] : [[47, 14], [32, 28], [47, 22], [26, 42]],
+    q: isW ? [[47, 16], [32, 12], [20, 46], [46, 24]] : [[47, 30], [32, 10], [49, 24], [22, 46]],
+    k: isW ? [[46, 30], [32, 8],  [46, 44], [30, 22]] : [[48, 38], [32, 14], [49, 46], [34, 20]],
+  };
+  const spot = (glintSpots[type] || glintSpots.p)[f];
+  if (spot) {
+    const [gx, gy] = spot;
+    P.px(gx, gy, '#ffffff');
+    P.px(gx - 1, gy, pal.spec); P.px(gx + 1, gy, pal.spec);
+    P.px(gx, gy - 1, pal.spec); P.px(gx, gy + 1, pal.spec);
+    if (f === 1 || f === 3) {
+      P.px(gx - 2, gy, pal.goldS); P.px(gx + 2, gy, pal.goldS);
+      P.px(gx, gy - 2, pal.goldS); P.px(gx, gy + 2, pal.goldS);
+    }
   }
 
   applyPixelOutline(c, pal.outline);
@@ -1512,6 +1554,123 @@ export function getPixelDioramaPropTextures() {
     return tex;
   };
 
+  const makeTrebuchet = () => {
+    const { c, ctx } = makePixelCanvas(64, 76);
+    const P = makePainter(ctx);
+    // Heavy medieval timber base skids & iron wheels
+    P.rect(8, 64, 48, 6, '#523319');
+    P.rect(10, 65, 44, 2, '#855730');
+    for (const wx of [15, 49]) {
+      P.rect(wx - 4, 62, 8, 9, '#2a221c');
+      P.rect(wx - 2, 64, 4, 5, '#b5843a');
+    }
+    // Twin angled A-frame timber trestle legs + iron axle boss
+    for (let i = 0; i < 36; i++) {
+      const y = 64 - i;
+      const lx = Math.round(16 + i * 0.42);
+      const rx = Math.round(48 - i * 0.42);
+      P.rect(lx, y, 4, 2, '#6e4524'); P.px(lx, y, '#9c683c');
+      P.rect(rx - 4, y, 4, 2, '#523319'); P.px(rx - 1, y, '#855730');
+    }
+    P.rect(28, 27, 8, 6, '#7a879e'); P.rect(30, 29, 4, 2, '#e6b84c');
+    // Long angled throwing beam + heavy counterweight box + flaming fire-pot!
+    for (let i = 0; i < 42; i++) {
+      const bx = 10 + i;
+      const by = Math.round(44 - i * 0.62);
+      P.rect(bx, by, 3, 3, '#855730'); P.px(bx, by, '#b8824d');
+    }
+    // Hanging counterweight box
+    P.rect(10, 44, 13, 14, '#3c2e28');
+    P.rect(12, 46, 9, 10, '#5a463c');
+    P.hline(10, 50, 13, '#b5843a');
+    // Flaming siege projectile atop arm tip!
+    P.rect(49, 12, 7, 7, '#ff6a2b');
+    P.rect(50, 11, 5, 5, '#ffd452');
+    P.rect(51, 13, 3, 2, '#ffffff');
+    applyPixelOutline(c, '#0e0c0a');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeCampfire = () => {
+    const { c, ctx } = makePixelCanvas(36, 44);
+    const P = makePainter(ctx);
+    // Stone ring & crossed charred timber logs
+    P.rect(6, 33, 24, 6, '#3a3c48');
+    P.rect(8, 32, 20, 4, '#5a5f70');
+    P.rect(9, 30, 18, 4, '#4d2d18');
+    P.rect(12, 28, 12, 4, '#754626');
+    // Blazing layered campfire flame & rising sparks
+    for (let y = 12; y <= 31; y++) {
+      const t = (y - 12) / 19;
+      const hw = Math.max(1, Math.round(Math.sin(t * Math.PI * 0.85) * 9));
+      P.rect(18 - hw, y, hw * 2, 1, t < 0.35 ? '#ff5924' : '#ff982b');
+      if (hw > 3) P.rect(18 - (hw >> 1), y + 1, hw, 1, '#ffe46b');
+      if (hw > 5 && y > 20) P.rect(16, y, 4, 1, '#ffffff');
+    }
+    P.px(13, 7, '#ffe46b'); P.px(22, 5, '#ff982b'); P.px(18, 3, '#ffffff');
+    applyPixelOutline(c, '#140c08');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeWatchtower = (isWhite) => {
+    const { c, ctx } = makePixelCanvas(48, 88);
+    const P = makePainter(ctx);
+    const pal = isWhite ? PALETTES.w : PALETTES.b;
+    for (let y = 32; y <= 82; y++) {
+      const hw = 10 + Math.floor((y - 32) * 0.08);
+      P.cylBar(24 - hw, y, hw * 2, '#969da8', '#707785', '#4c5261', '#2e323d', '#161821');
+      if (y % 8 === 0) P.hline(24 - hw + 1, y, hw * 2 - 2, '#222530');
+    }
+    // Parapet crown & merlons
+    P.rect(10, 27, 28, 6, '#626a7a');
+    P.hline(10, 27, 28, pal.goldHi);
+    // Pointed Agatha Blue / Mason Crimson Spire!
+    for (let y = 8; y <= 26; y++) {
+      const hw = Math.max(1, Math.round(((y - 8) / 18) * 14));
+      P.clothBar(24 - hw, y, hw * 2, pal.clothH, pal.cloth, pal.clothD, 0.2);
+    }
+    P.vline(24, 2, 7, pal.goldS);
+    P.rect(25, 3, 8, 4, pal.clothH);
+    // Glowing amber archer slits
+    P.rect(22, 42, 4, 10, '#ffbe4f'); P.rect(23, 43, 2, 8, '#fff4b8');
+    P.rect(22, 60, 4, 8, '#ffbe4f');
+    applyPixelOutline(c, pal.outline);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    return tex;
+  };
+
+  const makeWeaponRack = () => {
+    const { c, ctx } = makePixelCanvas(40, 48);
+    const P = makePainter(ctx);
+    // Timber A-frame rack
+    P.rect(6, 40, 28, 3, '#523319');
+    P.rect(8, 18, 3, 24, '#7a4d28');
+    P.rect(29, 18, 3, 24, '#523319');
+    P.rect(6, 20, 28, 3, '#8f5e34');
+    // Upright glinting halberds & longswords!
+    for (const wx of [13, 20, 27]) {
+      P.vline(wx, 6, 34, '#9e6c3d');
+      P.rect(wx - 2, 4, 5, 8, '#d4e2f5');
+      P.px(wx, 5, '#ffffff');
+    }
+    // Leaning Agatha blue & Mason crimson heraldic shields!
+    P.rect(9, 28, 9, 13, '#184fb8'); P.hline(10, 33, 7, '#f0be46'); P.vline(13, 29, 11, '#f0be46');
+    P.rect(22, 28, 9, 13, '#a8121c'); P.rect(24, 31, 5, 7, '#181a24'); P.px(26, 34, '#e8983c');
+    applyPixelOutline(c, '#0e1018');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    return tex;
+  };
+
   dioramaPropTextures = {
     runestone: makeRunestone(),
     pine: makePine(),
@@ -1520,6 +1679,11 @@ export function getPixelDioramaPropTextures() {
     tentW: makeTent(true),
     tentB: makeTent(false),
     oak: makeOak(),
+    trebuchet: makeTrebuchet(),
+    campfire: makeCampfire(),
+    watchtowerW: makeWatchtower(true),
+    watchtowerB: makeWatchtower(false),
+    weaponRack: makeWeaponRack(),
   };
   return dioramaPropTextures;
 }

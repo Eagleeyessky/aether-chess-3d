@@ -61,6 +61,57 @@ export function patchWindClothMaterial(mat, ampScale = 1.0) {
   return mat;
 }
 
+// GPU Traveling Specular Glint + Fresnel Metallic Rim Shader for Forged Steel Plate, Gold Trim & Blades!
+// Works identically across BOTH GPU-instanced idle warriors & articulated moving pieces at ~0ms CPU cost!
+export function patchGlintingMetalMaterial(mat, {
+  rimColor = 0xc8e4ff,
+  glintColor = 0xffffff,
+  rimStrength = 0.42,
+  glintStrength = 0.65,
+  glintPower = 26.0,
+  key = 'metal',
+} = {}) {
+  const rc = new THREE.Color(rimColor);
+  const gc = new THREE.Color(glintColor);
+  const rStr = Number(rimStrength).toFixed(3);
+  const gStr = Number(glintStrength).toFixed(3);
+  const gPow = Number(glintPower).toFixed(2);
+  const rcVec = `vec3(${rc.r.toFixed(3)}, ${rc.g.toFixed(3)}, ${rc.b.toFixed(3)})`;
+  const gcVec = `vec3(${gc.r.toFixed(3)}, ${gc.g.toFixed(3)}, ${gc.b.toFixed(3)})`;
+
+  mat.customProgramCacheKey = () => `chivalry_glint_${key}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uCloakTime = sharedWindUniforms.uCloakTime;
+    shader.vertexShader =
+      `varying vec3 vGlintWPos;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vGlintWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vGlintWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`
+      );
+    shader.fragmentShader =
+      `uniform float uCloakTime;\nvarying vec3 vGlintWPos;\n` +
+      shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        {
+          vec3 gN = normalize(normal);
+          vec3 gV = normalize(vViewPosition);
+          float fres = pow(1.0 - clamp(abs(dot(gN, gV)), 0.0, 1.0), 2.8);
+          float band = sin(uCloakTime * 1.85 + vGlintWPos.y * 5.8 + vGlintWPos.x * 2.3 + vGlintWPos.z * 2.1);
+          float glint = pow(max(0.0, band), ${gPow});
+          float sparkle = pow(max(0.0, dot(reflect(-gV, gN), normalize(vec3(0.45, 0.82, 0.35)))), 14.0) * 0.45;
+          totalEmissiveRadiance += ${rcVec} * (fres * ${rStr}) + ${gcVec} * ((glint + sparkle) * ${gStr});
+        }`
+      );
+  };
+  return mat;
+}
+
 // High-subdivision sculpted flowing medieval cape geometry (origin [0,0,0] pinned at shoulder clasp, hangs to -len!)
 // uv.y = 1 at top collar (0% displacement), uv.y = 0 at bottom hem (100% billowing wind physics!)
 function getFlowingCloakGeo(topW = 0.24, botW = 0.44, len = 0.68, curveDepth = 0.09, tattered = false) {
@@ -448,6 +499,7 @@ function getWhitePawnBlueprint() {
           { geo: shaftFerrule, pos: [0.03, -0.58, 0.02], rot: [Math.PI + 0.06, 0, -0.05], mat: 'armor' },
           { geo: socketCollar, pos: [0.085, 0.50, 0.085], rot: [0.06, 0, -0.05], mat: 'accent' },
           { geo: halberdGeo,   pos: [0.09, 0.61, 0.09], rot: [0.06, 0, -0.05], mat: 'blade' },
+          { geo: new THREE.BoxGeometry(0.014, 0.32, 0.022), pos: [0.09, 0.72, 0.09], rot: [0.06, 0, -0.05], mat: 'accent' },
           { geo: tassel,       pos: [0.08, 0.44, 0.08], mat: 'cloth' },
         ],
       },
@@ -631,7 +683,7 @@ function getBlackPawnBlueprint() {
           { geo: coatCuff,     pos: [0.05, -0.06, 0.14], rot: [0.72, 0, -0.25], mat: 'cloth' },
           { geo: hand,         pos: [0.06, -0.04, 0.17], mat: 'skin' },
           { geo: grip,         pos: [0.06, -0.02, 0.18], rot: [0.35, 0, -0.26], mat: 'cloth' },
-          { geo: pommel,       pos: [0.04, -0.095, 0.155], mat: 'accent' },
+          { geo: pommel,       pos: [0.04, -0.095, 0.155], mat: 'core' },
           { geo: guardCup,     pos: [0.07,  0.046, 0.205], rot: [Math.PI + 0.35, 0, -0.26], mat: 'accent' },
           { geo: knuckleBow,   pos: [0.07, -0.012, 0.215], rot: [0.35, 0.45, -0.26], mat: 'accent' },
           { geo: sideGuardBar, pos: [0.085, -0.01, 0.21], rot: [0.35, 1.05, -0.26], mat: 'accent' },
@@ -704,9 +756,12 @@ function getWhiteRookBlueprint() {
     { geo: gateSpike, pos: [-0.06, 0.11, 0.252], rot: [Math.PI, 0, 0], mat: 'blade' },
     { geo: gateSpike, pos: [ 0.0,  0.11, 0.255], rot: [Math.PI, 0, 0], mat: 'blade' },
     { geo: gateSpike, pos: [ 0.06, 0.11, 0.252], rot: [Math.PI, 0, 0], mat: 'blade' },
-    // Defensive bronze culverin siege cannons peeking out of upper battlement embrasures!
+    // Defensive bronze culverin siege cannons peeking out of upper battlement embrasures + crossed gilded halberds above portcullis!
     { geo: cannonBarrel, pos: [-0.11, 1.07, 0.29], mat: 'accent' },
     { geo: cannonBarrel, pos: [ 0.11, 1.07, 0.29], mat: 'accent' },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.34, 6), pos: [0, 0.48, 0.265], rot: [0, 0,  0.72], mat: 'blade' },
+    { geo: new THREE.CylinderGeometry(0.010, 0.010, 0.34, 6), pos: [0, 0.48, 0.265], rot: [0, 0, -0.72], mat: 'blade' },
+    { geo: new THREE.OctahedronGeometry(0.052, 0), pos: [0, 1.06, 0], mat: 'core' },
     // Fixed central spear-flagpole atop keep
     { geo: bannerPole, pos: [0, 1.26, 0], mat: 'accent' },
     { geo: poleTip, pos: [0, 1.54, 0], mat: 'blade' },
@@ -819,6 +874,11 @@ function getBlackRookBlueprint() {
     ];
     for (let k = 0; k < 4; k++) {
       wp.push({ geo: spoke, pos: [0, 0, 0], rot: [(k / 4) * Math.PI, 0, 0], mat: 'accent' });
+    }
+    const rimSpike = new THREE.ConeGeometry(0.022, 0.09, 4);
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2;
+      wp.push({ geo: rimSpike, pos: [0, Math.cos(a) * 0.325, Math.sin(a) * 0.325], rot: [a, 0, 0], mat: 'blade' });
     }
     return wp;
   };
@@ -949,6 +1009,7 @@ function buildHorseRig({ caparison = true } = {}) {
         { geo: head, pos: [0, 0.33, 0.175], rot: [0.38, 0, 0], mat: caparison ? 'armor' : 'body' },
         { geo: muzzle, pos: [0, 0.285, 0.305], rot: [0.38, 0, 0], mat: 'body' },
         { geo: chamfron, pos: [0, 0.38, 0.195], rot: [0.38, 0, 0], mat: 'accent' },
+        { geo: new THREE.ConeGeometry(0.022, 0.11, 4), pos: [0, 0.44, 0.24], rot: [0.75, 0, 0], mat: 'blade' },
         { geo: bridle, pos: [0, 0.295, 0.295], rot: [0.42, 0, 0], mat: 'accent' },
         { geo: rein, pos: [-0.07, 0.22, 0.14], rot: [1.18, 0.15, 0], mat: 'accent' },
         { geo: rein, pos: [ 0.07, 0.22, 0.14], rot: [1.18, -0.15, 0], mat: 'accent' },
@@ -1673,6 +1734,8 @@ function getBlackKingBlueprint() {
     { geo: sultanShoulder, pos: [ 0.265, 1.07, 0], rot: [0, 0, -0.42], scale: [1.15, 0.95, 1.15], mat: 'accent' },
     { geo: warlordSpike, pos: [-0.31, 1.20, 0], rot: [0, 0,  0.48], mat: 'blade' },
     { geo: warlordSpike, pos: [ 0.31, 1.20, 0], rot: [0, 0, -0.48], mat: 'blade' },
+    { geo: warlordSpike, pos: [-0.21, 1.72, 0.04], rot: [0.15, 0,  0.58], scale: [0.95, 1.25, 0.95], mat: 'blade' },
+    { geo: warlordSpike, pos: [ 0.21, 1.72, 0.04], rot: [0.15, 0, -0.58], scale: [0.95, 1.25, 0.95], mat: 'blade' },
     { geo: kaftanTrim, pos: [-0.14, 0.68, 0.268], rot: [-0.06, -0.25, 0], mat: 'accent' },
     { geo: kaftanTrim, pos: [ 0.14, 0.68, 0.268], rot: [-0.06,  0.25, 0], mat: 'accent' },
     // 4 horizontal Ottoman gold frog-clasp braid bars
@@ -1715,6 +1778,7 @@ function getBlackKingBlueprint() {
           { geo: guardTip,     pos: [ 0.20, -0.14, 0.18], mat: 'accent' },
           { geo: guardGem,     pos: [0.08, -0.16, 0.168], mat: 'core' },
           { geo: kilij,        pos: [0.08, -0.15, 0.14], rot: [0.15, 0.28, -0.20], mat: 'blade' },
+          { geo: new THREE.BoxGeometry(0.015, 0.56, 0.026), pos: [0.15, 0.28, 0.18], rot: [0.15, 0.28, -0.34], mat: 'core' },
         ],
       },
     ],
@@ -1754,7 +1818,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     ...stdOnly({ clearcoat: 0.22, clearcoatRoughness: 0.30 }),
   });
 
-  const whiteArmor = new MatCtor({
+  const whiteArmor = patchGlintingMetalMaterial(new MatCtor({
     color: 0xc8d4e6,
     emissive: 0x0c1424,
     emissiveIntensity: 0.20,
@@ -1763,7 +1827,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     normalMap: armorMaps.normalMap,
     normalScale: new THREE.Vector2(1.05, 1.05),
     ...stdOnly({ clearcoat: 0.38, clearcoatRoughness: 0.16 }),
-  });
+  }), { rimColor: 0x9ed4ff, glintColor: 0xffffff, rimStrength: 0.42, glintStrength: 0.58, glintPower: 28.0, key: 'w_armor' });
 
   const whiteCloth = new THREE.MeshStandardMaterial({
     color: theme.whiteClothColor || 0x174eb5,
@@ -1791,13 +1855,13 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     1.0
   );
 
-  const whiteAccent = new THREE.MeshStandardMaterial({
+  const whiteAccent = patchGlintingMetalMaterial(new THREE.MeshStandardMaterial({
     color: theme.whitePieceAccent,
     emissive: theme.whitePieceAccent,
     emissiveIntensity: 0.18,
     metalness: 0.90,
     roughness: 0.20,
-  });
+  }), { rimColor: 0xffe494, glintColor: 0xfff8d6, rimStrength: 0.38, glintStrength: 0.54, glintPower: 26.0, key: 'w_gold' });
 
   const whiteCore = new THREE.MeshStandardMaterial({
     color: 0x5ae6f2,
@@ -1815,8 +1879,8 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     roughness: 0.62,
   });
 
-  // Mirror-Forged Steel Blade Material (razor specular gleam + subtle Damascus micro-grain!)
-  const whiteBlade = new MatCtor({
+  // Mirror-Forged Steel Blade Material (razor specular gleam + live traveling sword glint!)
+  const whiteBlade = patchGlintingMetalMaterial(new MatCtor({
     color: 0xe6f0ff,
     emissive: 0x1e2c44,
     emissiveIntensity: 0.28,
@@ -1825,7 +1889,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     normalMap: armorMaps.normalMap,
     normalScale: new THREE.Vector2(0.28, 0.28),
     ...stdOnly({ clearcoat: 0.68, clearcoatRoughness: 0.08 }),
-  });
+  }), { rimColor: 0xc8e8ff, glintColor: 0xffffff, rimStrength: 0.55, glintStrength: 1.05, glintPower: 22.0, key: 'w_blade' });
 
   const blackBody = new MatCtor({
     color: theme.blackPieceColor,
@@ -1839,7 +1903,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     ...stdOnly({ clearcoat: 0.32, clearcoatRoughness: 0.22 }),
   });
 
-  const blackArmor = new MatCtor({
+  const blackArmor = patchGlintingMetalMaterial(new MatCtor({
     color: 0x4b5363,
     emissive: 0x1e070a,
     emissiveIntensity: 0.34,
@@ -1848,7 +1912,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     normalMap: armorMaps.normalMap,
     normalScale: new THREE.Vector2(1.12, 1.12),
     ...stdOnly({ clearcoat: 0.40, clearcoatRoughness: 0.16 }),
-  });
+  }), { rimColor: 0xff6a5c, glintColor: 0xffe4d8, rimStrength: 0.44, glintStrength: 0.56, glintPower: 28.0, key: 'b_armor' });
 
   const blackCloth = new THREE.MeshStandardMaterial({
     color: theme.blackClothColor || 0xa8141e,
@@ -1876,13 +1940,13 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     1.08
   );
 
-  const blackAccent = new THREE.MeshStandardMaterial({
+  const blackAccent = patchGlintingMetalMaterial(new THREE.MeshStandardMaterial({
     color: 0xe3a040,
     emissive: 0x734210,
     emissiveIntensity: 0.28,
     metalness: 0.90,
     roughness: 0.20,
-  });
+  }), { rimColor: 0xffb35c, glintColor: 0xfff0c8, rimStrength: 0.36, glintStrength: 0.52, glintPower: 26.0, key: 'b_gold' });
 
   const blackCore = new THREE.MeshStandardMaterial({
     color: 0xff5a7a,
@@ -1900,8 +1964,8 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     roughness: 0.60,
   });
 
-  // Blued Damascus Steel Blade Material (gleaming high-contrast rim + Damascus steel grain!)
-  const blackBlade = new MatCtor({
+  // Blued Damascus Steel Blade Material (gleaming high-contrast rim + live traveling steel glint!)
+  const blackBlade = patchGlintingMetalMaterial(new MatCtor({
     color: 0xb2c8e8,
     emissive: 0x1a2840,
     emissiveIntensity: 0.32,
@@ -1910,7 +1974,7 @@ export function createPieceMaterials(theme, { isMobile = false } = {}) {
     normalMap: armorMaps.normalMap,
     normalScale: new THREE.Vector2(0.28, 0.28),
     ...stdOnly({ clearcoat: 0.65, clearcoatRoughness: 0.09 }),
-  });
+  }), { rimColor: 0xff8a7a, glintColor: 0xffffff, rimStrength: 0.52, glintStrength: 1.05, glintPower: 22.0, key: 'b_blade' });
 
   return {
     whiteBody, whiteArmor, whiteCloth, whiteCloak, whiteAccent, whiteCore, whiteSkin, whiteBlade,

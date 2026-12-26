@@ -503,12 +503,19 @@ export function createPixelCourtyardTexture(themeId = 'conquest') {
       ctx.fillStyle = rand() > 0.5 ? realm.rimHi : realm.rimA;
       ctx.fillRect(x + jitterX, y, stoneW, stoneH);
     }
-    // Royal Cobalt (South) & Imperial Crimson (North) inlaid heraldic runner strip down center of bridge!
-    ctx.fillStyle = isNorth ? '#7a1c30' : '#254a8a';
-    ctx.fillRect(498, y, 28, 8);
+    // Agatha Royal Cobalt Blue (South) & Mason Blood-Crimson (North) inlaid heraldic runner strip down center of bridge!
+    ctx.fillStyle = isNorth ? '#a8141e' : '#174eb5';
+    ctx.fillRect(496, y, 32, 8);
+    if (y % 24 === 0) {
+      // Woven heraldic cross/chevron inlay motifs along both faction causeways!
+      ctx.fillStyle = isNorth ? '#181a24' : '#f2c652';
+      ctx.fillRect(508, y + 1, 8, 6);
+      ctx.fillStyle = isNorth ? '#e08938' : '#ffffff';
+      ctx.fillRect(510, y + 3, 4, 2);
+    }
     ctx.fillStyle = realm.trimA;
-    ctx.fillRect(496, y, 2, 8);
-    ctx.fillRect(526, y, 2, 8);
+    ctx.fillRect(494, y, 2, 8);
+    ctx.fillRect(528, y, 2, 8);
   }
 
   // East & West Stone Footbridges spanning the Moat to the War-Camps!

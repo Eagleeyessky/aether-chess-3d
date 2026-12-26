@@ -1162,6 +1162,75 @@ export class ChessScene {
     treeCrownB.dispose();
     rockGeo.dispose();
 
+    // 4b. Expanded Chivalry Siege Battlefield: 4 Timber Trebuchets, 4 Hilltop Signal Keeps, 8 Campfires & Tournament Lists!
+    // (100% merged into existing arena material buckets -> ZERO extra draw calls at 120 FPS!)
+    const trebLeg = new THREE.BoxGeometry(0.28, 3.6, 0.28);
+    const trebBase = new THREE.BoxGeometry(2.6, 0.34, 3.4);
+    const trebArm = new THREE.BoxGeometry(0.24, 0.28, 5.4);
+    const trebWeight = new THREE.BoxGeometry(1.15, 1.15, 1.15);
+    const firePot = new THREE.OctahedronGeometry(0.42, 0);
+    const fireRing = new THREE.TorusGeometry(0.72, 0.16, 6, 10);
+    fireRing.rotateX(Math.PI / 2);
+    const campFlame = new THREE.OctahedronGeometry(0.55, 0);
+    const campHalo = new THREE.SphereGeometry(1.25, 8, 6);
+    const crateBox = new THREE.BoxGeometry(0.88, 0.72, 0.88);
+    const tiltFence = new THREE.BoxGeometry(0.22, 0.92, 6.2);
+    const tiltPost = new THREE.BoxGeometry(0.32, 1.45, 0.32);
+    const hillKeep = new THREE.CylinderGeometry(1.85, 2.25, 7.2, 8);
+    const hillSpire = new THREE.ConeGeometry(2.35, 4.4, 8);
+    const hillWin = new THREE.BoxGeometry(0.52, 1.35, 0.25);
+
+    // 4 Medieval Siege Trebuchets poised on Agatha South & Mason North flanks (aimed toward the board!)
+    for (const [tx, tz, yaw] of [
+      [-17.2,  13.8, -0.58], [ 17.2,  13.8,  0.58],
+      [-17.2, -13.8, -2.56], [ 17.2, -13.8,  2.56],
+    ]) {
+      pushArena(arenaStoneBucket, trebBase, tx, -2.65, tz, 0, yaw, 0);
+      pushArena(arenaStoneBucket, trebLeg, tx - 0.85, -1.0, tz, 0.22, yaw, -0.18);
+      pushArena(arenaStoneBucket, trebLeg, tx + 0.85, -1.0, tz, 0.22, yaw,  0.18);
+      pushArena(arenaGoldBucket,  trebArm, tx, 0.65, tz, -0.46, yaw, 0);
+      pushArena(arenaStoneBucket, trebWeight, tx, -0.45, tz + (tz > 0 ? -0.9 : 0.9), 0, yaw, 0);
+      pushArena(arenaFlameBucket, firePot, tx, 1.85, tz + (tz > 0 ? 1.8 : -1.8));
+      pushArena(arenaGlowBucket,  campHalo, tx, 1.9, tz + (tz > 0 ? 1.8 : -1.8), 0, 0, 0, 0.72, 0.72, 0.72);
+    }
+
+    // 4 Distant Alpine Hilltop Signal Fortresses perched on East/West mountain ridges (Agatha Blue South, Mason Red North!)
+    for (const [kx, kz, isAgatha] of [
+      [-34.5,  15.5, true],  [ 34.5,  15.5, true],
+      [-34.5, -15.5, false], [ 34.5, -15.5, false],
+    ]) {
+      pushArena(arenaStoneBucket, hillKeep, kx, 2.2, kz);
+      pushArena(isAgatha ? arenaWhiteRoofBucket : arenaBlackRoofBucket, hillSpire, kx, 7.9, kz);
+      pushArena(arenaWindowBucket, hillWin, kx + (kx < 0 ? 1.85 : -1.85), 3.2, kz, 0, Math.PI / 2, 0);
+      pushArena(arenaFlameBucket, campFlame, kx, 10.45, kz, 0, 0, 0, 1.05, 1.5, 1.05);
+      pushArena(arenaGlowBucket, campHalo, kx, 10.5, kz, 0, 0, 0, 1.35, 1.35, 1.35);
+    }
+
+    // 8 Warm Glowing War-Camp Campfire Rings & Siege Supply Crates dotting the Agatha & Mason camps!
+    for (const [fx, fz] of [
+      [-10.4, 15.8], [10.4, 15.8], [-15.8, 19.2], [15.8, 19.2],
+      [-10.4, -15.8], [10.4, -15.8], [-15.8, -19.2], [15.8, -19.2],
+    ]) {
+      pushArena(arenaStoneBucket, fireRing, fx, -2.72, fz);
+      pushArena(arenaFlameBucket, campFlame, fx, -2.28, fz, 0, 0, 0, 0.9, 1.35, 0.9);
+      pushArena(arenaGlowBucket,  campHalo, fx, -2.15, fz, 0, 0, 0, 0.92, 0.92, 0.92);
+      pushArena(arenaStoneBucket, crateBox, fx + (fx < 0 ? -1.45 : 1.45), -2.46, fz + 0.65, 0, 0.4, 0);
+    }
+
+    // Tournament Jousting Tilt Barriers & Faction Crest Posts flanking the East & West Lower Terrace!
+    for (const sx of [-1, 1]) {
+      const tx = sx * 15.1;
+      pushArena(arenaStoneBucket, tiltFence, tx, -1.52, 0);
+      pushArena(arenaGoldBucket,  tiltPost, tx, -1.24, -3.0);
+      pushArena(arenaGoldBucket,  tiltPost, tx, -1.24,  3.0);
+      pushArena(arenaWhiteRoofBucket, crateBox, tx, -0.58,  3.0, 0, 0, 0, 0.45, 0.65, 0.45);
+      pushArena(arenaBlackRoofBucket, crateBox, tx, -0.58, -3.0, 0, 0, 0, 0.45, 0.65, 0.45);
+    }
+    trebLeg.dispose(); trebBase.dispose(); trebArm.dispose(); trebWeight.dispose();
+    firePot.dispose(); fireRing.dispose(); campFlame.dispose(); campHalo.dispose();
+    crateBox.dispose(); tiltFence.dispose(); tiltPost.dispose();
+    hillKeep.dispose(); hillSpire.dispose(); hillWin.dispose();
+
     // 5. Dual-Tier 360-Degree Sculpted Alpine Foothills & Snow-Capped / Moonlit Horizon Mountain Range!
     const peakGeo = new THREE.ConeGeometry(7.2, 16.0, 6);
     const peakCapGeo = new THREE.ConeGeometry(2.45, 5.4, 6);
@@ -1521,6 +1590,11 @@ export class ChessScene {
     const castleBMat = makePropMat(propTex.castleB);
     const tentWMat = makePropMat(propTex.tentW);
     const tentBMat = makePropMat(propTex.tentB);
+    const trebMat = makePropMat(propTex.trebuchet);
+    const campFireMat = makePropMat(propTex.campfire);
+    const watchWMat = makePropMat(propTex.watchtowerW);
+    const watchBMat = makePropMat(propTex.watchtowerB);
+    const rackMat = makePropMat(propTex.weaponRack);
 
     const propGeo = new THREE.PlaneGeometry(2.4, 3.6);
     propGeo.translate(0, 1.8, 0);
@@ -1528,6 +1602,12 @@ export class ChessScene {
     castleGeo.translate(0, 3.15, 0);
     const tentGeo = new THREE.PlaneGeometry(2.6, 3.45);
     tentGeo.translate(0, 1.72, 0);
+    const trebGeo = new THREE.PlaneGeometry(3.2, 3.8);
+    trebGeo.translate(0, 1.9, 0);
+    const smallPropGeo = new THREE.PlaneGeometry(1.75, 2.15);
+    smallPropGeo.translate(0, 1.07, 0);
+    const towerGeo = new THREE.PlaneGeometry(2.8, 5.2);
+    towerGeo.translate(0, 2.6, 0);
 
     const placeDiorama = (geo, mat, x, y, z, scale = 1.0) => {
       const pm = new THREE.Mesh(geo, mat);
@@ -1537,12 +1617,30 @@ export class ChessScene {
       this.pixelBillboardMeshes.push(pm);
     };
 
-    // Grand Southern Western Gatehouse Towers framing White's causeway!
-    placeDiorama(castleGeo, castleWMat, -4.6, -0.05,  11.8, 1.08);
-    placeDiorama(castleGeo, castleWMat,  4.6, -0.05,  11.8, 1.08);
-    // Grand Northern Ottoman Imperial Domed Palaces framing Black's causeway!
-    placeDiorama(castleGeo, castleBMat, -4.6, -0.05, -11.8, 1.08);
-    placeDiorama(castleGeo, castleBMat,  4.6, -0.05, -11.8, 1.08);
+    // Grand Southern Agatha Gatehouse Towers framing White's causeway!
+    placeDiorama(castleGeo, castleWMat, -4.6, -0.05,  11.8, 1.12);
+    placeDiorama(castleGeo, castleWMat,  4.6, -0.05,  11.8, 1.12);
+    // Grand Northern Mason Imperial Citadels framing Black's causeway!
+    placeDiorama(castleGeo, castleBMat, -4.6, -0.05, -11.8, 1.12);
+    placeDiorama(castleGeo, castleBMat,  4.6, -0.05, -11.8, 1.12);
+
+    // 4 Medieval Siege Trebuchets + 4 Outer Horizon Watchtowers + 6 Campfires + 4 Weapon Racks!
+    placeDiorama(trebGeo, trebMat, -13.2, -0.05,  9.2, 1.05);
+    placeDiorama(trebGeo, trebMat,  13.2, -0.05,  9.2, 1.05);
+    placeDiorama(trebGeo, trebMat, -13.2, -0.05, -9.2, 1.05);
+    placeDiorama(trebGeo, trebMat,  13.2, -0.05, -9.2, 1.05);
+
+    placeDiorama(towerGeo, watchWMat, -15.6, -0.05,  13.4, 1.15);
+    placeDiorama(towerGeo, watchWMat,  15.6, -0.05,  13.4, 1.15);
+    placeDiorama(towerGeo, watchBMat, -15.6, -0.05, -13.4, 1.15);
+    placeDiorama(towerGeo, watchBMat,  15.6, -0.05, -13.4, 1.15);
+
+    for (const [fx, fz] of [[-7.2, 8.2], [7.2, 8.2], [-11.6, 5.4], [11.6, 5.4], [-7.2, -8.2], [7.2, -8.2]]) {
+      placeDiorama(smallPropGeo, campFireMat, fx, -0.05, fz, 0.92);
+    }
+    for (const [rx, rz] of [[-6.8, 4.6], [6.8, 4.6], [-6.8, -4.6], [6.8, -4.6]]) {
+      placeDiorama(smallPropGeo, rackMat, rx, -0.05, rz, 0.95);
+    }
 
     // Royal & Sultanate War-Camp Tents on the East & West camp pads!
     placeDiorama(tentGeo, tentWMat, -8.8, -0.05,  6.8, 1.02);
@@ -1604,7 +1702,7 @@ export class ChessScene {
     // DEDICATED HAND-CRAFTED 2D PIXEL-ART BATTLEFIELD BOARD & EXPANDED TWILIGHT VALLEY COURTYARD (LAZY-INIT!)
     this.pixelBoardGroup = new THREE.Group();
     this._pixelBoardLoadedTheme = null;
-    const courtyardPlane = new THREE.PlaneGeometry(34, 34);
+    const courtyardPlane = new THREE.PlaneGeometry(44, 44);
     courtyardPlane.rotateX(-Math.PI / 2);
     this.pixelCourtyardMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const courtyardMesh = new THREE.Mesh(courtyardPlane, this.pixelCourtyardMat);
