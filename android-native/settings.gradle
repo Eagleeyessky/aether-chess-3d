@@ -1,0 +1,2 @@
+rootProject.name = "ChivalryChessNative"
+include(":app")

@@ -1,4 +1,4 @@
-name: Build Android APK & Native Rust Windows PC App
+name: Build Pure Native Chivalry Chess (Android Vulkan APK + Windows DX12/Vulkan EXE)
 
 on:
   push:
@@ -9,183 +9,178 @@ permissions:
   contents: write
 
 jobs:
-  build-apk:
-    name: Compile Crownbreaker Android 13+ Release APK
+  build-android-native:
+    name: Compile Pure Native Rust Vulkan Android 13+ APK (Zero WebView!)
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
       - name: Setup Java 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Accept Preinstalled Android SDK Licenses
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+      - name: Setup Rust + Android ARM64 Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
 
-      - name: Install Dependencies & Bundle Offline Web Assets
-        run: |
-          npm install
-          npm run prepare:www
+      - name: Cache Rust Android Cargo Registry & Build Artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native-rs/target
+          key: ${{ runner.os }}-native-android-${{ hashFiles('native-rs/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-android-
 
-      - name: Generate & Sync Capacitor Android Project
+      - name: Install cargo-ndk & Locate Preinstalled Android NDK
         run: |
-          if [ ! -d "android" ]; then
-            npx cap add android
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install cargo-ndk --locked
           fi
-          npx cap sync android
+          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$NDK_DIR" ]; then
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager "ndk;26.3.11579264"
+            NDK_DIR="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+          fi
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
 
-      - name: Configure Android 13 Target SDK, 120Hz Immersive MainActivity & Permissions
-        run: node scripts/configure-android.mjs
-
-      - name: Compile Release APK (Gradle)
+      - name: Compile Pure Native Rust ARM64 Vulkan Library (libchivalry_chess.so)
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          mkdir -p android-native/app/src/main/jniLibs
+          cargo ndk -t arm64-v8a -p 26 -o android-native/app/src/main/jniLibs build --manifest-path native-rs/Cargo.toml --release --lib
+          ls -lh android-native/app/src/main/jniLibs/arm64-v8a/
 
-      - name: Zipalign & Sign Release APK (v1 + v2 + v3 for Android 13+)
+      - name: Stage Bespoke Chivalry Chess Launcher Icons
+        run: |
+          for pair in "mdpi:android-mdpi.png" "hdpi:android-hdpi.png" "xhdpi:android-xhdpi.png" "xxhdpi:android-xxhdpi.png" "xxxhdpi:android-xxxhdpi.png"; do
+            d="${pair%%:*}"
+            f="${pair#*:}"
+            mkdir -p "android-native/app/src/main/res/mipmap-${d}"
+            cp "icons/${f}" "android-native/app/src/main/res/mipmap-${d}/ic_launcher.png"
+            cp "icons/${f}" "android-native/app/src/main/res/mipmap-${d}/ic_launcher_round.png"
+          done
+
+      - name: Build Pure Native Android APK (Gradle 8.6)
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null
+          cd android-native
+          gradle --version || true
+          curl -fsSL -o gradle.zip https://services.gradle.org/distributions/gradle-8.6-bin.zip
+          unzip -q gradle.zip -d /tmp/gradle86
+          /tmp/gradle86/gradle-8.6/bin/gradle assembleRelease --no-daemon
+
+      - name: Zipalign & Sign Release APK (v1 + v2 + v3 Persistent Keystore)
         env:
           CROWNBREAKER_KEYSTORE_B64: ${{ secrets.CROWNBREAKER_KEYSTORE_B64 }}
+          CROWNBREAKER_KEYSTORE_PASS: ${{ secrets.CROWNBREAKER_KEYSTORE_PASS }}
         run: |
-          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-          echo "Using build-tools: $BUILD_TOOLS"
+          BT=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          RAW="android-native/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED="android-native/app/build/outputs/apk/release/chivalry-aligned.apk"
+          SIGNED="android-native/app/build/outputs/apk/release/ChivalryChess-release.apk"
 
-          RAW_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [ ! -f "$RAW_APK" ]; then
-            RAW_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          fi
-          echo "Found release APK: $RAW_APK"
-
+          "$BT/zipalign" -f -p 4 "$RAW" "$ALIGNED"
           if [ -n "$CROWNBREAKER_KEYSTORE_B64" ]; then
-            echo "Using persistent Crownbreaker release keystore from GitHub Secrets (in-place updates enabled!)"
-            printf "%s" "$CROWNBREAKER_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > crownbreaker-release.p12
-            KS_FILE="crownbreaker-release.p12"
-            KS_TYPE="PKCS12"
-            keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass crownbreaker2026 | head -n 12
+            echo "$CROWNBREAKER_KEYSTORE_B64" | base64 -d > release.keystore
+            PASS="${CROWNBREAKER_KEYSTORE_PASS:-crownbreaker2026}"
           else
-            echo "No CROWNBREAKER_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
-            keytool -genkeypair -v \
-              -keystore crownbreaker-release.jks \
-              -alias crownbreaker \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass crownbreaker2026 \
-              -keypass crownbreaker2026 \
-              -dname "CN=Crownbreaker, OU=Tabletop, O=Crownbreaker, L=Earth, S=Web, C=US"
-            KS_FILE="crownbreaker-release.jks"
-            KS_TYPE="JKS"
+            PASS="crownbreaker2026"
+            keytool -genkey -v -keystore release.keystore -alias crownbreaker \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=ChivalryChess, OU=Studio, O=ChivalryChess, L=Earth, S=Web, C=US"
           fi
-
-          # 4-byte page-aligned zipalign (required for Android 11-15 Package Installer)
-          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" Crownbreaker-aligned.apk
-
-          # Sign with v1 + v2 + v3 schemes using persistent certificate
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks "$KS_FILE" \
-            --ks-type "$KS_TYPE" \
-            --ks-pass pass:crownbreaker2026 \
-            --key-pass pass:crownbreaker2026 \
+          "$BT/apksigner" sign \
+            --ks release.keystore \
+            --ks-key-alias crownbreaker \
+            --ks-pass "pass:$PASS" \
+            --key-pass "pass:$PASS" \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
-            --out ChivalryChess-release.apk \
-            Crownbreaker-aligned.apk
+            --out "$SIGNED" "$ALIGNED"
+          "$BT/apksigner" verify --verbose "$SIGNED"
+          ls -lh "$SIGNED"
 
-          # Cryptographically verify APK signature & alignment!
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs ChivalryChess-release.apk
-          ls -lh ChivalryChess-release.apk
-
-      - name: Upload Signed Android 13+ Release APK
+      - name: Upload Pure Native Android APK
         uses: actions/upload-artifact@v4
         with:
-          name: ChivalryChess-Release-APK
-          path: ChivalryChess-release.apk
+          name: ChivalryChess-Android-Native-APK
+          path: android-native/app/build/outputs/apk/release/ChivalryChess-release.apk
           retention-days: 30
 
-  build-pc:
-    name: Compile Crownbreaker Native Rust Windows PC EXE (x64)
+  build-pc-native:
+    name: Compile Pure Native Rust Windows DX12/Vulkan EXE (Zero WebView!)
     runs-on: windows-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
       - name: Setup Rust Stable Toolchain (MSVC x64)
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache Rust Cargo Registry & Build Artifacts
-        uses: Swatinem/rust-cache@v2
+      - name: Cache Rust Windows Cargo Registry & Build Artifacts
+        uses: actions/cache@v4
         with:
-          workspaces: desktop-rs
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native-rs/target
+          key: ${{ runner.os }}-native-pc-${{ hashFiles('native-rs/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-pc-
 
-      - name: Bundle Offline Web Assets & Stage Rust Embed Directory
-        run: |
-          npm install
-          npm run prepare:desktop
-
-      - name: Compile Native Rust Release Binary (LTO + Strip + Win32 Icon)
+      - name: Compile Pure Native Rust Windows Binary (DX12 / Vulkan + Liquid Glass Shader)
         shell: pwsh
         run: |
-          Push-Location desktop-rs
-          cargo build --release
+          cargo build --manifest-path native-rs/Cargo.toml --release --bin chivalry-chess-pc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Pop-Location
-          Copy-Item "desktop-rs/target/release/crownbreaker-pc.exe" "desktop-rs/ChivalryChess-PC-Rust.exe" -Force
-          $exe = Get-Item "desktop-rs/ChivalryChess-PC-Rust.exe"
+          Copy-Item "native-rs/target/release/chivalry-chess-pc.exe" "native-rs/ChivalryChess-PC-Native.exe" -Force
+          $exe = Get-Item "native-rs/ChivalryChess-PC-Native.exe"
           Write-Host "Built $($exe.Name): $([math]::Round($exe.Length / 1MB, 2)) MB"
 
-      - name: Upload Native Rust Windows PC EXE
+      - name: Upload Pure Native Windows PC EXE
         uses: actions/upload-artifact@v4
         with:
-          name: ChivalryChess-PC-Rust-Windows-x64
-          path: desktop-rs/ChivalryChess-PC-Rust.exe
+          name: ChivalryChess-PC-Native-Windows-x64
+          path: native-rs/ChivalryChess-PC-Native.exe
           retention-days: 30
 
   publish-release:
-    name: Publish Unified GitHub Release (Android APK + Native Rust Windows PC EXE)
+    name: Publish Unified Pure-Native Release (Android Vulkan APK + Windows DX12 EXE)
     runs-on: ubuntu-latest
-    needs: [ build-apk, build-pc ]
+    needs: [ build-android-native, build-pc-native ]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Download Android APK & Rust Windows PC EXE Artifacts
+      - name: Download Native APK & Native Windows EXE Artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release with Android APK & Native Rust Windows PC EXE
+      - name: Publish GitHub Release v5.0.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          VER=$(node -p "require('./package.json').version")
-          TAG="v${VER}"
+          TAG="v5.0.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Rust.exe --clobber
+            gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
-            gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Rust.exe \
-              --title "CHIVALRY CHESS ${TAG} — True Apple Liquid Glass UI, Sunlit Golden-Hour 3D Valley, Full Hardware AA, Zoomed-Out View & 2x Board/Piece Detail" \
-              --notes "CHIVALRY CHESS ${TAG} Dual-Platform Release (Signed Android 13+ APK — updates IN-PLACE! — + Native Rust Windows PC EXE)! Highlights: (1) True Apple Liquid Glass UI/UX: crystal-clear translucent glass capsules with real optical top-lens reflections (::before), multi-axis inner rim specular light, bright luminous glass active tabs & full mobile/desktop refraction; (2) Sunlit Golden-Hour 3D Chivalry Valley (NO MORE BLACK BACKGROUND!): cerulean-to-amber sunset sky dome, clear sunlit valley atmosphere (2x lighter fog), lush highland meadows, warm limestone castles, aqueducts, trebuchets, sapphire river moat & sunlit snow-capped alpine peaks; (3) Full Hardware Anti-Aliasing (MSAA) Re-Enabled on Android + PC + 1.45x Flagship DPR + 8x Anisotropic Filtering -> razor-smooth edges; (4) Zoomed-Out 3D Camera Presets (Classic distance 11.4 -> 15.6, elevation 41 deg, FOV 45) showcasing both the ultra-detailed board/pieces and the sweeping sunlit siege valley; (5) 2x More Detailed 3D Board & Warriors: full 28-segment sculpted lathes & 16-stud double-bezel plinths unlocked on flagship mobile, triple-beveled filigree marble tiles with 8-point compass stars & brass beading, 24 Gothic board side relief arches, layered armor faulds, horse crinet plates & hanging keep tapestries."
+            gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
+              --title "CHIVALRY CHESS ${TAG} — 100% Pure Native Rust + wgpu (DX12/Vulkan) · ZERO Electron / ZERO WebView / ZERO Tauri!" \
+              --notes "CHIVALRY CHESS ${TAG} — Complete Pure-Native Rust + wgpu Rewrite (ZERO Electron, ZERO WebView2, ZERO Android WebView, ZERO Capacitor, ZERO Tauri, ZERO JavaScript)! Compiles directly to native Windows DirectX 12/Vulkan EXE (ChivalryChess-PC-Native.exe) and native Android ARM64 Vulkan NativeActivity APK (ChivalryChess-release.apk — same package ID & persistent keystore so Android updates IN-PLACE!). Features: (1) True GPU Apple Liquid Glass UI: 2-pass Kawase frosted blur on live 3D framebuffer + real optical edge lens refraction, RGB chromatic dispersion & convex specular glare in WGSL; (2) Sunlit Golden-Hour Chivalry Siege Valley with 4x Hardware MSAA & PCF Shadows: Agatha Knights (Royal Blue/Silver/Gold) vs Mason Order (Blackened Iron/Blood-Crimson/War-Bronze), GPU-wind billowing cloaks & courtyard banners, traveling metallic armor & blade glints, 4 trebuchets, 4 hilltop keeps, viaducts, river moat & snow-capped Alps; (3) All 5 Piece Movement Animations (incl. Square-by-Square 1-sq stepping with 90-degree Knight L-turns), 3 Visual Modes (4K 3D | HD-2D | Lichess Flat), Multi-Threaded Native Rust Alpha-Beta Chess AI, Live Lichess TV & Daily Puzzles over pure-Rust TLS, and synthesized medieval audio."
           fi
