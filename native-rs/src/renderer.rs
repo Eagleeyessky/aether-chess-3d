@@ -31,7 +31,7 @@ pub struct CameraUniform {
 pub struct BlurUniform {
     pub texel_size: [f32; 2],
     pub offset: f32,
-    pub _pad: f32,
+    pub mode: f32, // 0.0 = blit/blur, 1.0 = Songs of Conquest HD-2D Diorama Pass
 }
 
 #[repr(C)]
@@ -87,6 +87,8 @@ pub struct FrameDrawLists {
     pub vfx_squares: Vec<InstanceRaw>,
     pub glass_panels: Vec<GlassPanelInstance>,
     pub show_world: bool,
+    pub show_3d_board: bool, // false in Lichess Flat 2D Vector Mode!
+    pub hd2d_pixel_size: f32, // > 0 enables Songs of Conquest HD-2D Diorama Pass!
     pub shadow_dirty: bool,
 }
 
@@ -97,11 +99,13 @@ impl FrameDrawLists {
             light_tiles: Vec::with_capacity(32),
             dark_tiles: Vec::with_capacity(32),
             pieces: std::array::from_fn(|_| Vec::with_capacity(8)),
-            vfx_rings: Vec::with_capacity(24),
-            vfx_orbs: Vec::with_capacity(48),
-            vfx_squares: Vec::with_capacity(32),
-            glass_panels: Vec::with_capacity(16),
+            vfx_rings: Vec::with_capacity(32),
+            vfx_orbs: Vec::with_capacity(64),
+            vfx_squares: Vec::with_capacity(96),
+            glass_panels: Vec::with_capacity(20),
             show_world: true,
+            show_3d_board: true,
+            hd2d_pixel_size: 0.0,
             shadow_dirty: false,
         }
     }
@@ -709,7 +713,7 @@ impl GpuRenderer {
             contents: bytemuck::bytes_of(&BlurUniform {
                 texel_size: [1.0 / width as f32, 1.0 / height as f32],
                 offset: 1.8,
-                _pad: 0.0,
+                mode: 0.0,
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -718,16 +722,16 @@ impl GpuRenderer {
             contents: bytemuck::bytes_of(&BlurUniform {
                 texel_size: [2.0 / width as f32, 2.0 / height as f32],
                 offset: 3.1,
-                _pad: 0.0,
+                mode: 0.0,
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let blit_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("blit_0"),
             contents: bytemuck::bytes_of(&BlurUniform {
-                texel_size: [0.0, 0.0],
+                texel_size: [1.0 / width as f32, 1.0 / height as f32],
                 offset: 0.0,
-                _pad: 0.0,
+                mode: 0.0,
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -985,7 +989,7 @@ impl GpuRenderer {
             bytemuck::bytes_of(&BlurUniform {
                 texel_size: [1.0 / width as f32, 1.0 / height as f32],
                 offset: 1.85,
-                _pad: 0.0,
+                mode: 0.0,
             }),
         );
         self.queue.write_buffer(
@@ -994,7 +998,7 @@ impl GpuRenderer {
             bytemuck::bytes_of(&BlurUniform {
                 texel_size: [2.0 / width as f32, 2.0 / height as f32],
                 offset: 3.25,
-                _pad: 0.0,
+                mode: 0.0,
             }),
         );
 
@@ -1075,6 +1079,22 @@ impl GpuRenderer {
 
         self.queue.write_buffer(&self.cam_buf, 0, bytemuck::bytes_of(&lists.camera));
         self.queue.write_buffer(
+            &self.blit_buf,
+            0,
+            bytemuck::bytes_of(&BlurUniform {
+                texel_size: [
+                    1.0 / self.config.width.max(1) as f32,
+                    1.0 / self.config.height.max(1) as f32,
+                ],
+                offset: if lists.hd2d_pixel_size > 0.5 {
+                    lists.hd2d_pixel_size
+                } else {
+                    0.0
+                },
+                mode: if lists.hd2d_pixel_size > 0.5 { 1.0 } else { 0.0 },
+            }),
+        );
+        self.queue.write_buffer(
             &self.screen_info_buf,
             0,
             bytemuck::bytes_of(&ScreenInfoUniform {
@@ -1091,8 +1111,8 @@ impl GpuRenderer {
             label: Some("chivalry_encoder"),
         });
 
-        // PASS 1: On-Demand Directional Shadow Depth Map!
-        if !self.shadow_initialized || lists.shadow_dirty {
+        // PASS 1: On-Demand Directional Shadow Depth Map (skip in pure 2D Lichess mode!)
+        if lists.show_3d_board && (!self.shadow_initialized || lists.shadow_dirty) {
             self.shadow_initialized = true;
             let mut sp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow_pass"),
@@ -1162,56 +1182,58 @@ impl GpuRenderer {
             rp.set_bind_group(0, &self.cam_bg, &[]);
             rp.draw(0..3, 0..1);
 
-            // 2b. PBR World + Board + Agatha & Mason Warriors (with GPU wind cloaks + glinting steel!)
-            rp.set_pipeline(&self.pbr_pipeline);
-            rp.set_bind_group(0, &self.pbr_bg, &[]);
+            // 2b. PBR World + Board + Agatha & Mason Warriors (skipped in pure 2D Lichess mode!)
+            if lists.show_3d_board {
+                rp.set_pipeline(&self.pbr_pipeline);
+                rp.set_bind_group(0, &self.pbr_bg, &[]);
 
-            if lists.show_world {
-                rp.set_vertex_buffer(0, self.world_mesh.vbuf.slice(..));
-                rp.set_vertex_buffer(1, self.world_inst_buf.slice(..));
-                rp.set_index_buffer(self.world_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.world_mesh.index_count, 0, 0..1);
-            }
-
-            rp.set_vertex_buffer(1, self.inst_buf.slice(..));
-            if cnt_lt > 0 {
-                rp.set_vertex_buffer(0, self.light_tile_mesh.vbuf.slice(..));
-                rp.set_index_buffer(self.light_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.light_tile_mesh.index_count, 0, off_lt..(off_lt + cnt_lt));
-            }
-            if cnt_dt > 0 {
-                rp.set_vertex_buffer(0, self.dark_tile_mesh.vbuf.slice(..));
-                rp.set_index_buffer(self.dark_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.dark_tile_mesh.index_count, 0, off_dt..(off_dt + cnt_dt));
-            }
-            for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
-                if *cnt == 0 {
-                    continue;
+                if lists.show_world {
+                    rp.set_vertex_buffer(0, self.world_mesh.vbuf.slice(..));
+                    rp.set_vertex_buffer(1, self.world_inst_buf.slice(..));
+                    rp.set_index_buffer(self.world_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.world_mesh.index_count, 0, 0..1);
                 }
-                let mesh = &self.piece_meshes[i];
-                rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
-                rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
-            }
 
-            // 2c. Additive Tactical Overlays & Combat VFX
-            rp.set_pipeline(&self.vfx_pipeline);
-            rp.set_bind_group(0, &self.cam_bg, &[]);
-            rp.set_vertex_buffer(1, self.inst_buf.slice(..));
-            if cnt_sqs > 0 {
-                rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
-                rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, off_sqs..(off_sqs + cnt_sqs));
-            }
-            if cnt_rings > 0 {
-                rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
-                rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, off_rings..(off_rings + cnt_rings));
-            }
-            if cnt_orbs > 0 {
-                rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
-                rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
+                rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                if cnt_lt > 0 {
+                    rp.set_vertex_buffer(0, self.light_tile_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.light_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.light_tile_mesh.index_count, 0, off_lt..(off_lt + cnt_lt));
+                }
+                if cnt_dt > 0 {
+                    rp.set_vertex_buffer(0, self.dark_tile_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.dark_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.dark_tile_mesh.index_count, 0, off_dt..(off_dt + cnt_dt));
+                }
+                for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
+                    if *cnt == 0 {
+                        continue;
+                    }
+                    let mesh = &self.piece_meshes[i];
+                    rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                    rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
+                }
+
+                // 2c. Additive Tactical Overlays & Combat VFX
+                rp.set_pipeline(&self.vfx_pipeline);
+                rp.set_bind_group(0, &self.cam_bg, &[]);
+                rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                if cnt_sqs > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, off_sqs..(off_sqs + cnt_sqs));
+                }
+                if cnt_rings > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, off_rings..(off_rings + cnt_rings));
+                }
+                if cnt_orbs > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
+                }
             }
         }
 

@@ -60,18 +60,24 @@ impl LichessClient {
         self.tv_stop.store(true, Ordering::Relaxed);
     }
 
-    pub fn start_tv_stream(&mut self) {
+    pub fn start_tv_stream(&mut self, channel: &str) {
         self.tv_stop.store(true, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
         self.tv_stop = stop.clone();
         let tx = self.tx.clone();
+        let ch = channel.to_string();
 
         thread::spawn(move || {
             let agent = ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(8))
                 .build();
+            let url = if ch.is_empty() || ch == "top" {
+                "https://lichess.org/api/tv/feed".to_string()
+            } else {
+                format!("https://lichess.org/api/tv/{ch}/feed")
+            };
             let resp = match agent
-                .get("https://lichess.org/api/tv/feed")
+                .get(&url)
                 .set("Accept", "application/x-ndjson")
                 .call()
             {

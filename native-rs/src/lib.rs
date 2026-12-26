@@ -1,5 +1,6 @@
 pub mod app;
 pub mod audio;
+pub mod board2d;
 pub mod chess_core;
 pub mod geometry;
 pub mod lichess;

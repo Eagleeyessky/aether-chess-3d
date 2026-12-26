@@ -1144,4 +1144,104 @@ pub const BUILTIN_PUZZLES: &[BuiltinPuzzle] = &[
         fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
         solution: &["h5f7"],
     },
+    BuiltinPuzzle {
+        title: "Morphy Opera Mate",
+        rating: 1520,
+        fen: "4kb1r/p2n1ppp/4q3/4p1B1/4P3/1Q6/PPP2PPP/2KR4 w k - 1 16",
+        solution: &["b3b8", "d7b8", "d1d8"],
+    },
+    BuiltinPuzzle {
+        title: "Anastasia Corridor Mate",
+        rating: 1690,
+        fen: "5rk1/1p3ppp/8/4N3/8/8/5PPP/4R1K1 w - - 0 1",
+        solution: &["e5d7", "f8d8", "e1e8"],
+    },
+    BuiltinPuzzle {
+        title: "Arabian Rook & Knight",
+        rating: 1580,
+        fen: "7k/5Npp/8/8/8/8/6PP/5R1K w - - 0 1",
+        solution: &["f1f8"],
+    },
+    BuiltinPuzzle {
+        title: "Boden Diagonal Mate",
+        rating: 1840,
+        fen: "2kr3r/pp1n1ppp/2p1p3/q7/1b1P4/2NB4/PPPQ1PPP/2KR3R w - - 0 12",
+        solution: &["d3a6", "b7a6", "d2d3"],
+    },
+    BuiltinPuzzle {
+        title: "Deflection of the Guard",
+        rating: 1420,
+        fen: "3r2k1/5ppp/8/8/8/2Q5/5PPP/4R1K1 w - - 0 1",
+        solution: &["e1e8", "d8e8", "c3g7"],
+    },
+    BuiltinPuzzle {
+        title: "Greek Gift Assault",
+        rating: 1710,
+        fen: "r1bq1rk1/pppn1ppp/4pn2/3p4/1bPP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 7",
+        solution: &["d3h7", "g8h7", "f3g5"],
+    },
+];
+
+pub struct CinemaGame {
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub white: &'static str,
+    pub black: &'static str,
+    pub moves: &'static [&'static str],
+}
+
+pub const CINEMA_GAMES: &[CinemaGame] = &[
+    CinemaGame {
+        title: "The Opera Game (1858)",
+        subtitle: "Paul Morphy vs Duke Karl — Ultimate Development & Queen Sacrifice",
+        white: "Paul Morphy",
+        black: "Duke Karl / Count Isouard",
+        moves: &[
+            "e4", "e5", "Nf3", "d6", "d4", "Bg4", "dxe5", "Bxf3", "Qxf3", "dxe5",
+            "Bc4", "Nf6", "Qb3", "Qe7", "Nc3", "c6", "Bg5", "b5", "Nxb5", "cxb5",
+            "Bxb5+", "Nbd7", "O-O-O", "Rd8", "Rxd7", "Rxd7", "Rd1", "Qe6",
+            "Bxd7+", "Nxd7", "Qb8+", "Nxb8", "Rd8#",
+        ],
+    },
+    CinemaGame {
+        title: "The Immortal Game (1851)",
+        subtitle: "Adolf Anderssen vs Lionel Kieseritzky — Double Rook & Queen Sacrifice",
+        white: "Adolf Anderssen",
+        black: "Lionel Kieseritzky",
+        moves: &[
+            "e4", "e5", "f4", "exf4", "Bc4", "Qh4+", "Kf1", "b5", "Bxb5", "Nf6",
+            "Nf3", "Qh6", "d3", "Nh5", "Nh4", "Qg5", "Nf5", "c6", "g4", "Nf6",
+            "Rg1", "cxb5", "h4", "Qg6", "h5", "Qg5", "Qf3", "Ng8", "Bxf4", "Qf6",
+            "Nc3", "Bc5", "Nd5", "Qxb2", "Bd6", "Bxg1", "e5", "Qxa1+", "Ke2",
+            "Na6", "Nxg7+", "Kd8", "Qf6+", "Nxf6", "Be7#",
+        ],
+    },
+    CinemaGame {
+        title: "Game of the Century (1956)",
+        subtitle: "Donald Byrne vs 13-year-old Bobby Fischer — Legendary Queen Sacrifice",
+        white: "Donald Byrne",
+        black: "Bobby Fischer",
+        moves: &[
+            "Nf3", "Nf6", "c4", "g6", "Nc3", "Bg7", "d4", "O-O", "Bf4", "d5",
+            "Qb3", "dxc4", "Qxc4", "c6", "e4", "Nbd7", "Rd1", "Nb6", "Qc5", "Bg4",
+            "Bg5", "Na4", "Qa3", "Nxc3", "bxc3", "Nxe4", "Bxe7", "Qb6", "Bc4",
+            "Nxc3", "Bc5", "Rfe8+", "Kf1", "Be6", "Bxb6", "Bxc4+", "Kg1", "Ne2+",
+            "Kf1", "Nxd4+", "Kg1", "Ne2+", "Kf1", "Nc3+", "Kg1", "axb6", "Qb4",
+            "Ra4", "Qxb6", "Nxd1", "h3", "Rxa2", "Kh2", "Nxf2", "Re1", "Rxe1",
+            "Qd8+", "Bf8", "Nxe1", "Bd5", "Nf3", "Ne4", "Qb8", "b5", "h4", "h5",
+            "Ne5", "Kg7", "Kg1", "Bc5+", "Kf1", "Ng3+", "Ke1", "Bb4+", "Kd1",
+            "Bb3+", "Kc1", "Ne2+", "Kb1", "Nc3+", "Kc1", "Rc2#",
+        ],
+    },
+    CinemaGame {
+        title: "Scholar's Counter-Assault",
+        subtitle: "Fast Tactical Skirmish Showcase for 3D Capture & Square-by-Square Move Animations",
+        white: "Agatha Vanguard",
+        black: "Mason Warlord",
+        moves: &[
+            "e4", "e5", "Bc4", "Nc6", "Qh5", "g6", "Qf3", "Nf6", "Ne2", "Bg7",
+            "d3", "O-O", "Bg5", "h6", "Bh4", "d6", "Nbc3", "g5", "Bg3", "Bg4",
+            "Qe3", "Nd4", "Nxd4", "exd4", "Qxd4", "Nxe4", "Qxe4", "Re8",
+        ],
+    },
 ];

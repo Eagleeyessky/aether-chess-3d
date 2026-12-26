@@ -222,16 +222,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v5.0.0
+      - name: Publish GitHub Release v5.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v5.0.0"
+          TAG="v5.1.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — 100% Pure Native Rust + wgpu (DX12/Vulkan) · ZERO Electron / ZERO WebView / ZERO Tauri!" \
-              --notes "CHIVALRY CHESS ${TAG} — Complete Pure-Native Rust + wgpu Rewrite (ZERO Electron, ZERO WebView2, ZERO Android WebView, ZERO Capacitor, ZERO Tauri, ZERO JavaScript)! Compiles directly to native Windows DirectX 12/Vulkan EXE (ChivalryChess-PC-Native.exe) and native Android ARM64 Vulkan NativeActivity APK (ChivalryChess-release.apk — same package ID & persistent keystore so Android updates IN-PLACE!). Features: (1) True GPU Apple Liquid Glass UI: 2-pass Kawase frosted blur on live 3D framebuffer + real optical edge lens refraction, RGB chromatic dispersion & convex specular glare in WGSL; (2) Sunlit Golden-Hour Chivalry Siege Valley with 4x Hardware MSAA & PCF Shadows: Agatha Knights (Royal Blue/Silver/Gold) vs Mason Order (Blackened Iron/Blood-Crimson/War-Bronze), GPU-wind billowing cloaks & courtyard banners, traveling metallic armor & blade glints, 4 trebuchets, 4 hilltop keeps, viaducts, river moat & snow-capped Alps; (3) All 5 Piece Movement Animations (incl. Square-by-Square 1-sq stepping with 90-degree Knight L-turns), 3 Visual Modes (4K 3D | HD-2D | Lichess Flat), Multi-Threaded Native Rust Alpha-Beta Chess AI, Live Lichess TV & Daily Puzzles over pure-Rust TLS, and synthesized medieval audio."
+              --title "CHIVALRY CHESS ${TAG} — Pure Native 1-to-1+ Parity (Pinch-Zoom, True HD-2D Diorama, Crisp 2D Lichess Board, 6 Modes!)" \
+              --notes "CHIVALRY CHESS ${TAG} — Major Pure-Native Rust + wgpu (DX12/Vulkan, Zero WebView) 1-to-1+ Upgrade! Fixes & Additions: (1) Full Zoom Everywhere: 2-finger pinch-to-zoom on Android, fixed mouse-wheel zoom on PC, keyboard +/-, and HUD Z-/Z+ buttons across 3D, HD-2D & Lichess; (2) TRUE Songs of Conquest HD-2D Mode: dedicated WGSL pixel-art diorama shader with crisp pixel grid, Sobel ink silhouette outlines, 4x4 ordered Bayer dithering, golden bloom, tilt-shift depth-of-field & 38-deg isometric telephoto camera; (3) TRUE Crisp Vector 2D Lichess Tournament Mode: static, zoomable 2D board with handcrafted vector Staunton pieces, a-h/1-8 coordinates, instant drag-and-drop, right-click tactical arrows, heatmap & threat radar; (4) Full 1-to-1 Pro Chess Parity: 6 Game Modes (Play vs AI, Local 2P, Lichess TV with channel selector, 10 Tactical Puzzles + Lichess Daily with Hint/Reveal/Streak, 4 Cinema GM Classics with Play/Pause/Speed, Sandbox), live Advantage Eval Thermometer Bar, Captured Pieces & Material Diff, Move History Scrubber (|< < > >| + Branch), FEN/PGN Import & Export, Zen Mode (Z), fixed capture choreography (defenders brace until impact), and zero missing Unicode glyph boxes with responsive Android high-DPI touch scaling!"
           fi
