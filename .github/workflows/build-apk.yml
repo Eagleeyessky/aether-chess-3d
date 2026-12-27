@@ -65,8 +65,12 @@ jobs:
           RC=${PIPESTATUS[0]}
           set -e
           if [ "$RC" -ne 0 ]; then
-            grep -E "error(\[E[0-9]+\])?:" /tmp/android-build.log | head -n 20 | while IFS= read -r line; do echo "::error::$line"; done
-            tail -n 15 /tmp/android-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            ERRS=$(grep -E "error(\[E[0-9]+\])?:" /tmp/android-build.log | head -n 9)
+            if [ -n "$ERRS" ]; then
+              printf "%s\n" "$ERRS" | while IFS= read -r line; do echo "::error::$line"; done
+            else
+              tail -n 9 /tmp/android-build.log | while IFS= read -r line; do echo "::error::$line"; done
+            fi
             exit "$RC"
           fi
           mkdir -p android-native/app/src/main/jniLibs/arm64-v8a
@@ -194,7 +198,12 @@ jobs:
           $rc = $LASTEXITCODE
           $out | ForEach-Object { Write-Host $_ }
           if ($rc -ne 0) {
-            $out | Select-String -Pattern "error(\[E\d+\])?:" | Select-Object -First 25 | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            $errs = $out | ForEach-Object { "$_" } | Select-String -Pattern "error(\[E\d+\])?:" | Select-Object -First 9
+            if ($errs) {
+              $errs | ForEach-Object { Write-Host "::error::$($_.Line)" }
+            } else {
+              $out | Select-Object -Last 9 | ForEach-Object { Write-Host "::error::$_" }
+            }
             exit $rc
           }
           Copy-Item "native-rs/target/release/chivalry-chess-pc.exe" "native-rs/ChivalryChess-PC-Native.exe" -Force

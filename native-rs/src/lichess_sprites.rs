@@ -5,7 +5,7 @@
 
 use tiny_skia::{
     Color as SkColor, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path,
-    PathBuilder, Pixmap, Point, RadialGradient, SpreadMode, Stroke, Transform,
+    PathBuilder, Pixmap, Point, SpreadMode, Stroke, Transform,
 };
 
 use crate::chess_core::{Color, PieceKind};
@@ -142,26 +142,14 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
         rgba(214, 158, 68, 255)
     };
 
-    // Soft studio contact drop shadow underneath pedestal
-    if let (Some(sh_path), Some(sh_grad)) = (
-        ellipse_path(128.0, 226.0, 84.0, 18.0),
-        RadialGradient::new(
-            Point::from_xy(128.0, 226.0),
-            Point::from_xy(128.0, 226.0),
-            86.0,
-            vec![
-                GradientStop::new(0.0, rgba(0, 0, 0, 108)),
-                GradientStop::new(0.65, rgba(0, 0, 0, 42)),
-                GradientStop::new(1.0, rgba(0, 0, 0, 0)),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        ),
-    ) {
-        let mut shp = Paint::default();
-        shp.shader = sh_grad;
-        shp.anti_alias = true;
-        pm.fill_path(&sh_path, &shp, FillRule::Winding, Transform::identity(), None);
+    // Soft studio contact drop shadow underneath pedestal (3 feathered concentric ellipses!)
+    for (rx, ry, alpha) in [(84.0f32, 18.0f32, 34u8), (64.0, 14.0, 44), (42.0, 9.0, 48)] {
+        if let Some(sh_path) = ellipse_path(128.0, 226.0, rx, ry) {
+            let mut shp = Paint::default();
+            shp.set_color(rgba(0, 0, 0, alpha));
+            shp.anti_alias = true;
+            pm.fill_path(&sh_path, &shp, FillRule::Winding, Transform::identity(), None);
+        }
     }
 
     match kind {
@@ -447,15 +435,21 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
         }
     }
 
-    // Convert tiny-skia premultiplied RGBA -> straight RGBA for egui::ColorImage::from_rgba_unmultiplied
+    // Convert tiny-skia premultiplied RGBA bytes -> straight RGBA for egui::ColorImage::from_rgba_unmultiplied
     let mut out = vec![0u8; (S * S * 4) as usize];
-    for (i, p) in pm.pixels().iter().enumerate() {
-        let c = p.demultiply();
-        let o = i * 4;
-        out[o] = c.red();
-        out[o + 1] = c.green();
-        out[o + 2] = c.blue();
-        out[o + 3] = c.alpha();
+    for (src, dst) in pm.data().chunks_exact(4).zip(out.chunks_exact_mut(4)) {
+        let a = src[3];
+        if a == 0 {
+            dst.copy_from_slice(&[0, 0, 0, 0]);
+        } else if a == 255 {
+            dst.copy_from_slice(src);
+        } else {
+            let af = a as u32;
+            dst[0] = ((src[0] as u32 * 255 + af / 2) / af).min(255) as u8;
+            dst[1] = ((src[1] as u32 * 255 + af / 2) / af).min(255) as u8;
+            dst[2] = ((src[2] as u32 * 255 + af / 2) / af).min(255) as u8;
+            dst[3] = a;
+        }
     }
     (S, S, out)
 }
