@@ -61,9 +61,15 @@ fn noise2(p: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (u.params.y > 1.5) {
-        // Rich Lichess Tournament Studio Backdrop (deep slate-bronze subtle radial gradient)
+        // Rich Lichess Tournament Studio Backdrop
         let r = length(in.ndc * vec2<f32>(0.8, 1.0));
         let bg = mix(vec3<f32>(0.042, 0.046, 0.056), vec3<f32>(0.018, 0.020, 0.026), clamp(r * 0.72, 0.0, 1.0));
+        return vec4<f32>(bg, 1.0);
+    }
+    if (u.params.y > 0.5 && u.params.y < 1.5) {
+        // Songs of Conquest HD-2D Deep Forest Twilight Backdrop!
+        let r = length(in.ndc * vec2<f32>(0.75, 1.0));
+        let bg = mix(vec3<f32>(0.026, 0.058, 0.056), vec3<f32>(0.008, 0.018, 0.020), clamp(r * 0.85, 0.0, 1.0));
         return vec4<f32>(bg, 1.0);
     }
     let far_p = u.inv_view_proj * vec4<f32>(in.ndc, 0.95, 1.0);
@@ -628,25 +634,99 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         textureSampleLevel(blur_tex, blur_samp, uv_b, 0.0).b
     );
 
-    // Vibrant translucent glass base (darkened slightly so crisp white text has ultra-high readability!)
+    // Vibrant translucent dark-frosted Liquid Glass base (high contrast so crisp white text is ALWAYS effortless to read!)
     let luma = dot(refracted, vec3<f32>(0.299, 0.587, 0.114));
-    let vibrant = mix(vec3<f32>(luma), refracted, 1.45) * 0.84;
+    let vibrant = mix(vec3<f32>(luma), refracted, 1.38) * 0.68;
 
     let ny = (in.local_px.y / max(1.0, in.half_size.y));
-    let top_glare = smoothstep(0.20, -0.96, ny) * 0.14;
-    let diag_sheen = pow(max(0.0, 1.0 - abs(in.local_px.x / max(1.0, in.half_size.x) * 0.6 + ny * 0.8 + 0.35)), 4.0) * 0.08;
+    let top_glare = smoothstep(0.25, -0.96, ny) * 0.14;
+    let diag_sheen = pow(max(0.0, 1.0 - abs(in.local_px.x / max(1.0, in.half_size.x) * 0.6 + ny * 0.8 + 0.35)), 4.0) * 0.06;
 
     let border_line = 1.0 - smoothstep(0.0, 1.85, edge_in);
-    let top_bias = clamp(0.68 - ny * 0.55, 0.25, 1.20);
-    let inner_rim = smoothstep(4.5, 0.5, edge_in) * 0.20 * top_bias;
+    let top_bias = clamp(0.70 - ny * 0.55, 0.28, 1.20);
+    let inner_rim = smoothstep(4.5, 0.5, edge_in) * 0.18 * top_bias;
 
-    let tint_lin = pow(max(in.tint.rgb, vec3<f32>(0.001)), vec3<f32>(2.1));
+    let tint_lin = pow(max(in.tint.rgb, vec3<f32>(0.001)), vec3<f32>(2.15));
     var col = mix(vibrant, tint_lin, in.style.y);
-    col += vec3<f32>(0.95, 0.96, 1.0) * (top_glare + diag_sheen + inner_rim * in.style.z);
-    col = mix(col, vec3<f32>(0.96, 0.97, 1.0), border_line * clamp(0.55 * top_bias * in.style.z, 0.0, 0.88));
+    col += vec3<f32>(0.95, 0.97, 1.0) * (top_glare + diag_sheen + inner_rim * in.style.z);
+    col = mix(col, vec3<f32>(0.96, 0.98, 1.0), border_line * clamp(0.58 * top_bias * in.style.z, 0.0, 0.90));
 
     let edge_aa = smoothstep(0.0, 1.2, edge_in);
-    return vec4<f32>(col, edge_aa * 0.96);
+    return vec4<f32>(col, edge_aa * 0.97);
+}
+"#;
+
+// CRISP NEAREST-NEIGHBOR SONGS OF CONQUEST HD-2D PIXEL-ART SPRITE & GROUND PLANE SHADER!
+pub const SPRITE_WGSL: &str = r#"
+struct CameraUniform {
+    view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    light_view_proj: mat4x4<f32>,
+    cam_pos: vec4<f32>,
+    sun_dir: vec4<f32>,
+    sky_top: vec4<f32>,
+    sky_mid: vec4<f32>,
+    fog_col: vec4<f32>,
+    params: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> u: CameraUniform;
+@group(0) @binding(1) var sprite_tex: texture_2d<f32>;
+@group(0) @binding(2) var sprite_samp: sampler;
+
+struct SpriteInst {
+    @location(0) pos_size: vec4<f32>, // xyz = base center world pos, w = width
+    @location(1) params: vec4<f32>,   // x = height/depth, y = mode (0=upright billboard, 1=flat ground plane), z = cam_yaw, w = alpha
+    @location(2) uv_rect: vec4<f32>,  // u0, v0, u1, v1
+};
+
+struct VsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) alpha: f32,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32, inst: SpriteInst) -> VsOut {
+    var q = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0), vec2<f32>(0.0, 1.0)
+    );
+    let c = q[vid];
+    let hw = inst.pos_size.w * 0.5;
+    let h = inst.params.x;
+    var wpos = inst.pos_size.xyz;
+
+    if (inst.params.y > 0.5) {
+        // Flat horizontal ground plane (courtyard, pixel stone chessboard, dithered shadows!)
+        let x_off = (c.x - 0.5) * inst.pos_size.w;
+        let z_off = (c.y - 0.5) * h;
+        wpos += vec3<f32>(x_off, 0.0, z_off);
+    } else {
+        // Upright camera-facing HD-2D billboard standing squarely on its tile!
+        let yaw = inst.params.z;
+        let right = vec3<f32>(cos(yaw), 0.0, -sin(yaw));
+        let x_off = (c.x - 0.5) * inst.pos_size.w;
+        let y_off = (1.0 - c.y) * h;
+        wpos += right * x_off + vec3<f32>(0.0, y_off, 0.0);
+    }
+
+    var out: VsOut;
+    out.clip_pos = u.view_proj * vec4<f32>(wpos, 1.0);
+    out.uv = vec2<f32>(
+        mix(inst.uv_rect.x, inst.uv_rect.z, c.x),
+        mix(inst.uv_rect.y, inst.uv_rect.w, c.y)
+    );
+    out.alpha = inst.params.w;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let texel = textureSampleLevel(sprite_tex, sprite_samp, in.uv, 0.0);
+    if (texel.a < 0.08) {
+        discard;
+    }
+    return vec4<f32>(texel.rgb, texel.a * in.alpha);
 }
 "#;
 

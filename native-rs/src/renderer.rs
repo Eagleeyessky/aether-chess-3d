@@ -10,7 +10,12 @@ use crate::geometry::{
     build_chivalry_world_mesh, build_orb_vfx_mesh, build_piece_mesh, build_ring_vfx_mesh,
     build_square_vfx_mesh, build_tile_mesh, InstanceRaw, MeshData, Vertex,
 };
-use crate::shaders::{BLUR_WGSL, LIQUID_GLASS_WGSL, PBR_WGSL, SHADOW_WGSL, SKY_WGSL, VFX_WGSL};
+use crate::pixel_art::{
+    build_hd2d_board_texture, build_hd2d_courtyard_texture, build_hd2d_sprite_atlas, RgbaImage,
+};
+use crate::shaders::{
+    BLUR_WGSL, LIQUID_GLASS_WGSL, PBR_WGSL, SHADOW_WGSL, SKY_WGSL, SPRITE_WGSL, VFX_WGSL,
+};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -50,6 +55,14 @@ pub struct GlassPanelInstance {
     pub tint: [f32; 4],  // rgb + glow
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+pub struct SpriteInstance {
+    pub pos_size: [f32; 4], // xyz = base center world pos, w = width
+    pub params: [f32; 4],   // x = height/depth, y = mode (0=upright billboard, 1=flat ground), z = cam_yaw, w = alpha
+    pub uv_rect: [f32; 4],  // u0, v0, u1, v1
+}
+
 struct GpuMesh {
     vbuf: wgpu::Buffer,
     ibuf: wgpu::Buffer,
@@ -85,10 +98,12 @@ pub struct FrameDrawLists {
     pub vfx_rings: Vec<InstanceRaw>,
     pub vfx_orbs: Vec<InstanceRaw>,
     pub vfx_squares: Vec<InstanceRaw>,
+    pub hd2d_shadows: Vec<SpriteInstance>,
+    pub hd2d_sprites: Vec<SpriteInstance>,
     pub glass_panels: Vec<GlassPanelInstance>,
     pub show_world: bool,
     pub show_3d_board: bool, // false in Lichess Flat 2D Vector Mode!
-    pub hd2d_pixel_size: f32, // > 0 enables Songs of Conquest HD-2D Diorama Pass!
+    pub hd2d_mode: bool,     // true in Songs of Conquest HD-2D Pixel-Art Mode!
     pub shadow_dirty: bool,
 }
 
@@ -102,10 +117,12 @@ impl FrameDrawLists {
             vfx_rings: Vec::with_capacity(32),
             vfx_orbs: Vec::with_capacity(64),
             vfx_squares: Vec::with_capacity(96),
+            hd2d_shadows: Vec::with_capacity(48),
+            hd2d_sprites: Vec::with_capacity(128),
             glass_panels: Vec::with_capacity(20),
             show_world: true,
             show_3d_board: true,
-            hd2d_pixel_size: 0.0,
+            hd2d_mode: false,
             shadow_dirty: false,
         }
     }
@@ -123,9 +140,18 @@ pub struct GpuRenderer {
     sky_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     pbr_pipeline: wgpu::RenderPipeline,
+    sprite_ground_pipeline: wgpu::RenderPipeline,
+    sprite_billboard_pipeline: wgpu::RenderPipeline,
     vfx_pipeline: wgpu::RenderPipeline,
     blur_pipeline: wgpu::RenderPipeline,
     glass_pipeline: wgpu::RenderPipeline,
+
+    // HD-2D Nearest-Neighbor Pixel-Art Bindings & Buffers
+    hd2d_courtyard_bg: wgpu::BindGroup,
+    hd2d_board_bg: wgpu::BindGroup,
+    hd2d_atlas_bg: wgpu::BindGroup,
+    hd2d_static_ground_buf: wgpu::Buffer,
+    sprite_inst_buf: wgpu::Buffer,
 
     // Shared Camera & Shadow Bindings
     cam_buf: wgpu::Buffer,
@@ -454,6 +480,199 @@ impl GpuRenderer {
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
             ],
         };
+        let sprite_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<SpriteInstance>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &[
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+            ],
+        };
+
+        let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("nearest_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let sprite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sprite_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sprite_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(SPRITE_WGSL.into()),
+        });
+        let sprite_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sprite_pl"),
+            bind_group_layouts: &[&sprite_bgl],
+            push_constant_ranges: &[],
+        });
+        let sprite_ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprite_ground_pipe"),
+            layout: Some(&sprite_pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &sprite_mod,
+                entry_point: "vs_main",
+                buffers: &[sprite_layout.clone()],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sprite_mod,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: msaa_samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+        let sprite_billboard_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprite_billboard_pipe"),
+            layout: Some(&sprite_pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &sprite_mod,
+                entry_point: "vs_main",
+                buffers: &[sprite_layout],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sprite_mod,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: msaa_samples,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+            cache: None,
+        });
+
+        let upload_rgba = |img: &RgbaImage, label: &str| -> wgpu::BindGroup {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: img.width, height: img.height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &img.data,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(img.width * 4),
+                    rows_per_image: Some(img.height),
+                },
+                wgpu::Extent3d { width: img.width, height: img.height, depth_or_array_layers: 1 },
+            );
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &sprite_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: cam_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&nearest_sampler) },
+                ],
+            })
+        };
+        let hd2d_courtyard_bg = upload_rgba(&build_hd2d_courtyard_texture(), "hd2d_courtyard");
+        let hd2d_board_bg = upload_rgba(&build_hd2d_board_texture(), "hd2d_board");
+        let hd2d_atlas_bg = upload_rgba(&build_hd2d_sprite_atlas(), "hd2d_atlas");
+        let hd2d_static_ground_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hd2d_static_ground"),
+            contents: bytemuck::cast_slice(&[
+                // 0: 26x26 Songs of Conquest Courtyard Clearing
+                SpriteInstance {
+                    pos_size: [0.0, -0.025, 0.0, 26.0],
+                    params: [26.0, 1.0, 0.0, 1.0],
+                    uv_rect: [0.0, 0.0, 1.0, 1.0],
+                },
+                // 1: 10x10 Hand-Crafted 640x640 Stone Flagstone Chessboard (exact 1.0 unit per square!)
+                SpriteInstance {
+                    pos_size: [0.0, 0.004, 0.0, 10.0],
+                    params: [10.0, 1.0, 0.0, 1.0],
+                    uv_rect: [0.0, 0.0, 1.0, 1.0],
+                },
+            ]),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let sprite_inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hd2d_sprites"),
+            size: (std::mem::size_of::<SpriteInstance>() * 256) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
 
         // Compile all 6 WGSL Shaders & Pipelines
         let sky_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -814,9 +1033,16 @@ impl GpuRenderer {
             sky_pipeline,
             shadow_pipeline,
             pbr_pipeline,
+            sprite_ground_pipeline,
+            sprite_billboard_pipeline,
             vfx_pipeline,
             blur_pipeline,
             glass_pipeline,
+            hd2d_courtyard_bg,
+            hd2d_board_bg,
+            hd2d_atlas_bg,
+            hd2d_static_ground_buf,
+            sprite_inst_buf,
             cam_buf,
             cam_bg,
             shadow_view,
@@ -1086,14 +1312,22 @@ impl GpuRenderer {
                     1.0 / self.config.width.max(1) as f32,
                     1.0 / self.config.height.max(1) as f32,
                 ],
-                offset: if lists.hd2d_pixel_size > 0.5 {
-                    lists.hd2d_pixel_size
-                } else {
-                    0.0
-                },
-                mode: if lists.hd2d_pixel_size > 0.5 { 1.0 } else { 0.0 },
+                offset: 0.0,
+                mode: 0.0,
             }),
         );
+        // Pack HD-2D ground shadows + upright pixel-art sprites into one buffer upload!
+        let mut all_sprites: Vec<SpriteInstance> = Vec::with_capacity(lists.hd2d_shadows.len() + lists.hd2d_sprites.len());
+        let off_sh = 0u32;
+        all_sprites.extend_from_slice(&lists.hd2d_shadows);
+        let cnt_sh = lists.hd2d_shadows.len() as u32;
+        let off_sp = all_sprites.len() as u32;
+        all_sprites.extend_from_slice(&lists.hd2d_sprites);
+        let cnt_sp = lists.hd2d_sprites.len() as u32;
+        if !all_sprites.is_empty() {
+            let cap = all_sprites.len().min(256);
+            self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&all_sprites[..cap]));
+        }
         self.queue.write_buffer(
             &self.screen_info_buf,
             0,
@@ -1111,8 +1345,8 @@ impl GpuRenderer {
             label: Some("chivalry_encoder"),
         });
 
-        // PASS 1: On-Demand Directional Shadow Depth Map (skip in pure 2D Lichess mode!)
-        if lists.show_3d_board && (!self.shadow_initialized || lists.shadow_dirty) {
+        // PASS 1: On-Demand Directional Shadow Depth Map (3D mode only!)
+        if lists.show_3d_board && !lists.hd2d_mode && (!self.shadow_initialized || lists.shadow_dirty) {
             self.shadow_initialized = true;
             let mut sp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow_pass"),
@@ -1182,8 +1416,51 @@ impl GpuRenderer {
             rp.set_bind_group(0, &self.cam_bg, &[]);
             rp.draw(0..3, 0..1);
 
-            // 2b. PBR World + Board + Agatha & Mason Warriors (skipped in pure 2D Lichess mode!)
-            if lists.show_3d_board {
+            // 2b. Either True Songs-of-Conquest HD-2D Pixel-Art Diorama OR Full 4K 3D Sunlit Siege Valley!
+            if lists.show_3d_board && lists.hd2d_mode {
+                // Draw 1024x1024 Pixel Courtyard + 640x640 Chiseled Pixel Stone Chessboard
+                rp.set_pipeline(&self.sprite_ground_pipeline);
+                rp.set_vertex_buffer(0, self.hd2d_static_ground_buf.slice(..));
+                rp.set_bind_group(0, &self.hd2d_courtyard_bg, &[]);
+                rp.draw(0..6, 0..1);
+                rp.set_bind_group(0, &self.hd2d_board_bg, &[]);
+                rp.draw(0..6, 1..2);
+
+                // Draw Crisp Pixel-Dithered Ground Shadows underneath all warriors
+                if cnt_sh > 0 {
+                    rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
+                    rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
+                    rp.draw(0..6, off_sh..(off_sh + cnt_sh).min(256));
+                }
+
+                // Draw Additive Tactical Overlays (Last Move, Legal Orbs, Selection Rune, Check Pulse, Sparks!)
+                rp.set_pipeline(&self.vfx_pipeline);
+                rp.set_bind_group(0, &self.cam_bg, &[]);
+                rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                if cnt_sqs > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, off_sqs..(off_sqs + cnt_sqs));
+                }
+                if cnt_rings > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, off_rings..(off_rings + cnt_rings));
+                }
+                if cnt_orbs > 0 {
+                    rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
+                }
+
+                // Draw ALL 32 Animated 64x88 Pixel-Art Warriors + Surrounding Castle Keeps, Pines, Tents & Flames!
+                if cnt_sp > 0 {
+                    rp.set_pipeline(&self.sprite_billboard_pipeline);
+                    rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
+                    rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
+                    rp.draw(0..6, off_sp..(off_sp + cnt_sp).min(256));
+                }
+            } else if lists.show_3d_board {
                 rp.set_pipeline(&self.pbr_pipeline);
                 rp.set_bind_group(0, &self.pbr_bg, &[]);
 

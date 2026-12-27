@@ -4,6 +4,8 @@ pub mod board2d;
 pub mod chess_core;
 pub mod geometry;
 pub mod lichess;
+pub mod lichess_sprites;
+pub mod pixel_art;
 pub mod renderer;
 pub mod shaders;
 

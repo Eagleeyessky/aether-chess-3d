@@ -222,16 +222,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v5.1.0
+      - name: Publish GitHub Release v5.2.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v5.1.0"
+          TAG="v5.2.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — Pure Native 1-to-1+ Parity (Pinch-Zoom, True HD-2D Diorama, Crisp 2D Lichess Board, 6 Modes!)" \
-              --notes "CHIVALRY CHESS ${TAG} — Major Pure-Native Rust + wgpu (DX12/Vulkan, Zero WebView) 1-to-1+ Upgrade! Fixes & Additions: (1) Full Zoom Everywhere: 2-finger pinch-to-zoom on Android, fixed mouse-wheel zoom on PC, keyboard +/-, and HUD Z-/Z+ buttons across 3D, HD-2D & Lichess; (2) TRUE Songs of Conquest HD-2D Mode: dedicated WGSL pixel-art diorama shader with crisp pixel grid, Sobel ink silhouette outlines, 4x4 ordered Bayer dithering, golden bloom, tilt-shift depth-of-field & 38-deg isometric telephoto camera; (3) TRUE Crisp Vector 2D Lichess Tournament Mode: static, zoomable 2D board with handcrafted vector Staunton pieces, a-h/1-8 coordinates, instant drag-and-drop, right-click tactical arrows, heatmap & threat radar; (4) Full 1-to-1 Pro Chess Parity: 6 Game Modes (Play vs AI, Local 2P, Lichess TV with channel selector, 10 Tactical Puzzles + Lichess Daily with Hint/Reveal/Streak, 4 Cinema GM Classics with Play/Pause/Speed, Sandbox), live Advantage Eval Thermometer Bar, Captured Pieces & Material Diff, Move History Scrubber (|< < > >| + Branch), FEN/PGN Import & Export, Zen Mode (Z), fixed capture choreography (defenders brace until impact), and zero missing Unicode glyph boxes with responsive Android high-DPI touch scaling!"
+              --title "CHIVALRY CHESS ${TAG} — Exact 1-to-1 Direct Pure-Native Port (v4.3.0 Songs-of-Conquest Pixel Art, 256px Bézier Lichess Sprites & High-Contrast Liquid Glass HUD!)" \
+              --notes "CHIVALRY CHESS ${TAG} — Exact 1-to-1 Pure-Native Rust + wgpu Direct Port of v4.3.0 (ZERO WebView / ZERO Electron / ZERO Tauri / ZERO JS)! Directly ported verbatim from v4.3.0: (1) Exact Songs of Conquest HD-2D Pixel-Art Engine: all 12 handcrafted 64x88 4-frame animated historical warriors (Western Infantry, Corsair Pirate with skull tricorne & cutlass, Fortress Tower, Scythed War Chariot, Mounted Knight, Steppe Cossack, Priest, Dark Inquisitor, Queen, Khatun, King, Ottoman Sultan) + 640x640 chiseled stone flagstone chessboard with moss & arcane runes + 1024x1024 courtyard clearing with castle moat & Agatha/Mason bridges + pixel Agatha Keep, Mason Ottoman Palace, pines, tents, animated braziers & banners rendered razor-crisp with NearestFilter in wgpu; (2) Exact Lichess 2D Mode: verbatim tiny-skia port of v4.3.0's 256x256 anti-aliased Bézier Grandmaster Staunton pieces on a static zoomable tournament board with coordinates, drag-and-drop, right-click arrows & heatmap; (3) Exact v4.3.0 Readable Liquid Glass HUD: high-contrast dark frosted glass capsules, spacious 13.5px typography, non-overlapping 3-wing top bar & compact 6-button bottom dock with expandable Armory Shelf (More...)."
           fi

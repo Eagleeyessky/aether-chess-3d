@@ -1,6 +1,39 @@
-use egui::{Color32, FontId, Pos2, Rect, Rounding, Sense, Shape, Stroke, Vec2};
+use egui::{Color32, FontId, Pos2, Rect, Rounding, Sense, Shape, Stroke, TextureHandle, Vec2};
 
 use crate::chess_core::{make_sq, sq_file, sq_rank, Board, ChessMove, Color, PieceKind};
+use crate::lichess_sprites::generate_lichess_piece_rgba;
+
+pub struct LichessPieceAtlas {
+    pub textures: [TextureHandle; 12], // color * 6 + kind
+}
+
+impl LichessPieceAtlas {
+    pub fn build(ctx: &egui::Context) -> Self {
+        let mut vec = Vec::with_capacity(12);
+        for color in [Color::White, Color::Black] {
+            for kind in [
+                PieceKind::Pawn,
+                PieceKind::Knight,
+                PieceKind::Bishop,
+                PieceKind::Rook,
+                PieceKind::Queen,
+                PieceKind::King,
+            ] {
+                let (w, h, rgba) = generate_lichess_piece_rgba(kind, color);
+                let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                let name = format!("lichess_{:?}_{:?}", color, kind);
+                vec.push(ctx.load_texture(name, img, egui::TextureOptions::LINEAR));
+            }
+        }
+        Self {
+            textures: vec.try_into().ok().expect("12 lichess textures"),
+        }
+    }
+
+    pub fn get(&self, color: Color, kind: PieceKind) -> &TextureHandle {
+        &self.textures[(color as usize) * 6 + (kind as usize)]
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Arrow2D {
@@ -32,6 +65,7 @@ pub enum Board2DAction {
 
 pub struct Board2DState<'a> {
     pub board: &'a Board,
+    pub atlas: &'a LichessPieceAtlas,
     pub orientation: Color,
     pub theme_idx: usize,
     pub board_zoom: f32, // 0.60 .. 1.30
@@ -105,184 +139,27 @@ fn screen_to_sq(rect: Rect, sq_size: f32, orientation: Color, pos: Pos2) -> Opti
     Some(make_sq(file, rank))
 }
 
-// Render crisp, unmistakable handcrafted Staunton 2D tournament pieces using vector polygons!
-// Zero font dependencies, razor-sharp at any DPI/zoom, Agatha Royal Blue/Ivory vs Mason Crimson/Obsidian accents!
-pub fn draw_vector_piece(
+pub fn draw_lichess_sprite(
     painter: &egui::Painter,
+    atlas: &LichessPieceAtlas,
     center: Pos2,
     size: f32,
     kind: PieceKind,
     color: Color,
     lifted: bool,
 ) {
-    let s = size * 0.44;
-    let is_w = color == Color::White;
-
-    let fill = if is_w {
-        Color32::from_rgb(248, 246, 240)
-    } else {
-        Color32::from_rgb(34, 38, 48)
-    };
-    let shade = if is_w {
-        Color32::from_rgb(208, 214, 226)
-    } else {
-        Color32::from_rgb(18, 20, 26)
-    };
-    let accent = if is_w {
-        Color32::from_rgb(42, 108, 214) // Agatha Cobalt
-    } else {
-        Color32::from_rgb(204, 42, 52) // Mason Crimson
-    };
-    let gold = Color32::from_rgb(236, 186, 68);
-    let outline = if is_w {
-        Color32::from_rgb(24, 28, 38)
-    } else {
-        Color32::from_rgb(232, 224, 206)
-    };
-    let stroke = Stroke::new((size * 0.032).clamp(1.2, 2.8), outline);
-    let inner_stroke = Stroke::new((size * 0.022).clamp(1.0, 2.0), outline);
-
-    let pt = |x: f32, y: f32| Pos2::new(center.x + x * s, center.y + y * s);
-    let poly = |pts: &[(f32, f32)], col: Color32, st: Stroke| {
-        let v: Vec<Pos2> = pts.iter().map(|&(x, y)| pt(x, y)).collect();
-        painter.add(Shape::convex_polygon(v, col, st));
-    };
-
-    // Soft grounded drop shadow
-    let sh_off = if lifted { s * 0.22 } else { s * 0.08 };
-    painter.circle_filled(
-        Pos2::new(center.x, center.y + s * 0.78 + sh_off),
-        s * 0.68,
-        Color32::from_rgba_unmultiplied(0, 0, 0, if lifted { 92 } else { 58 }),
+    let draw_sz = if lifted { size * 1.12 } else { size * 0.96 };
+    let rect = Rect::from_center_size(
+        Pos2::new(center.x, center.y - if lifted { size * 0.06 } else { 0.0 }),
+        Vec2::splat(draw_sz),
     );
-
-    // Universal sculpted Staunton pedestal base (all pieces)
-    let base_rect = Rect::from_min_max(pt(-0.68, 0.56), pt(0.68, 0.84));
-    painter.rect(base_rect, Rounding::same(s * 0.16), fill, stroke);
-    let trim_rect = Rect::from_min_max(pt(-0.58, 0.44), pt(0.58, 0.60));
-    painter.rect(trim_rect, Rounding::same(s * 0.10), accent, inner_stroke);
-
-    match kind {
-        PieceKind::Pawn => {
-            // Pedestal body + flared collar + round helm sphere
-            poly(
-                &[(-0.46, 0.46), (-0.22, -0.16), (0.22, -0.16), (0.46, 0.46)],
-                fill,
-                stroke,
-            );
-            let collar = Rect::from_min_max(pt(-0.32, -0.22), pt(0.32, -0.06));
-            painter.rect(collar, Rounding::same(s * 0.08), gold, inner_stroke);
-            painter.circle(pt(0.0, -0.44), s * 0.30, fill, stroke);
-            painter.circle_filled(pt(-0.08, -0.52), s * 0.09, shade);
-        }
-        PieceKind::Rook => {
-            // Fortified Tower Shaft + 3 Crenellated Battlements
-            poly(
-                &[(-0.44, 0.46), (-0.36, -0.34), (0.36, -0.34), (0.44, 0.46)],
-                fill,
-                stroke,
-            );
-            let crown = Rect::from_min_max(pt(-0.50, -0.56), pt(0.50, -0.30));
-            painter.rect(crown, Rounding::same(s * 0.06), fill, stroke);
-            // 3 Distinct Merlon Turrets
-            for mx in [-0.50f32, -0.15, 0.22] {
-                let m = Rect::from_min_max(pt(mx, -0.82), pt(mx + 0.28, -0.52));
-                painter.rect(m, Rounding::same(s * 0.04), fill, stroke);
-            }
-            // Faction arched gate emblem
-            let gate = Rect::from_min_max(pt(-0.15, 0.02), pt(0.15, 0.40));
-            painter.rect(gate, Rounding::same(s * 0.12), accent, inner_stroke);
-            painter.line_segment([pt(-0.34, -0.24), pt(0.34, -0.24)], Stroke::new(s * 0.08, gold));
-        }
-        PieceKind::Knight => {
-            // Iconic Sculpted Warhorse Neck, Snout, Mane & Ear!
-            poly(
-                &[(-0.46, 0.46), (-0.42, -0.18), (-0.12, -0.72), (0.28, -0.62), (0.46, 0.46)],
-                fill,
-                stroke,
-            );
-            // Horse head / muzzle facing left (classic Staunton!)
-            poly(
-                &[(-0.62, -0.02), (-0.54, -0.26), (-0.10, -0.68), (0.16, -0.34), (-0.28, 0.08)],
-                fill,
-                stroke,
-            );
-            // Pointed ear & flowing faction mane crest
-            poly(&[(-0.22, -0.60), (-0.06, -0.90), (0.12, -0.60)], accent, inner_stroke);
-            poly(&[(0.06, -0.58), (0.34, -0.44), (0.44, 0.24), (0.16, 0.24)], accent, inner_stroke);
-            // Crisp Horse Eye + Golden Bridle
-            painter.circle_filled(pt(-0.24, -0.34), s * 0.075, outline);
-            painter.line_segment([pt(-0.54, -0.08), pt(-0.14, -0.22)], Stroke::new(s * 0.07, gold));
-        }
-        PieceKind::Bishop => {
-            // Tall Cleft Mitre + Diagonal Slash + Finial Orb!
-            poly(
-                &[(-0.42, 0.46), (-0.24, -0.08), (0.24, -0.08), (0.42, 0.46)],
-                fill,
-                stroke,
-            );
-            // Bulbous pointed mitre head
-            poly(
-                &[(-0.34, -0.06), (-0.38, -0.36), (0.0, -0.78), (0.38, -0.36), (0.34, -0.06)],
-                fill,
-                stroke,
-            );
-            // Iconic diagonal mitre cleft + cross
-            painter.line_segment(
-                [pt(0.06, -0.54), pt(0.32, -0.22)],
-                Stroke::new((size * 0.055).clamp(2.0, 4.5), accent),
-            );
-            painter.line_segment([pt(0.0, -0.46), pt(0.0, -0.18)], Stroke::new(s * 0.075, gold));
-            painter.line_segment([pt(-0.14, -0.34), pt(0.14, -0.34)], Stroke::new(s * 0.075, gold));
-            painter.circle(pt(0.0, -0.84), s * 0.12, gold, inner_stroke);
-        }
-        PieceKind::Queen => {
-            // Royal Gown + 5-Point Spired Coronet + 5 Crown Jewels!
-            poly(
-                &[(-0.46, 0.46), (-0.30, -0.18), (0.30, -0.18), (0.46, 0.46)],
-                fill,
-                stroke,
-            );
-            let spikes = [
-                (-0.56f32, -0.62f32),
-                (-0.28, -0.78),
-                (0.0, -0.84),
-                (0.28, -0.78),
-                (0.56, -0.62),
-            ];
-            for &(sx, sy) in &spikes {
-                poly(&[(sx * 0.55, -0.14), (sx, sy), (sx * 0.25, -0.14)], fill, stroke);
-            }
-            // Crown headband
-            let band = Rect::from_min_max(pt(-0.38, -0.24), pt(0.38, -0.08));
-            painter.rect(band, Rounding::same(s * 0.06), gold, inner_stroke);
-            // 5 Jewels atop spikes
-            for &(sx, sy) in &spikes {
-                painter.circle(pt(sx, sy), s * 0.095, accent, inner_stroke);
-            }
-            painter.circle(pt(0.0, 0.14), s * 0.12, accent, inner_stroke);
-        }
-        PieceKind::King => {
-            // Broad Imperial Shoulders + Closed Sovereign Crown + Iconic Tall Cross!
-            poly(
-                &[(-0.48, 0.46), (-0.36, -0.16), (0.36, -0.16), (0.48, 0.46)],
-                fill,
-                stroke,
-            );
-            // Twin rounded sovereign crown lobes
-            painter.circle(pt(-0.24, -0.34), s * 0.28, fill, stroke);
-            painter.circle(pt(0.24, -0.34), s * 0.28, fill, stroke);
-            let center_crown = Rect::from_min_max(pt(-0.22, -0.58), pt(0.22, -0.14));
-            painter.rect(center_crown, Rounding::same(s * 0.08), accent, inner_stroke);
-            let band = Rect::from_min_max(pt(-0.42, -0.22), pt(0.42, -0.06));
-            painter.rect(band, Rounding::same(s * 0.06), gold, inner_stroke);
-            // Bold Royal Cross on Top (unmistakable King silhouette!)
-            let v_bar = Rect::from_min_max(pt(-0.08, -0.96), pt(0.08, -0.52));
-            let h_bar = Rect::from_min_max(pt(-0.26, -0.84), pt(0.26, -0.68));
-            painter.rect(v_bar, Rounding::same(s * 0.03), gold, inner_stroke);
-            painter.rect(h_bar, Rounding::same(s * 0.03), gold, inner_stroke);
-        }
-    }
+    let tex = atlas.get(color, kind);
+    painter.image(
+        tex.id(),
+        rect,
+        Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
 }
 
 pub fn render_lichess_board_2d(
@@ -476,7 +353,7 @@ pub fn render_lichess_board_2d(
                     sq_file(sq) as f32,
                     sq_rank(sq) as f32,
                 );
-                draw_vector_piece(&painter, c, sq_size, p.kind, p.color, false);
+                draw_lichess_sprite(&painter, state.atlas, c, sq_size, p.kind, p.color, false);
             }
 
             // 4. Animating Pieces (and captured defenders bracing until impact!)
@@ -490,7 +367,7 @@ pub fn render_lichess_board_2d(
                             sq_file(a.captured_sq) as f32,
                             sq_rank(a.captured_sq) as f32,
                         );
-                        draw_vector_piece(&painter, cc, sq_size, ck, a.captured_color, false);
+                        draw_lichess_sprite(&painter, state.atlas, cc, sq_size, ck, a.captured_color, false);
                     }
                 }
                 let pos = sq_to_screen(
@@ -500,7 +377,7 @@ pub fn render_lichess_board_2d(
                     a.board_pos[0],
                     a.board_pos[1],
                 );
-                draw_vector_piece(&painter, pos, sq_size * a.scale, a.kind, a.color, true);
+                draw_lichess_sprite(&painter, state.atlas, pos, sq_size * a.scale, a.kind, a.color, true);
             }
 
             // 5. Tactical Arrows (Right-Click Drag!)
@@ -555,7 +432,7 @@ pub fn render_lichess_board_2d(
                             Stroke::new(3.0, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
                         );
                     }
-                    draw_vector_piece(&painter, dpos, sq_size * 1.12, p.kind, p.color, true);
+                    draw_lichess_sprite(&painter, state.atlas, dpos, sq_size, p.kind, p.color, true);
                 }
             }
 

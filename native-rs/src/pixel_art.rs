@@ -1,0 +1,1484 @@
+// DIRECT 1-TO-1 PORT OF v4.3.0 src/scene/pixelSprites.js + src/scene/pixelBoard.js!
+// Hand-crafted 64x88 4-frame historical Songs-of-Conquest HD-2D pixel-art warriors,
+// 640x640 chiseled stone flagstone board, 1024x1024 courtyard + moat + faction causeways,
+// and pixel diorama props (Agatha Gatehouse Keep, Mason Ottoman Palace, Pines, Oaks, Tents, Trebuchets, Flames, Banners)!
+
+use crate::chess_core::{Color, PieceKind};
+
+pub struct RgbaImage {
+    pub width: u32,
+    pub height: u32,
+    pub data: Vec<u8>,
+}
+
+impl RgbaImage {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            data: vec![0u8; (width * height * 4) as usize],
+        }
+    }
+
+    #[inline]
+    pub fn px(&mut self, x: i32, y: i32, col: [u8; 4]) {
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return;
+        }
+        let idx = ((y as u32 * self.width + x as u32) * 4) as usize;
+        if col[3] == 255 {
+            self.data[idx..idx + 4].copy_from_slice(&col);
+        } else if col[3] > 0 {
+            let a = col[3] as u32;
+            let inv = 255 - a;
+            self.data[idx] = ((col[0] as u32 * a + self.data[idx] as u32 * inv) / 255) as u8;
+            self.data[idx + 1] = ((col[1] as u32 * a + self.data[idx + 1] as u32 * inv) / 255) as u8;
+            self.data[idx + 2] = ((col[2] as u32 * a + self.data[idx + 2] as u32 * inv) / 255) as u8;
+            self.data[idx + 3] = (self.data[idx + 3] as u32 + ((255 - self.data[idx + 3] as u32) * a) / 255) as u8;
+        }
+    }
+
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, col: [u8; 4]) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        for dy in 0..h {
+            for dx in 0..w {
+                self.px(x + dx, y + dy, col);
+            }
+        }
+    }
+
+    #[inline]
+    pub fn hline(&mut self, x: i32, y: i32, len: i32, col: [u8; 4]) {
+        self.rect(x, y, len, 1, col);
+    }
+
+    #[inline]
+    pub fn vline(&mut self, x: i32, y: i32, len: i32, col: [u8; 4]) {
+        self.rect(x, y, 1, len, col);
+    }
+
+    pub fn cyl_bar(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        hi: [u8; 4],
+        mid_hi: [u8; 4],
+        mid: [u8; 4],
+        shade: [u8; 4],
+        deep: [u8; 4],
+    ) {
+        if w <= 0 {
+            return;
+        }
+        for i in 0..w {
+            let t = if w > 1 { i as f32 / (w - 1) as f32 } else { 0.5 };
+            let dither = ((x + i + y) & 1) == 0;
+            let col = if t < 0.16 {
+                hi
+            } else if t < 0.28 {
+                if dither { hi } else { mid_hi }
+            } else if t < 0.48 {
+                mid_hi
+            } else if t < 0.60 {
+                if dither { mid_hi } else { mid }
+            } else if t < 0.78 {
+                mid
+            } else if t < 0.88 {
+                if dither { mid } else { shade }
+            } else if t < 0.95 {
+                shade
+            } else {
+                deep
+            };
+            self.px(x + i, y, col);
+        }
+    }
+
+    pub fn cloth_bar(
+        &mut self,
+        x: i32,
+        y: i32,
+        w: i32,
+        hi: [u8; 4],
+        mid: [u8; 4],
+        dark: [u8; 4],
+        fold_phase: f32,
+    ) {
+        if w <= 0 {
+            return;
+        }
+        for i in 0..w {
+            let t = if w > 1 { i as f32 / (w - 1) as f32 } else { 0.5 };
+            let wave = ((i as f32) * 0.65 + fold_phase).sin();
+            let dither = ((x + i + y) & 1) == 0;
+            let col = if t < 0.22 || wave > 0.55 {
+                if dither { hi } else { mid }
+            } else if t > 0.78 || wave < -0.45 || (t > 0.62 && !dither) {
+                dark
+            } else {
+                mid
+            };
+            self.px(x + i, y, col);
+        }
+    }
+
+    pub fn apply_outline(&mut self, outline: [u8; 4]) {
+        let w = self.width as i32;
+        let h = self.height as i32;
+        let src = self.data.clone();
+        let is_opaque = |x: i32, y: i32| -> bool {
+            if x < 0 || y < 0 || x >= w || y >= h {
+                return false;
+            }
+            src[((y * w + x) * 4 + 3) as usize] > 24
+        };
+        for y in 0..h {
+            for x in 0..w {
+                let idx = ((y * w + x) * 4) as usize;
+                if src[idx + 3] > 24 {
+                    continue;
+                }
+                if is_opaque(x - 1, y)
+                    || is_opaque(x + 1, y)
+                    || is_opaque(x, y - 1)
+                    || is_opaque(x, y + 1)
+                {
+                    self.data[idx..idx + 4].copy_from_slice(&outline);
+                }
+            }
+        }
+    }
+
+    pub fn blit(&mut self, src: &RgbaImage, ox: u32, oy: u32) {
+        for y in 0..src.height {
+            if oy + y >= self.height {
+                break;
+            }
+            let sw = src.width.min(self.width.saturating_sub(ox));
+            let s_off = (y * src.width * 4) as usize;
+            let d_off = (((oy + y) * self.width + ox) * 4) as usize;
+            let len = (sw * 4) as usize;
+            self.data[d_off..d_off + len].copy_from_slice(&src.data[s_off..s_off + len]);
+        }
+    }
+}
+
+#[inline]
+const fn hex(v: u32) -> [u8; 4] {
+    [((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8, 255]
+}
+
+#[inline]
+const fn hexa(v: u32, a: u8) -> [u8; 4] {
+    [((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8, a]
+}
+
+struct SeededRng(u64);
+impl SeededRng {
+    fn new(seed: u64) -> Self {
+        Self(seed.max(1) % 2147483647)
+    }
+    fn next(&mut self) -> f32 {
+        self.0 = (self.0 * 16807) % 2147483647;
+        (self.0 - 1) as f32 / 2147483646.0
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Pal {
+    spec: [u8; 4],
+    hi: [u8; 4],
+    mid_hi: [u8; 4],
+    mid: [u8; 4],
+    shade: [u8; 4],
+    deep: [u8; 4],
+    cloth_h: [u8; 4],
+    cloth: [u8; 4],
+    cloth_d: [u8; 4],
+    gold_s: [u8; 4],
+    gold_hi: [u8; 4],
+    gold: [u8; 4],
+    gold_d: [u8; 4],
+    steel_h: [u8; 4],
+    steel: [u8; 4],
+    steel_d: [u8; 4],
+    skin_h: [u8; 4],
+    skin: [u8; 4],
+    skin_d: [u8; 4],
+    wood_h: [u8; 4],
+    wood: [u8; 4],
+    wood_d: [u8; 4],
+    fur_h: [u8; 4],
+    fur: [u8; 4],
+    fur_d: [u8; 4],
+    gem_hi: [u8; 4],
+    gem: [u8; 4],
+    gem_d: [u8; 4],
+    outline: [u8; 4],
+}
+
+const PAL_WHITE: Pal = Pal {
+    spec: hex(0xffffff),
+    hi: hex(0xe6ecf5),
+    mid_hi: hex(0xc8d4e6),
+    mid: hex(0x99aac4),
+    shade: hex(0x63738f),
+    deep: hex(0x343f54),
+    cloth_h: hex(0x3e84f5),
+    cloth: hex(0x184fb8),
+    cloth_d: hex(0x0d2c6e),
+    gold_s: hex(0xfff3ad),
+    gold_hi: hex(0xf4c549),
+    gold: hex(0xc98d24),
+    gold_d: hex(0x784c12),
+    steel_h: hex(0xedf4ff),
+    steel: hex(0xa5b8d1),
+    steel_d: hex(0x566782),
+    skin_h: hex(0xf7cfb0),
+    skin: hex(0xdfa883),
+    skin_d: hex(0xa87354),
+    wood_h: hex(0xb8824d),
+    wood: hex(0x855730),
+    wood_d: hex(0x523319),
+    fur_h: hex(0xf2e8d5),
+    fur: hex(0xcbbba2),
+    fur_d: hex(0x8a7c69),
+    gem_hi: hex(0xd6f4ff),
+    gem: hex(0x38b6ff),
+    gem_d: hex(0x105e9c),
+    outline: hex(0x0d111c),
+};
+
+const PAL_BLACK: Pal = Pal {
+    spec: hex(0xffe6e8),
+    hi: hex(0x686e7d),
+    mid_hi: hex(0x464b59),
+    mid: hex(0x2c303b),
+    shade: hex(0x1a1c24),
+    deep: hex(0x0c0d12),
+    cloth_h: hex(0xe62e3a),
+    cloth: hex(0xa8121c),
+    cloth_d: hex(0x5e0810),
+    gold_s: hex(0xffe29e),
+    gold_hi: hex(0xe8983c),
+    gold: hex(0xb56320),
+    gold_d: hex(0x612f0f),
+    steel_h: hex(0xd8e2f2),
+    steel: hex(0x788296),
+    steel_d: hex(0x3c4252),
+    skin_h: hex(0xe8ba96),
+    skin: hex(0xc48e68),
+    skin_d: hex(0x8a5a3c),
+    wood_h: hex(0x9c683c),
+    wood: hex(0x6b4222),
+    wood_d: hex(0x3d2412),
+    fur_h: hex(0x5c4236),
+    fur: hex(0x3b2820),
+    fur_d: hex(0x211511),
+    gem_hi: hex(0xffd6da),
+    gem: hex(0xff2a3c),
+    gem_d: hex(0x940c1a),
+    outline: hex(0x06070c),
+};
+
+fn draw_gem(p: &mut RgbaImage, cx: i32, cy: i32, r: i32, pal: &Pal, f: usize) {
+    p.rect(cx - r, cy - r, r * 2 + 1, r * 2 + 1, pal.gem_d);
+    if r >= 1 {
+        p.rect(cx - r + 1, cy - r + 1, (r * 2 - 1).max(1), (r * 2 - 1).max(1), pal.gem);
+    }
+    p.px(cx - (r - 1).max(0), cy - (r - 1).max(0), pal.gem_hi);
+    if f == 1 {
+        p.px(cx, cy - r - 1, pal.spec);
+        p.px(cx - r - 1, cy, pal.gem_hi);
+        p.px(cx + r + 1, cy, pal.gem_hi);
+    }
+}
+
+fn draw_face(p: &mut RgbaImage, cx: i32, y_top: i32, pal: &Pal, beard: bool, mustache: bool, eye_patch: bool) {
+    p.rect(cx - 5, y_top, 10, 9, pal.skin);
+    p.rect(cx - 5, y_top, 3, 8, pal.skin_h);
+    p.rect(cx + 3, y_top, 2, 9, pal.skin_d);
+    p.px(cx - 2, y_top + 3, hex(0x17151c));
+    p.px(cx + 2, y_top + 3, hex(0x17151c));
+    if eye_patch {
+        p.rect(cx + 1, y_top + 2, 3, 3, hex(0x111118));
+        p.hline(cx - 5, y_top + 2, 10, hex(0x181822));
+    }
+    if mustache {
+        p.rect(cx - 4, y_top + 6, 8, 2, pal.fur_d);
+        p.px(cx - 5, y_top + 7, pal.fur);
+        p.px(cx + 4, y_top + 7, pal.fur);
+    }
+    if beard {
+        p.rect(cx - 5, y_top + 6, 10, 4, pal.fur);
+        p.rect(cx - 3, y_top + 9, 6, 3, pal.fur_d);
+        p.hline(cx - 2, y_top + 6, 4, pal.fur_h);
+    }
+}
+
+fn draw_plinth(p: &mut RgbaImage, pal: &Pal, cx: i32, base_y: i32, hw: i32) {
+    p.cyl_bar(cx - hw, base_y, hw * 2, pal.mid, pal.shade, pal.shade, pal.deep, pal.deep);
+    p.cyl_bar(cx - hw, base_y - 1, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    p.cyl_bar(cx - hw + 1, base_y - 2, hw * 2 - 2, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx - hw + 2, base_y - 3, hw * 2 - 4, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    p.cyl_bar(cx - hw + 4, base_y - 4, hw * 2 - 8, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+}
+
+fn draw_stride_boots(p: &mut RgbaImage, pal: &Pal, cx: i32, base_y: i32, frame: usize, c: [u8; 4], hi: [u8; 4], dk: [u8; 4]) {
+    if frame < 2 {
+        p.rect(cx - 8, base_y - 7, 5, 4, c);
+        p.vline(cx - 8, base_y - 7, 4, hi);
+        p.rect(cx + 3, base_y - 7, 5, 4, dk);
+        p.vline(cx + 3, base_y - 7, 4, c);
+        return;
+    }
+    let stride = if frame == 2 { -1 } else { 1 };
+    let lx = cx - 5 + stride * 6;
+    let ly = base_y - if stride < 0 { 8 } else { 6 };
+    p.rect(lx - 3, ly, 6, 5, c);
+    p.hline(lx - 3, ly, 6, hi);
+    p.hline(lx - 3, ly + 4, 6, pal.outline);
+    let rx = cx + 4 - stride * 6;
+    let ry = base_y - if stride > 0 { 8 } else { 6 };
+    p.rect(rx - 3, ry, 6, 5, dk);
+    p.hline(rx - 3, ry, 6, c);
+    p.hline(rx - 3, ry + 4, 6, pal.outline);
+    let dx = cx - stride * 12;
+    p.rect(dx, base_y - 4, 3, 2, pal.mid_hi);
+    p.px(dx - stride * 2, base_y - 6, pal.hi);
+}
+
+fn draw_white_pawn(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 16);
+    draw_stride_boots(p, pal, cx, 84, f, pal.steel, pal.steel_h, pal.steel_d);
+
+    for y in (65 + bob)..=(76 + bob) {
+        let hw = 10 + ((y - (65 + bob)) as f32 * 0.24) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.3 + stride as f32 * 0.5);
+    }
+    p.cyl_bar(cx - 11, 63 + bob, 22, pal.wood_h, pal.wood, pal.wood, pal.wood_d, pal.deep);
+    p.rect(cx - 2, 62 + bob, 4, 4, pal.gold_hi);
+    p.px(cx - 1, 63 + bob, pal.gold_s);
+
+    for y in (47 + bob)..=(62 + bob) {
+        p.cyl_bar(cx - 10, y, 20, pal.steel_h, pal.steel, pal.steel, pal.steel_d, pal.deep);
+        if y % 4 == 0 { p.px(cx - 1, y, pal.spec); }
+    }
+    p.cyl_bar(cx - 14, 48 + bob, 6, pal.steel_h, pal.steel, pal.steel_d, pal.deep, pal.deep);
+    p.cyl_bar(cx + 8, 48 + bob, 6, pal.steel, pal.steel_d, pal.steel_d, pal.deep, pal.deep);
+    p.hline(cx - 8, 47 + bob, 16, pal.gold_hi);
+    draw_face(p, cx, 37 + bob, pal, true, false, false);
+
+    for y in (26 + bob)..=(34 + bob) {
+        let hw = 6 + (y - (26 + bob)).min(5);
+        p.cyl_bar(cx - hw, y, hw * 2, pal.steel_h, pal.steel, pal.steel, pal.steel_d, pal.deep);
+    }
+    p.cyl_bar(cx - 16, 35 + bob, 32, pal.steel_h, pal.steel_h, pal.steel, pal.steel_d, pal.deep);
+    p.cyl_bar(cx - 17, 36 + bob, 34, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx - 2, 22 + bob, 4, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+
+    let sh_y = bob - stride;
+    for y in (51 + sh_y)..=(72 + sh_y) {
+        let hw = if y < 62 + sh_y { 9 } else { (9 - ((y - (61 + sh_y)) as f32 * 0.85) as i32).max(2) };
+        p.cloth_bar(cx - 11 - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+        p.px(cx - 11 - hw, y, pal.gold_hi);
+        p.px(cx - 12 + hw, y, pal.gold_d);
+    }
+    p.rect(cx - 13, 53 + sh_y, 3, 16, pal.gold_hi);
+    p.rect(cx - 18, 58 + sh_y, 13, 3, pal.gold_hi);
+    p.px(cx - 12, 59 + sh_y, pal.spec);
+
+    let hx = cx + 16 + if is_m { stride * 2 } else { 0 };
+    let hy = bob + if is_m { -2 + stride } else { 0 };
+    p.vline(hx, 16 + hy, 62, pal.wood_h);
+    p.vline(hx + 1, 16 + hy, 62, pal.wood_d);
+    p.rect(hx - 1, 12 + hy, 4, 14, if f == 1 || is_m { pal.spec } else { pal.steel_h });
+    for y in (20 + hy)..=(34 + hy) {
+        let bw = 7 - ((y - (27 + hy)).abs() as f32 * 0.65) as i32;
+        p.rect(hx + 2, y, bw, 1, if y < 27 + hy { pal.steel_h } else { pal.steel });
+        p.px(hx + 2 + bw, y, if f == 1 || is_m { pal.spec } else { pal.steel_h });
+    }
+    p.rect(hx - 5, 25 + hy, 5, 3, pal.steel_d);
+    p.rect(hx - 2, 34 + hy, 4, 3, pal.cloth_h);
+}
+
+fn draw_black_pawn(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 16);
+    draw_stride_boots(p, pal, cx, 84, f, hex(0x3b2416), hex(0x694328), hex(0x1f120b));
+
+    for y in (63 + bob)..=(76 + bob) {
+        let hw = 10 + ((y - (63 + bob)) as f32 * 0.28) as i32;
+        p.cyl_bar(cx - hw, y, hw * 2, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+        p.rect(cx - 4, y, 8, 1, if y < 70 + bob { pal.cloth_d } else { hex(0x181a24) });
+        p.px(cx - 5, y, pal.gold);
+        p.px(cx + 4, y, pal.gold_d);
+    }
+    for y in (58 + bob)..=(63 + bob) {
+        p.cloth_bar(cx - 11, y, 22, pal.cloth_h, pal.cloth, pal.cloth_d, 0.5 + stride as f32 * 0.6);
+    }
+    p.rect(cx - 13 - stride, 62 + bob, 5, 13, pal.cloth);
+    p.rect(cx - 12 - stride, 62 + bob, 2, 12, pal.cloth_h);
+    p.rect(cx - 3, 59 + bob, 6, 4, pal.gold_hi);
+    p.px(cx - 2, 60 + bob, pal.gold_s);
+
+    for y in (46 + bob)..=(58 + bob) {
+        p.cyl_bar(cx - 10, y, 20, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+        let vw = (5 - ((y - (46 + bob)) as f32 * 0.35) as i32).max(2);
+        p.rect(cx - vw, y, vw * 2, 1, if y % 2 == 0 { hex(0xefe3cc) } else { hex(0xcfbda0) });
+        p.rect(cx - vw - 2, y, 2, 1, pal.cloth_h);
+        p.rect(cx + vw, y, 2, 1, pal.cloth);
+        let bx = cx - 8 + ((y - (46 + bob)) as f32 * 1.3) as i32;
+        if bx >= cx - 9 && bx <= cx + 7 {
+            p.rect(bx, y, 2, 1, pal.wood_h);
+            if y == 52 + bob { p.rect(bx, y, 3, 2, pal.gold_s); }
+        }
+    }
+
+    draw_face(p, cx, 36 + bob, pal, true, true, true);
+    p.rect(cx - 7, 40 + bob, 2, 3, pal.gold_s);
+    p.hline(cx - 8, 35 + bob, 16, pal.cloth_h);
+    p.hline(cx - 8, 36 + bob, 16, pal.cloth);
+    p.rect(cx - 11 - stride, 37 + bob, 3, 6, pal.cloth);
+
+    // Swept Pirate Tricorne Hat + White Skull & Crossbones + Crimson Plume!
+    for y in (21 + bob)..=(34 + bob) {
+        let t = y - (21 + bob);
+        let hw = if t < 5 { 8 + t } else if t < 10 { 13 + (t - 5) } else { 18 - (t - 10) / 2 };
+        p.cyl_bar(cx - hw, y, hw * 2, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+    }
+    p.hline(cx - 18, 29 + bob, 36, pal.gold_hi);
+    p.hline(cx - 16, 34 + bob, 32, pal.gold);
+    p.px(cx - 4, 25 + bob, hex(0xf5efe2)); p.px(cx + 4, 25 + bob, hex(0xf5efe2));
+    p.px(cx - 4, 31 + bob, hex(0xf5efe2)); p.px(cx + 4, 31 + bob, hex(0xf5efe2));
+    p.rect(cx - 3, 25 + bob, 7, 5, hex(0xffffff));
+    p.rect(cx - 2, 30 + bob, 5, 2, hex(0xe6dcc8));
+    p.px(cx - 2, 27 + bob, hex(0x0e0e14)); p.px(cx + 2, 27 + bob, hex(0x0e0e14));
+    let fs = if f == 1 || f == 3 { 2 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx + 12 + fs, 13 + bob, 6, 13, pal.cloth_h);
+    p.rect(cx + 15 + fs, 15 + bob, 5, 10, pal.cloth);
+    p.rect(cx + 17 + fs, 11 + bob, 4, 5, pal.gem_hi);
+
+    // Flintlock Pistol + Raised Curved Cutlass!
+    let py = 50 + bob - stride;
+    p.rect(cx - 15, py + 3, 5, 4, pal.cloth);
+    p.rect(cx - 19, py + 3, 4, 6, pal.wood_h);
+    p.rect(cx - 26, py + 1, 10, 3, pal.steel_h);
+    p.hline(cx - 26, py + 3, 9, pal.wood);
+    let sw_lift = if is_m { if stride > 0 { -4 } else { -2 } } else { 0 };
+    for i in 0..27i32 {
+        let bx = cx + 13 + ((i as f32 * 0.14).sin() * 5.0 + i as f32 * if is_m { 0.34 } else { 0.25 }).round() as i32;
+        let by = 52 + bob + sw_lift - i;
+        p.rect(bx, by, 4, 2, if i > 17 && (f == 1 || is_m) { pal.spec } else { pal.steel_h });
+        p.px(bx + 3, by, pal.steel_d);
+    }
+    p.rect(cx + 10, 51 + bob + sw_lift, 7, 5, pal.gold_hi);
+    p.hline(cx + 10, 51 + bob + sw_lift, 7, pal.gold_s);
+}
+
+fn draw_white_rook(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let rmb = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    draw_plinth(p, pal, cx, 84, 19);
+
+    for y in (30 + rmb)..=79 {
+        let hw = if y > 70 { 15 } else { 13 };
+        p.cyl_bar(cx - hw, y, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+        if y % 6 == 0 {
+            p.hline(cx - hw + 1, y, hw * 2 - 2, pal.deep);
+        } else {
+            let sh = ((y / 6) % 2) * 4;
+            let mut bx = cx - hw + 4 + sh;
+            while bx < cx + hw - 2 { p.px(bx, y, pal.deep); bx += 8; }
+        }
+    }
+    for sx in [-1, 1] {
+        let tx = cx + sx * 16;
+        for y in (32 + rmb)..=78 {
+            p.cyl_bar(tx - 4, y, 8, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+        }
+        for y in (18 + rmb)..=(31 + rmb) {
+            let hw = (((y - (17 + rmb)) as f32 * 0.42) as i32).max(1);
+            p.cloth_bar(tx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+        }
+        p.px(tx, 16 + rmb, pal.gold_s);
+    }
+    p.cyl_bar(cx - 15, 29 + rmb, 30, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for mx in [cx - 12, cx - 3, cx + 6] {
+        for y in (21 + rmb)..=(28 + rmb) {
+            p.cyl_bar(mx, y, 6, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+        }
+        p.hline(mx, 21 + rmb, 6, pal.gold_s);
+    }
+    p.vline(cx, 5 + rmb, 21, pal.gold_hi);
+    let fw = if f == 1 || f == 3 { 1 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx + 1, 6 + rmb + fw, if is_m { 13 } else { 11 }, 7, pal.cloth);
+    p.hline(cx + 1, 6 + rmb + fw, if is_m { 12 } else { 10 }, pal.cloth_h);
+    p.rect(cx + 4, 8 + rmb + fw, 4, 3, pal.gold_hi);
+
+    for y in (60 + rmb)..=79 {
+        let gw = if y < 65 + rmb { 3 + (y - (60 + rmb)) } else { 7 };
+        p.rect(cx - gw, y, gw * 2, 1, pal.deep);
+    }
+    for gx in [cx - 4, cx, cx + 4] { p.vline(gx, 62 + rmb, 17 - rmb, pal.steel); }
+    p.hline(cx - 6, 68 + rmb, 12, pal.steel_d);
+    p.hline(cx - 6, 74 + rmb, 12, pal.steel_d);
+    p.rect(cx - 6, 42 + rmb, 3, 10, pal.deep); p.rect(cx - 5, 43 + rmb, 1, 8, pal.gem);
+    p.rect(cx + 4, 42 + rmb, 3, 10, pal.deep); p.rect(cx + 5, 43 + rmb, 1, 8, pal.gem);
+}
+
+fn draw_black_rook(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let bnc = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let spk = match f { 2 => 2, 3 => 4, 1 => 1, _ => 0 };
+    draw_plinth(p, pal, cx, 84, 21);
+
+    for sx in [-1, 1] {
+        let wx = cx + sx * 19;
+        let wy = 65;
+        for dy in -14..=14i32 {
+            p.rect(wx - 4, wy + dy, 8, 1, if dy.abs() > 10 { pal.gold_hi } else { pal.wood_d });
+            p.px(wx - 4, wy + dy, pal.gold_s);
+            p.px(wx + 3, wy + dy, pal.gold_d);
+            if (dy + 20 + spk) % 5 == 0 { p.hline(wx - 3, wy + dy, 6, pal.gold_hi); }
+        }
+        let scx = if sx < 0 { wx - 10 } else { wx + 4 };
+        p.rect(scx, wy - 2 + if is_m { bnc } else { 0 }, 7, 4, if f == 1 || is_m { pal.spec } else { pal.steel_h });
+    }
+
+    p.cyl_bar(cx - 17, 63 + bnc, 34, pal.gold_hi, pal.gold, pal.gold_d, pal.deep, pal.deep);
+    for y in (36 + bnc)..=(68 + bnc) {
+        let hw = if y < 44 + bnc { 14 } else if y > 60 + bnc { 15 } else { 13 };
+        p.cyl_bar(cx - hw, y, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+        if y == 36 + bnc || y == 37 + bnc || y == 58 + bnc {
+            p.cyl_bar(cx - hw, y, hw * 2, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+        }
+    }
+    for y in (40 + bnc)..=(63 + bnc) {
+        let hw = if y > 56 + bnc { 9 - (y - (56 + bnc)) } else { 9 };
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.2);
+    }
+    draw_gem(p, cx, 49 + bnc, 3, pal, f & 1);
+    p.cyl_bar(cx - 9, 32 + bnc, 18, pal.cloth_h, pal.cloth, pal.cloth_d, pal.deep, pal.deep);
+    p.cyl_bar(cx - 6, 25 + bnc, 12, pal.steel_h, pal.steel, pal.steel_d, pal.deep, pal.deep);
+    p.hline(cx - 4, 30 + bnc, 8, pal.gem);
+    p.rect(cx - 1, 20 + bnc, 3, 6, pal.gold_hi);
+
+    for sx in [-1, 1] {
+        let lx = cx + sx * 13;
+        p.vline(lx, 7 + bnc, 32, pal.gold_hi);
+        p.rect(lx - 1, 4 + bnc, 3, 5, pal.steel_h);
+        let fw = if f == 1 || f == 3 { 2 } else if f == 2 { -1 } else { 0 };
+        let fx = if sx < 0 { lx - 9 + fw } else { lx + 1 + fw };
+        p.rect(fx, 11 + bnc, 8, 13, pal.cloth);
+        p.hline(fx, 11 + bnc, 8, pal.cloth_h);
+        p.hline(fx, 23 + bnc, 8, pal.gold_hi);
+    }
+}
+
+fn draw_white_knight(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let bob = if f == 2 { -2 } else if f == 3 { 1 } else { 0 };
+    draw_plinth(p, pal, cx, 84, 19);
+
+    if f == 2 {
+        p.rect(cx - 18, 63, 6, 13, pal.mid); p.rect(cx - 10, 66, 4, 12, pal.shade);
+        p.rect(cx + 9, 62, 5, 13, pal.mid); p.rect(cx + 15, 58, 5, 12, pal.hi);
+    } else if f == 3 {
+        p.rect(cx - 11, 65, 5, 13, pal.mid); p.rect(cx - 4, 67, 4, 12, pal.shade);
+        p.rect(cx + 3, 65, 5, 13, pal.mid); p.rect(cx + 9, 64, 4, 12, pal.hi);
+    } else {
+        p.rect(cx - 14, 65, 5, 14, pal.mid); p.rect(cx - 7, 67, 4, 12, pal.shade);
+        p.rect(cx + 6, 65, 5, 14, pal.mid); p.rect(cx + 12, 62 - if f == 1 { 2 } else { 0 }, 4, 13, pal.hi);
+    }
+
+    for y in (50 + bob)..=(68 + bob) {
+        let hw = if y < 56 + bob { 15 } else { 16 };
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.4);
+    }
+    p.hline(cx - 16, 67 + bob, 32, pal.gold_hi);
+    p.hline(cx - 16, 68 + bob, 32, pal.gold_d);
+
+    let hn = if is_m { if f == 2 { -2 } else { 1 } } else { 0 };
+    for y in (36 + bob + hn)..=(52 + bob) {
+        p.cyl_bar(cx + 7, y, 10, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    }
+    p.cyl_bar(cx + 11, 32 + bob + hn, 12, pal.steel_h, pal.steel, pal.steel_d, pal.deep, pal.deep);
+    p.rect(cx + 16, 36 + bob + hn, 9, 6, pal.mid_hi);
+    p.px(cx + 17, 35 + bob + hn, pal.gem_hi);
+    p.rect(cx + 10, 28 + bob + hn, 3, 5, pal.hi);
+
+    for y in (32 + bob)..=(50 + bob) {
+        p.cyl_bar(cx - 8, y, 14, pal.steel_h, pal.steel, pal.steel, pal.steel_d, pal.deep);
+    }
+    for y in (38 + bob)..=(55 + bob) {
+        let hw = if y < 48 + bob { 6 } else { (6 - (y - (48 + bob))).max(2) };
+        p.cloth_bar(cx - 9 - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+    }
+    p.rect(cx - 10, 40 + bob, 2, 12, pal.gold_hi);
+    p.rect(cx - 14, 44 + bob, 10, 2, pal.gold_hi);
+
+    for y in (19 + bob)..=(31 + bob) {
+        p.cyl_bar(cx - 6, y, 11, pal.steel_h, pal.steel, pal.steel_d, pal.deep, pal.deep);
+    }
+    p.hline(cx - 2, 24 + bob, 7, pal.gem);
+    p.hline(cx - 6, 19 + bob, 11, pal.gold_hi);
+    let pf = if f == 1 || f == 3 { 1 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx - 14 - if is_m { 2 } else { 0 }, 17 + bob + pf, 10, 5, pal.cloth_h);
+    p.rect(cx - 17 - if is_m { 3 } else { 0 }, 20 + bob + pf, 6, 6, pal.cloth);
+
+    if is_m {
+        for i in 0..34i32 {
+            p.rect(cx - 4 + i, 42 + bob - (i as f32 * 0.45) as i32, 2, 2, if i > 29 { pal.spec } else { pal.gold_hi });
+        }
+        p.rect(cx + 14, 30 + bob + pf, 10, 6, pal.cloth_h);
+    } else {
+        p.vline(cx + 4, 5 + bob, 45, pal.gold_hi);
+        p.vline(cx + 5, 5 + bob, 45, pal.gold_d);
+        p.rect(cx + 3, 3 + bob, 3, 5, pal.spec);
+        p.rect(cx - 6, 8 + bob + pf, 10, 6, pal.cloth_h);
+        p.hline(cx - 6, 12 + bob + pf, 10, pal.gold_hi);
+    }
+}
+
+fn draw_black_knight(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let bob = if f == 2 { -2 } else if f == 3 { 1 } else { 0 };
+    draw_plinth(p, pal, cx, 84, 19);
+
+    if f == 2 {
+        p.rect(cx - 18, 63, 6, 13, pal.shade); p.rect(cx - 10, 66, 4, 12, pal.deep);
+        p.rect(cx + 9, 62, 5, 13, pal.shade); p.rect(cx + 15, 57, 5, 13, pal.mid_hi);
+    } else if f == 3 {
+        p.rect(cx - 11, 65, 5, 13, pal.shade); p.rect(cx - 4, 67, 4, 12, pal.deep);
+        p.rect(cx + 3, 65, 5, 13, pal.shade); p.rect(cx + 9, 63, 4, 12, pal.mid_hi);
+    } else {
+        p.rect(cx - 14, 65, 5, 14, pal.shade); p.rect(cx - 6, 67, 4, 12, pal.deep);
+        p.rect(cx + 7, 64, 5, 15, pal.shade); p.rect(cx + 13, 60 - if f == 1 { 2 } else { 0 }, 4, 14, pal.mid_hi);
+    }
+    for y in (51 + bob)..=(66 + bob) {
+        p.cyl_bar(cx - 16, y, 31, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+    }
+    for y in (49 + bob)..=(61 + bob) {
+        p.cloth_bar(cx - 10, y, 18, pal.cloth_h, pal.cloth, pal.cloth_d, 0.3);
+    }
+    p.hline(cx - 10, 61 + bob, 18, pal.gold_hi);
+
+    let hn = if is_m { if f == 2 { -2 } else { 1 } } else { 0 };
+    for y in (37 + bob + hn)..=(52 + bob) {
+        p.cyl_bar(cx + 8, y, 9, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+    }
+    p.cyl_bar(cx + 12, 33 + bob + hn, 11, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+    p.rect(cx + 17, 37 + bob + hn, 8, 5, pal.mid);
+    p.px(cx + 18, 36 + bob + hn, pal.gem_hi);
+
+    for y in (32 + bob)..=(50 + bob) {
+        p.cloth_bar(cx - 9, y, 15, pal.cloth_h, pal.cloth, pal.cloth_d, 0.2);
+    }
+    for bx in (cx - 6..=cx + 3).step_by(2) { p.vline(bx, 35 + bob, 6, pal.gold_hi); }
+    draw_face(p, cx - 2, 23 + bob, pal, false, true, false);
+    for y in (11 + bob)..=(23 + bob) {
+        p.cyl_bar(cx - 9, y, 14, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
+    }
+    let ff = if f == 1 || f == 3 { 1 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx - 13, 12 + bob + ff, 6, 8, pal.cloth_h);
+    let sw_x = if is_m { if f == 2 { 3 } else { -1 } } else { 0 };
+    for i in 0..24i32 {
+        let sx = cx + 6 + sw_x + (i as f32 * 0.65 - (i as f32 * 0.14).sin() * 3.0).round() as i32;
+        let sy = 31 + bob - i;
+        p.rect(sx, sy, 3, 2, if (f == 1 || is_m) && i > 14 { pal.spec } else { pal.steel_h });
+    }
+    p.rect(cx + 4 + sw_x, 30 + bob, 5, 4, pal.gold_hi);
+}
+
+fn draw_white_bishop(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 17);
+    draw_stride_boots(p, pal, cx, 84, f, pal.wood, pal.wood_h, pal.wood_d);
+
+    for y in (44 + bob)..=(76 + bob) {
+        let hw = 10 + ((y - (44 + bob)) as f32 * 0.17) as i32;
+        p.cyl_bar(cx - hw, y, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    }
+    for y in (44 + bob)..=(75 + bob) {
+        p.cloth_bar(cx - 5, y, 10, pal.cloth_h, pal.cloth, pal.cloth_d, stride as f32 * 0.4);
+        p.px(cx - 5, y, pal.gold_hi);
+        p.px(cx + 4, y, pal.gold);
+    }
+    p.rect(cx - 1, 50 + bob, 3, 12, pal.gold_s);
+    p.rect(cx - 4, 53 + bob, 9, 3, pal.gold_s);
+    p.rect(cx - 15, 53 + bob - stride, 8, 11, pal.gold);
+    p.rect(cx - 14, 54 + bob - stride, 6, 9, pal.cloth);
+    draw_face(p, cx, 34 + bob, pal, false, false, false);
+
+    p.cyl_bar(cx - 9, 32 + bob, 18, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for y in (13 + bob)..=(31 + bob) {
+        let hw = (((y - (11 + bob)) as f32 * 0.55) as i32).clamp(1, 9);
+        p.cyl_bar(cx - hw, y, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    }
+    p.vline(cx, 15 + bob, 17, pal.gold_hi);
+    p.hline(cx - 4, 22 + bob, 9, pal.gold_hi);
+    draw_gem(p, cx, 22 + bob, 1, pal, f & 1);
+
+    let sx = cx + 16 + if is_m { stride * 2 } else { 0 };
+    let sy = bob + if is_m { -1 } else { 0 };
+    p.vline(sx, 18 + sy, 60, pal.gold_hi);
+    p.vline(sx + 1, 18 + sy, 60, pal.gold_d);
+    p.rect(sx - 4, 9 + sy, 10, 3, pal.gold_s);
+    p.rect(sx + 4, 11 + sy, 3, 7, pal.gold_hi);
+    p.rect(sx - 5, 11 + sy, 3, 6, pal.gold_hi);
+    p.rect(sx - 3, 15 + sy, 6, 3, pal.gold);
+    draw_gem(p, sx, 13 + sy, 1, pal, f & 1);
+}
+
+fn draw_black_bishop(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 31;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 17);
+    draw_stride_boots(p, pal, cx, 84, f, pal.steel_d, pal.steel, pal.deep);
+
+    for y in (42 + bob)..=(76 + bob) {
+        let hw = 10 + ((y - (42 + bob)) as f32 * 0.18) as i32;
+        p.cyl_bar(cx - hw, y, hw * 2, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+        if y > 46 + bob { p.rect(cx - 4, y, 8, 1, if y % 2 == 0 { pal.cloth } else { pal.cloth_d }); }
+    }
+    p.rect(cx - 1, 49 + bob, 3, 14, pal.gold_hi);
+    p.rect(cx - 6, 53 + bob, 13, 3, pal.gold_hi);
+    for y in (33 + bob)..=(44 + bob) {
+        let hw = 11 + (((44 + bob - y) as f32) * 0.3) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+    }
+    p.rect(cx - 6, 29 + bob, 12, 11, hex(0x08080e));
+    p.rect(cx - 4, 33 + bob, 3, 2, if f == 1 || is_m { pal.spec } else { pal.gem });
+    p.rect(cx + 2, 33 + bob, 3, 2, if f == 1 || is_m { pal.spec } else { pal.gem });
+    for y in (11 + bob)..=(31 + bob) {
+        let hw = (((y - (10 + bob)) as f32 * 0.6) as i32).clamp(1, 11);
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+        if y == 30 + bob { p.hline(cx - hw, y, hw * 2, pal.gold); }
+    }
+    let sx = cx + 16 + if is_m { stride * 2 } else { 0 };
+    let sy = bob + if is_m { -1 } else { 0 };
+    p.vline(sx, 19 + sy, 59, pal.steel);
+    p.vline(sx + 1, 19 + sy, 59, pal.steel_d);
+    p.rect(sx - 5, 16 + sy, 11, 3, pal.gold_hi);
+    p.rect(sx - 1, 6 + sy, 3, 12, pal.steel_h);
+    p.rect(sx - 4, 10 + sy, 9, 2, pal.steel_h);
+    draw_gem(p, sx, 14 + sy, 2, pal, f & 1);
+}
+
+fn draw_white_queen(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 18);
+    draw_stride_boots(p, pal, cx, 84, f, pal.gold, pal.gold_hi, pal.gold_d);
+
+    for y in (48 + bob)..=(76 + bob) {
+        let hw = 9 + ((y - (48 + bob)) as f32 * 0.30) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.3 + stride as f32 * 0.5);
+        let iw = ((hw as f32 * 0.42) as i32).max(3);
+        p.cyl_bar(cx - iw, y, iw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    }
+    p.cyl_bar(cx - 10, 48 + bob, 20, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for y in (39 + bob)..=(47 + bob) {
+        p.cyl_bar(cx - 11, y, 22, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
+    }
+    draw_gem(p, cx, 44 + bob, 2, pal, f & 1);
+    p.rect(cx - 8, 27 + bob, 16, 13, pal.gold);
+    draw_face(p, cx, 28 + bob, pal, false, false, false);
+
+    p.cyl_bar(cx - 10, 24 + bob, 20, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx - 9, 21 + bob, 18, pal.gold_hi, pal.gold, pal.gold, pal.gold_d, pal.deep);
+    for (ox, h) in [(-9, 8), (-4, 11), (0, 14), (4, 11), (9, 8)] {
+        p.rect(cx + ox - 1, 21 + bob - h, 3, h, pal.gold_hi);
+        p.px(cx + ox, 20 + bob - h, pal.spec);
+    }
+    draw_gem(p, cx, 22 + bob, 1, pal, f & 1);
+
+    let sx = cx + 16 + if is_m { stride * 2 } else { 0 };
+    p.vline(sx, 18 + bob, 58, pal.gold_hi);
+    draw_gem(p, sx, 16 + bob, 2, pal, f & 1);
+    p.rect(cx - 18, 49 + bob - stride, 7, 7, pal.gold_hi);
+    p.rect(cx - 16, 44 + bob - stride, 3, 5, pal.gold_s);
+}
+
+fn draw_black_queen(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 18);
+    draw_stride_boots(p, pal, cx, 84, f, pal.fur, pal.fur_h, pal.fur_d);
+
+    for y in (44 + bob)..=(76 + bob) {
+        let hw = 10 + ((y - (44 + bob)) as f32 * 0.25) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.4 + stride as f32 * 0.5);
+        if y % 6 == 0 { p.hline(cx - hw + 3, y, hw * 2 - 6, pal.gold); }
+    }
+    p.cyl_bar(cx - 11, 52 + bob, 22, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx - 13, 41 + bob, 26, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
+    draw_gem(p, cx, 46 + bob, 2, pal, f & 1);
+    draw_face(p, cx, 31 + bob, pal, false, false, false);
+
+    p.cyl_bar(cx - 8, 28 + bob, 16, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for y in (13 + bob)..=(27 + bob) {
+        let hw = if y < 18 + bob { 9 } else { 5 + ((27 + bob - y) as f32 * 0.25) as i32 };
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+        p.px(cx - hw, y, pal.gold_hi);
+        p.px(cx + hw - 1, y, pal.gold);
+    }
+    p.cyl_bar(cx - 12, 12 + bob, 24, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    draw_gem(p, cx, 13 + bob, 2, pal, f & 1);
+    let pf = if f == 1 || f == 3 { 2 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx - 2 + pf, 4 + bob, 5, 8, hex(0x38e8c8));
+    p.rect(cx - 1 + pf, 3 + bob, 3, 4, hex(0xd9fff8));
+
+    let sw_lift = if is_m { if stride > 0 { -3 } else { -1 } } else { 0 };
+    for i in 0..29i32 {
+        let bx = cx + 15 + if is_m { stride } else { 0 } + ((i as f32 * 0.12).sin() * 4.0).round() as i32;
+        let by = 56 + bob + sw_lift - i;
+        let bw = if i > 18 { 5 } else { 3 };
+        p.rect(bx, by, bw, 2, if (f == 1 || is_m) && i > 17 { pal.spec } else { pal.steel_h });
+    }
+    p.rect(cx + 13 + if is_m { stride } else { 0 }, 56 + bob + sw_lift, 7, 3, pal.gold_s);
+}
+
+fn draw_white_king(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 20);
+    draw_stride_boots(p, pal, cx, 84, f, pal.steel, pal.steel_h, pal.steel_d);
+
+    for y in (43 + bob)..=(76 + bob) {
+        let hw = 13 + ((y - (43 + bob)) as f32 * 0.18) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.25 + stride as f32 * 0.4);
+        p.cyl_bar(cx - 10, y, 20, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+    }
+    for y in (39 + bob)..=(46 + bob) {
+        p.cyl_bar(cx - 16, y, 32, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
+    }
+    p.cyl_bar(cx - 17, 42 + bob, 7, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx + 10, 42 + bob, 7, pal.gold_hi, pal.gold, pal.gold_d, pal.deep, pal.deep);
+    draw_face(p, cx, 28 + bob, pal, true, false, false);
+
+    p.cyl_bar(cx - 11, 24 + bob, 22, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for y in (17 + bob)..=(23 + bob) {
+        let hw = if y < 20 + bob { 8 } else { 10 };
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
+    }
+    p.cyl_bar(cx - 9, 17 + bob, 18, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.rect(cx - 2, 3 + bob, 4, 14, pal.gold_hi);
+    p.rect(cx - 6, 6 + bob, 12, 4, pal.gold_hi);
+    draw_gem(p, cx, 7 + bob, 1, pal, f & 1);
+
+    let sw_x = if is_m { cx + 15 + stride } else { cx };
+    let sw_y = if is_m { 34 + bob } else { 50 + bob };
+    for i in 0..27i32 {
+        let bw = if i > 21 { (6 - (i - 21)).max(1) } else { 6 };
+        let bx = sw_x - bw / 2;
+        p.rect(bx, sw_y + i, bw, 1, pal.steel);
+        p.px(bx, sw_y + i, pal.steel_h);
+        if i > 2 && i < 21 { p.px(sw_x, sw_y + i, if f == 1 || is_m { pal.spec } else { pal.gem_hi }); }
+    }
+    p.cyl_bar(sw_x - 10, sw_y - 3, 20, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.rect(sw_x - 2, sw_y - 9, 4, 6, pal.cloth);
+    p.rect(sw_x - 3, sw_y - 12, 6, 4, pal.gold_hi);
+}
+
+fn draw_black_king(p: &mut RgbaImage, pal: &Pal, f: usize) {
+    let cx = 32;
+    let is_m = f >= 2;
+    let stride = if f == 2 { -1 } else if f == 3 { 1 } else { 0 };
+    let bob = stride;
+    draw_plinth(p, pal, cx, 84, 20);
+    draw_stride_boots(p, pal, cx, 84, f, pal.gold_d, pal.gold, pal.deep);
+
+    for y in (42 + bob)..=(76 + bob) {
+        let hw = 13 + ((y - (42 + bob)) as f32 * 0.19) as i32;
+        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.3 + stride as f32 * 0.4);
+        p.rect(cx - 15, y, 4, 1, pal.fur);
+        p.rect(cx + 11, y, 4, 1, pal.fur_d);
+    }
+    for fy in [47, 52, 57, 62, 67] {
+        p.cyl_bar(cx - 8, fy + bob, 16, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    }
+    for y in (38 + bob)..=(44 + bob) {
+        p.cyl_bar(cx - 15, y, 30, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
+    }
+    draw_face(p, cx, 28 + bob, pal, true, true, false);
+
+    for y in (13 + bob)..=(28 + bob) {
+        let t = ((y as f32) - (20.5 + bob as f32)).abs() / 8.0;
+        let hw = ((16.0 * (1.0 - t * t * 0.72).max(0.15).sqrt()).round() as i32).max(7);
+        p.cyl_bar(cx - hw, y, hw * 2, pal.hi, pal.mid_hi, pal.mid, pal.shade, pal.deep);
+        if y == 19 + bob || y == 23 + bob { p.hline(cx - hw + 2, y, hw * 2 - 4, pal.cloth_h); }
+    }
+    p.rect(cx - 5, 10 + bob, 10, 4, pal.cloth_h);
+    draw_gem(p, cx, 17 + bob, 3, pal, f & 1);
+    let pf = if f == 1 || f == 3 { 2 } else if f == 2 { -1 } else { 0 };
+    p.rect(cx - 1 + pf, 2 + bob, 4, 8, pal.spec);
+    p.rect(cx + 1 + pf, 4 + bob, 3, 6, pal.gold_s);
+
+    let sw_lift = if is_m { if stride > 0 { -5 } else { -2 } } else { 0 };
+    for i in 0..33i32 {
+        let bx = cx + 14 + if is_m { stride } else { 0 } + ((i as f32 * 0.12).sin() * 5.0).round() as i32;
+        let by = 66 + bob + sw_lift - i;
+        let bw = if i > 20 { 6 } else { 4 };
+        p.rect(bx, by, bw, 2, if (f == 1 || is_m) && i > 18 { pal.spec } else { pal.steel_h });
+    }
+    p.rect(cx + 10 + if is_m { stride } else { 0 }, 66 + bob + sw_lift, 11, 3, pal.gold_s);
+}
+
+fn generate_warrior_sprite(kind: PieceKind, color: Color, frame: usize) -> RgbaImage {
+    let mut img = RgbaImage::new(64, 88);
+    let is_w = color == Color::White;
+    let pal = if is_w { &PAL_WHITE } else { &PAL_BLACK };
+
+    // Live Billowing Agatha Royal Blue / Mason Blood-Crimson Cloak behind warrior!
+    if kind != PieceKind::Rook {
+        let wind_shift = match frame { 0 => -1.0, 1 => 2.0, 2 => -3.0, _ => 3.0 };
+        let cape_top = match kind {
+            PieceKind::King | PieceKind::Queen => 38,
+            PieceKind::Bishop => 42,
+            PieceKind::Knight => 34,
+            _ => 46,
+        };
+        let cape_bot = if kind == PieceKind::Knight { 66 } else { 78 };
+        let base_hw = match kind {
+            PieceKind::King | PieceKind::Queen => 16.0,
+            PieceKind::Knight => 14.0,
+            _ => 13.0,
+        };
+        for y in cape_top..=cape_bot {
+            let hang = (y - cape_top) as f32 / (cape_bot - cape_top).max(1) as f32;
+            let sway = (wind_shift * hang * hang + (hang * 5.2 + frame as f32 * 1.4).sin() * 1.6 * hang).round() as i32;
+            let hw = (base_hw + hang * 5.0).round() as i32;
+            img.cloth_bar(32 - hw + sway, y, 5, pal.cloth_h, pal.cloth, pal.cloth_d, hang * 2.5 + frame as f32 * 0.9);
+            img.cloth_bar(32 + hw - 5 + sway, y, 5, pal.cloth_h, pal.cloth, pal.cloth_d, hang * 2.5 + frame as f32 * 0.9);
+            if y >= cape_bot - 2 {
+                let hem = if is_w { pal.gold_hi } else if y % 2 == 0 { pal.gold } else { pal.deep };
+                img.rect(32 - hw + sway, y, 5, 1, hem);
+                img.rect(32 + hw - 5 + sway, y, 5, 1, hem);
+            }
+        }
+    }
+
+    match (kind, is_w) {
+        (PieceKind::Pawn, true) => draw_white_pawn(&mut img, pal, frame),
+        (PieceKind::Pawn, false) => draw_black_pawn(&mut img, pal, frame),
+        (PieceKind::Rook, true) => draw_white_rook(&mut img, pal, frame),
+        (PieceKind::Rook, false) => draw_black_rook(&mut img, pal, frame),
+        (PieceKind::Knight, true) => draw_white_knight(&mut img, pal, frame),
+        (PieceKind::Knight, false) => draw_black_knight(&mut img, pal, frame),
+        (PieceKind::Bishop, true) => draw_white_bishop(&mut img, pal, frame),
+        (PieceKind::Bishop, false) => draw_black_bishop(&mut img, pal, frame),
+        (PieceKind::Queen, true) => draw_white_queen(&mut img, pal, frame),
+        (PieceKind::Queen, false) => draw_black_queen(&mut img, pal, frame),
+        (PieceKind::King, true) => draw_white_king(&mut img, pal, frame),
+        (PieceKind::King, false) => draw_black_king(&mut img, pal, frame),
+    }
+
+    // Glinting Steel & Gold Star-Sparkle across Weapons, Helms & Crowns!
+    let (gx, gy) = match (kind, is_w, frame % 4) {
+        (PieceKind::Pawn, true, 0) => (46, 20), (PieceKind::Pawn, true, 1) => (31, 30),
+        (PieceKind::Pawn, false, 0) => (48, 34), (PieceKind::Pawn, false, 1) => (32, 24),
+        (PieceKind::King, true, _) => (32, 8), (PieceKind::King, false, _) => (48, 38),
+        (_, _, 0) => (46, 22), (_, _, 1) => (32, 16), (_, _, 2) => (22, 44), _ => (46, 28),
+    };
+    img.px(gx, gy, hex(0xffffff));
+    img.px(gx - 1, gy, pal.spec); img.px(gx + 1, gy, pal.spec);
+    img.px(gx, gy - 1, pal.spec); img.px(gx, gy + 1, pal.spec);
+    if frame == 1 || frame == 3 {
+        img.px(gx - 2, gy, pal.gold_s); img.px(gx + 2, gy, pal.gold_s);
+        img.px(gx, gy - 2, pal.gold_s); img.px(gx, gy + 2, pal.gold_s);
+    }
+
+    img.apply_outline(pal.outline);
+    img
+}
+
+// ==================== PIXEL DIORAMA PROPS (Castles, Pines, Tents, Trebuchet, Flames, Banners, Shadow!) ====================
+fn generate_castle_w() -> RgbaImage {
+    let mut p = RgbaImage::new(64, 96);
+    for y in 34..=90 {
+        p.cyl_bar(14, y, 36, hex(0xb8b0a0), hex(0x8c867a), hex(0x635f59), hex(0x3f3d3c), hex(0x232226));
+        if y % 6 == 0 { p.hline(15, y, 34, hex(0x2d2b30)); }
+    }
+    for tx in [12, 52] {
+        for y in 36..=90 { p.cyl_bar(tx - 7, y, 14, hex(0xc7bfb0), hex(0x968f82), hex(0x6b665f), hex(0x424040), hex(0x232226)); }
+        for y in 14..=35 {
+            let hw = (((y - 13) as f32 * 0.42) as i32).max(1);
+            p.cloth_bar(tx - hw, y, hw * 2, hex(0x5d96eb), hex(0x2e5cb0), hex(0x183063), 0.0);
+        }
+        p.vline(tx, 6, 9, hex(0xf0be46));
+        p.rect(tx + 1, 7, 7, 4, hex(0x5d96eb));
+    }
+    for y in 8..=33 {
+        let hw = (((y - 7) as f32 * 0.48) as i32).max(1);
+        p.cloth_bar(32 - hw, y, hw * 2, hex(0x5d96eb), hex(0x2e5cb0), hex(0x183063), 0.3);
+    }
+    for mx in [19, 27, 35, 43] { p.rect(mx, 30, 5, 5, hex(0xb8b0a0)); }
+    for wx in [22, 39] {
+        p.rect(wx, 46, 5, 11, hex(0x221c18));
+        p.rect(wx + 1, 47, 3, 9, hex(0xffbe4f));
+        p.rect(wx + 2, 48, 1, 7, hex(0xfff4b8));
+    }
+    for y in 68..=90 {
+        let gw = if y < 74 { 4 + (y - 68) } else { 10 };
+        p.rect(32 - gw, y, gw * 2, 1, hex(0x141318));
+    }
+    for gx in (25..=39).step_by(4) { p.vline(gx, 70, 20, hex(0x78869c)); }
+    p.apply_outline(hex(0x0e1018));
+    p
+}
+
+fn generate_castle_b() -> RgbaImage {
+    let mut p = RgbaImage::new(64, 96);
+    for y in 44..=90 {
+        p.cyl_bar(12, y, 40, hex(0x8d8594), hex(0x665e6e), hex(0x46404f), hex(0x2b2733), hex(0x17151f));
+        if y % 7 == 0 { p.hline(13, y, 38, hex(0x23202b)); }
+    }
+    for y in 20..=43 {
+        let t = (y - 20) as f32 / 23.0;
+        let hw = (((t * std::f32::consts::PI * 0.52).sin() * 19.0).round() as i32).max(2);
+        p.cloth_bar(32 - hw, y, hw * 2, hex(0xeb4d68), hex(0xad1f3c), hex(0x5e1022), 0.2);
+        if y >= 42 { p.hline(32 - hw, y, hw * 2, hex(0xeba242)); }
+    }
+    p.vline(32, 9, 12, hex(0xffe69e));
+    for mx in [8, 56] {
+        for y in 22..=90 { p.cyl_bar(mx - 4, y, 8, hex(0xa098a8), hex(0x756d7d), hex(0x4f4859), hex(0x302b38), hex(0x17151f)); }
+        p.rect(mx - 6, 36, 12, 3, hex(0xeba242));
+        for y in 8..=21 {
+            let hw = (((y - 7) as f32 * 0.34) as i32).max(1);
+            p.cloth_bar(mx - hw, y, hw * 2, hex(0xeb4d68), hex(0xad1f3c), hex(0x5e1022), 0.0);
+        }
+    }
+    for y in 64..=90 {
+        let gw = if y < 72 { 3 + (y - 64) } else { 11 };
+        p.rect(32 - gw, y, gw * 2, 1, hex(0x1a1018));
+        if y > 68 && gw > 4 { p.rect(32 - gw + 3, y, (gw - 3) * 2, 1, if y > 80 { hex(0xff9d3b) } else { hex(0xe05336) }); }
+    }
+    for wx in [18, 42] { p.rect(wx, 50, 4, 8, hex(0xffbe4f)); }
+    p.apply_outline(hex(0x0b0a12));
+    p
+}
+
+fn generate_pine() -> RgbaImage {
+    let mut p = RgbaImage::new(48, 72);
+    for y in 48..=68 { p.cyl_bar(21, y, 6, hex(0x7a573b), hex(0x5c3f29), hex(0x3d281a), hex(0x261810), hex(0x170e09)); }
+    for (y0, y1, max_w) in [(8, 18, 9), (16, 28, 13), (25, 38, 16), (34, 48, 19), (43, 56, 21)] {
+        for y in y0..=y1 {
+            let t = (y - y0) as f32 / (y1 - y0) as f32;
+            let hw = ((t * max_w as f32).round() as i32).max(2);
+            for dx in -hw..=hw {
+                if y >= y1 - 1 && ((dx + 30) % 4 == 0) { continue; }
+                let st = (dx + hw) as f32 / (hw * 2).max(1) as f32;
+                let d = ((dx + y) & 1) == 0;
+                let c = if t < 0.25 && st < 0.45 { hex(0x82bd55) }
+                    else if st < 0.35 { if d { hex(0x6ca64b) } else { hex(0x4a8042) } }
+                    else if st < 0.68 { if d { hex(0x4a8042) } else { hex(0x2d5c3b) } }
+                    else if d { hex(0x254a34) } else { hex(0x163026) };
+                p.px(24 + dx, y, c);
+            }
+        }
+    }
+    p.apply_outline(hex(0x0b1412));
+    p
+}
+
+fn generate_tent(is_w: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(48, 64);
+    let pal = if is_w { &PAL_WHITE } else { &PAL_BLACK };
+    for y in 34..=58 {
+        let hw = 14 + ((y - 34) as f32 * 0.14) as i32;
+        for dx in -hw..=hw {
+            let stripe = ((dx + 30) >> 2) & 1;
+            p.px(24 + dx, y, if stripe != 0 { pal.hi } else { pal.cloth });
+        }
+    }
+    p.rect(20, 42, 8, 16, hex(0x141218));
+    p.rect(22, 48, 4, 5, hex(0xffbe4f));
+    for y in 14..=34 {
+        let t = (y - 14) as f32 / 20.0;
+        let hw = if is_w { ((t * 17.0).round() as i32).max(1) } else { (((t * std::f32::consts::PI * 0.55).sin() * 17.0).round() as i32).max(2) };
+        p.cloth_bar(24 - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.2);
+        if y == 34 { p.hline(24 - hw, y, hw * 2, pal.gold_hi); }
+    }
+    p.vline(24, 5, 10, pal.gold_s);
+    p.rect(25, 6, 8, 4, pal.cloth_h);
+    p.apply_outline(pal.outline);
+    p
+}
+
+fn generate_flame(frame: usize) -> RgbaImage {
+    let mut p = RgbaImage::new(32, 48);
+    let sway = match frame % 4 { 1 => 1, 3 => -1, _ => 0 };
+    let lift = (frame % 2) as i32;
+    p.cyl_bar(8, 41, 16, hex(0x8c94a8), hex(0x5c6478), hex(0x393f4f), hex(0x202430), hex(0x11141c));
+    p.cyl_bar(6, 38, 20, hex(0xd9a441), hex(0xa67024), hex(0x6e4516), hex(0x3b240c), hex(0x1c1208));
+    p.rect(8, 29, 16, 8, hex(0xc9381e));
+    p.rect(9 + sway, 22, 14, 11, hex(0xe85d22));
+    p.rect(11 + sway, 15, 10, 11, hex(0xf78f28));
+    p.rect(13 + sway, 9 + lift, 6, 9, hex(0xffc13b));
+    p.rect(14 + sway, 5 + lift, 3, 6, hex(0xffe57a));
+    p.rect(12 + sway, 23, 8, 9, hex(0xffe473));
+    p.rect(14, 27, 4, 7, hex(0xfffce0));
+    p.apply_outline(hex(0x120d0c));
+    p
+}
+
+fn generate_banner(is_w: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(32, 64);
+    let pal = if is_w { &PAL_WHITE } else { &PAL_BLACK };
+    p.vline(15, 4, 58, pal.gold_s);
+    p.vline(16, 4, 58, pal.gold);
+    p.cyl_bar(4, 11, 24, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    for y in 13..=50 {
+        let wave = (((y - 13) as f32 * 0.25).sin() * if y > 26 { 2.0 } else { 1.0 }).round() as i32;
+        let cut = if y > 42 { y - 42 } else { 0 };
+        for i in 0..20i32 {
+            if cut > 0 && ((i as f32) - 9.5).abs() < cut as f32 { continue; }
+            let border = i < 2 || i >= 18 || y == 13;
+            let c = if border { pal.gold_hi } else if (i + y) % 5 == 0 { pal.cloth_h } else if i > 14 { pal.cloth_d } else { pal.cloth };
+            p.px(6 + wave + i, y, c);
+        }
+    }
+    p.apply_outline(pal.outline);
+    p
+}
+
+fn generate_shadow() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 24);
+    for y in 0..24 {
+        for x in 0..32 {
+            let dx = (x as f32 - 15.5) / 13.5;
+            let dy = (y as f32 - 11.5) / 9.5;
+            let d = dx * dx + dy * dy;
+            if d < 0.45 { p.px(x, y, hexa(0x07090e, 198)); }
+            else if d < 0.78 { p.px(x, y, hexa(0x0a0c12, 122)); }
+            else if d < 0.96 && ((x + y) & 1) == 0 { p.px(x, y, hexa(0x0a0c12, 86)); }
+        }
+    }
+    p
+}
+
+/// UV rectangle `[u0, v0, u1, v1]` inside our 1024x512 Songs of Conquest HD-2D Sprite Atlas!
+pub const ATLAS_W: f32 = 1024.0;
+pub const ATLAS_H: f32 = 512.0;
+
+#[inline]
+pub fn uv_rect(x: u32, y: u32, w: u32, h: u32) -> [f32; 4] {
+    [x as f32 / ATLAS_W, y as f32 / ATLAS_H, (x + w) as f32 / ATLAS_W, (y + h) as f32 / ATLAS_H]
+}
+
+/// Returns UV rect for warrior `(color, kind, frame 0..3)` inside the 1024x512 atlas.
+pub fn warrior_uv(color: Color, kind: PieceKind, frame: usize) -> [f32; 4] {
+    let slot = (color as u32) * 6 + (kind as u32); // 0..11
+    let idx = slot * 4 + (frame as u32 & 3);       // 0..47
+    let col = idx % 16;
+    let row = idx / 16; // 0..2
+    uv_rect(col * 64, row * 96, 64, 88)
+}
+
+pub fn prop_castle_w_uv() -> [f32; 4] { uv_rect(0, 300, 64, 96) }
+pub fn prop_castle_b_uv() -> [f32; 4] { uv_rect(64, 300, 64, 96) }
+pub fn prop_pine_uv() -> [f32; 4] { uv_rect(128, 300, 48, 72) }
+pub fn prop_tent_w_uv() -> [f32; 4] { uv_rect(176, 300, 48, 64) }
+pub fn prop_tent_b_uv() -> [f32; 4] { uv_rect(224, 300, 48, 64) }
+pub fn prop_flame_uv(f: usize) -> [f32; 4] { uv_rect(272 + (f as u32 & 3) * 32, 300, 32, 48) }
+pub fn prop_banner_w_uv() -> [f32; 4] { uv_rect(400, 300, 32, 64) }
+pub fn prop_banner_b_uv() -> [f32; 4] { uv_rect(432, 300, 32, 64) }
+pub fn prop_shadow_uv() -> [f32; 4] { uv_rect(464, 300, 32, 24) }
+
+/// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props)!
+pub fn build_hd2d_sprite_atlas() -> RgbaImage {
+    let mut atlas = RgbaImage::new(1024, 512);
+    for color in [Color::White, Color::Black] {
+        for kind in [
+            PieceKind::Pawn,
+            PieceKind::Knight,
+            PieceKind::Bishop,
+            PieceKind::Rook,
+            PieceKind::Queen,
+            PieceKind::King,
+        ] {
+            let slot = (color as u32) * 6 + (kind as u32);
+            for frame in 0..4usize {
+                let idx = slot * 4 + frame as u32;
+                let col = idx % 16;
+                let row = idx / 16;
+                let spr = generate_warrior_sprite(kind, color, frame);
+                atlas.blit(&spr, col * 64, row * 96);
+            }
+        }
+    }
+    atlas.blit(&generate_castle_w(), 0, 300);
+    atlas.blit(&generate_castle_b(), 64, 300);
+    atlas.blit(&generate_pine(), 128, 300);
+    atlas.blit(&generate_tent(true), 176, 300);
+    atlas.blit(&generate_tent(false), 224, 300);
+    for f in 0..4usize {
+        atlas.blit(&generate_flame(f), 272 + f as u32 * 32, 300);
+    }
+    atlas.blit(&generate_banner(true), 400, 300);
+    atlas.blit(&generate_banner(false), 432, 300);
+    atlas.blit(&generate_shadow(), 464, 300);
+    atlas
+}
+
+// ==================== 640x640 HAND-CRAFTED PIXEL-ART STONE FLAGSTONE CHESSBOARD ====================
+pub fn build_hd2d_board_texture() -> RgbaImage {
+    const S: u32 = 640;
+    const B: i32 = 64;
+    let mut img = RgbaImage::new(S, S);
+    let mut rng = SeededRng::new(80801);
+
+    let light = [hex(0xe7d9b8), hex(0xd7c39b), hex(0xf2e6cb), hex(0xbfa67a), hex(0x8c7654), hex(0x69553b)];
+    let dark = [hex(0x315148), hex(0x253f38), hex(0x41685c), hex(0x1b2f2a), hex(0x13221f), hex(0x0c1614)];
+    let moss_l = [hex(0x5c9446), hex(0x427034), hex(0x85c25e), hex(0x2d5026)];
+    let moss_d = [hex(0x3c8a64), hex(0x265c44), hex(0x5ec48c), hex(0x1a3f30)];
+    let rim_a = hex(0x2f2925);
+    let rim_b = hex(0x26211e);
+    let rim_hi = hex(0x594c3f);
+    let trim_a = hex(0xf2c152);
+    let trim_b = hex(0xc98e2c);
+
+    // 1. Stone Fortress Border Rim
+    for y in 0..S as i32 {
+        for x in 0..S as i32 {
+            if x >= B && x < S as i32 - B && y >= B && y < S as i32 - B {
+                continue;
+            }
+            let outer_edge = x <= 2 || y <= 2 || x >= S as i32 - 3 || y >= S as i32 - 3;
+            let outer_bevel = x <= 6 || y <= 6 || x >= S as i32 - 7 || y >= S as i32 - 7;
+            let inner_rim = x >= B - 5 && x < S as i32 - B + 5 && y >= B - 5 && y < S as i32 - B + 5;
+            let dither = ((x + y) & 1) == 0;
+            let rv = rng.next();
+            let mut col = if dither { rim_a } else { rim_b };
+            if rv < 0.08 { col = hex(0x141214); } else if rv > 0.92 { col = rim_hi; }
+            if x % 32 == 0 || y % 32 == 0 { col = hex(0x110f10); } else if x % 32 == 1 || y % 32 == 1 { col = rim_hi; }
+            if outer_edge { col = hex(0x0a090a); }
+            else if outer_bevel { col = if x <= 6 || y <= 6 { rim_hi } else { hex(0x151214) }; }
+            if inner_rim {
+                let gl = x == B - 3 || x == B - 2 || x == S as i32 - B + 1 || x == S as i32 - B + 2
+                    || y == B - 3 || y == B - 2 || y == S as i32 - B + 1 || y == S as i32 - B + 2;
+                col = if gl { if dither { trim_a } else { trim_b } } else { hex(0x121010) };
+            }
+            if !outer_edge && !inner_rim && (x < 18 || x > S as i32 - 19 || y < 18 || y > S as i32 - 19) && rv < 0.14 {
+                col = if rv < 0.05 { hex(0x7cb856) } else if rv < 0.10 { hex(0x4a7d3c) } else { hex(0x2e542c) };
+            }
+            img.px(x, y, col);
+        }
+    }
+
+    // 2. 4 Corner Bastion Brass Clasps
+    for (cx, cy) in [(6, 6), (S as i32 - 58, 6), (6, S as i32 - 58), (S as i32 - 58, S as i32 - 58)] {
+        img.rect(cx, cy, 52, 52, hex(0x141114));
+        img.rect(cx + 3, cy + 3, 46, 46, rim_a);
+        img.rect(cx + 3, cy + 3, 46, 3, trim_b);
+        img.rect(cx + 3, cy + 46, 46, 3, trim_b);
+        img.rect(cx + 3, cy + 3, 3, 46, trim_b);
+        img.rect(cx + 46, cy + 3, 3, 46, trim_b);
+        for (rx, ry) in [(8, 8), (40, 8), (8, 40), (40, 40)] {
+            img.rect(cx + rx, cy + ry, 4, 4, trim_a);
+        }
+    }
+
+    // 3. 64 Hand-Chiseled Stone Flagstones (4 variants per color, moss, studs, arcane runes!)
+    let mut make_tile = |is_light: bool, variant: usize, seed: u64| -> RgbaImage {
+        let mut t = RgbaImage::new(64, 64);
+        let mut r = SeededRng::new(seed);
+        let pal = if is_light { &light } else { &dark };
+        let moss = if is_light { &moss_l } else { &moss_d };
+        let gold_hi = if is_light { hex(0xf4c553) } else { hex(0x4df5d8) };
+        let gold_d = if is_light { hex(0x9c6e26) } else { hex(0x1b8a78) };
+
+        for y in 0..64i32 {
+            for x in 0..64i32 {
+                let edge = x <= 1 || y <= 1 || x >= 62 || y >= 62;
+                let bevel = x <= 3 || y <= 3 || x >= 60 || y >= 60;
+                let dither = ((x + y) & 1) == 0;
+                let rv = r.next();
+                let mut col = if x + y < 44 {
+                    if rv > 0.35 { pal[0] } else { pal[2] }
+                } else if x + y > 84 {
+                    if dither { pal[1] } else { pal[3] }
+                } else if rv > 0.5 { pal[0] } else { pal[1] };
+                if rv < 0.055 { col = pal[3]; } else if rv > 0.955 { col = pal[2]; }
+
+                let (mortar, lip) = match variant {
+                    0 => ((y == 31 && x > 5 && x < 58) || (x == 34 && y > 31 && y < 58), (y == 32 && x > 5 && x < 58) || (x == 35 && y > 32 && y < 58)),
+                    1 => ((y == 22 && x > 5 && x < 58) || (y == 44 && x > 5 && x < 58), (y == 23 && x > 5 && x < 58) || (y == 45 && x > 5 && x < 58)),
+                    2 => ((x == 31 && y > 5 && y < 58) || (y == 36 && x > 5 && x < 31), (x == 32 && y > 5 && y < 58)),
+                    _ => (((x - y).abs() == 1 && x > 14 && x < 50 && (x + y) % 5 != 0), (x - y == 2 && x > 14 && x < 50)),
+                };
+                if mortar { col = pal[4]; } else if lip { col = pal[2]; }
+                if edge { col = pal[5]; } else if bevel {
+                    let lit = (x <= 3 || y <= 3) && !(x >= 60 || y >= 60);
+                    col = if lit { pal[2] } else { pal[3] };
+                }
+                let cdist = (x + y).min((63 - x) + y).min(x + (63 - y)).min((63 - x) + (63 - y));
+                let mreach = if variant == 1 || variant == 3 { 15 } else { 11 };
+                if !edge && cdist < mreach && rv < (0.64 - cdist as f32 * 0.036) {
+                    col = moss[(r.next() * 4.0) as usize % 4];
+                }
+                let sx = x == 6 || x == 7 || x == 56 || x == 57;
+                let sy = y == 6 || y == 7 || y == 56 || y == 57;
+                if sx && sy {
+                    let tl = (x == 6 || x == 56) && (y == 6 || y == 56);
+                    col = if tl { gold_hi } else { gold_d };
+                }
+                t.px(x, y, col);
+            }
+        }
+        if is_light && (variant == 0 || variant == 2) {
+            for i in -7..=7i32 {
+                let d = 7 - i.abs();
+                t.px(32 + i, 32 - d, pal[3]);
+                t.px(32 + i, 32 + d, pal[3]);
+            }
+            t.rect(31, 31, 2, 2, gold_hi);
+        }
+        if !is_light {
+            let ro = if variant % 2 == 0 { 10 } else { 8 };
+            for i in -ro..=ro {
+                let d = ro - i.abs();
+                t.px(32 + i, 32 - d, hexa(0x42f5d4, 90));
+                t.px(32 + i, 32 + d, hexa(0x42f5d4, 90));
+            }
+        }
+        t
+    };
+
+    let l_vars: Vec<RgbaImage> = (0..4).map(|v| make_tile(true, v, 1100 + v as u64 * 313)).collect();
+    let d_vars: Vec<RgbaImage> = (0..4).map(|v| make_tile(false, v, 2200 + v as u64 * 419)).collect();
+    for rank_idx in 0..8usize {
+        for file_idx in 0..8usize {
+            let chess_rank = 7 - rank_idx;
+            let is_light = (file_idx + chess_rank) % 2 == 1;
+            let variant = (file_idx * 3 + chess_rank * 5 + if is_light { 1 } else { 2 }) % 4;
+            let stamp = if is_light { &l_vars[variant] } else { &d_vars[variant] };
+            img.blit(stamp, (B as usize + file_idx * 64) as u32, (B as usize + rank_idx * 64) as u32);
+        }
+    }
+    img
+}
+
+// ==================== 1024x1024 SONGS OF CONQUEST COURTYARD CLEARING, MOAT & BRIDGES ====================
+pub fn build_hd2d_courtyard_texture() -> RgbaImage {
+    const S: i32 = 1024;
+    const HALF: f32 = 512.0;
+    let mut img = RgbaImage::new(S as u32, S as u32);
+    let mut rng = SeededRng::new(44129);
+
+    let turf = [hex(0x1e382b), hex(0x172d24), hex(0x264533), hex(0x11221c), hex(0x2f543b)];
+    let water = [hex(0x0f2d36), hex(0x174852), hex(0x266b75), hex(0x7ef2e6)];
+    let rim_a = hex(0x2f2925);
+    let rim_b = hex(0x26211e);
+    let rim_hi = hex(0x594c3f);
+    let trim_a = hex(0xf2c152);
+    let void_bg = hex(0x091213);
+
+    for y in (0..S).step_by(2) {
+        for x in (0..S).step_by(2) {
+            let dx = (x as f32 - HALF) / HALF;
+            let dy = (y as f32 - HALF) / HALF;
+            let dist = dx.hypot(dy);
+            let ang = dy.atan2(dx);
+            let rv = rng.next();
+            let dither = (((x >> 1) + (y >> 1)) & 1) == 0;
+            let moat_wave = (ang * 4.0 + 0.5).sin() * 0.022 + (ang * 8.0).cos() * 0.008;
+            let moat_dist = (dist - (0.63 + moat_wave)).abs();
+            let on_ns = dx.abs() < 0.115;
+            let on_ew = dy.abs() < 0.075 && dist < 0.72;
+
+            let col = if dist > 0.96 {
+                void_bg
+            } else if dist > 0.87 {
+                if dither { turf[3] } else { void_bg }
+            } else if !on_ns && !on_ew && moat_dist < 0.056 {
+                if moat_dist > 0.047 { hex(0x141318) }
+                else if moat_dist > 0.041 { rim_hi }
+                else if rv > 0.91 && (((x >> 1) + (y >> 1)) % 5 == 0) { water[3] }
+                else if moat_dist > 0.033 && dither { water[2] }
+                else if moat_dist < 0.018 { water[0] } else if dither { water[1] } else { water[2] }
+            } else if dist > 0.69 {
+                let patch = (dx * 9.0).sin() * (dy * 9.0).cos();
+                if patch > 0.25 { turf[2] } else if rv > 0.45 { turf[1] } else { turf[3] }
+            } else {
+                turf[(rv * 5.0) as usize % 5]
+            };
+            img.rect(x, y, 2, 2, col);
+        }
+    }
+
+    // Flagstone Citadel Courtyard Apron around 10x10 War-Table
+    let amin = 228;
+    let amax = S - 228;
+    for y in (amin..amax).step_by(16) {
+        for x in (amin..amax).step_by(16) {
+            if x > 296 && x < S - 312 && y > 296 && y < S - 312 { continue; }
+            let chk = (((x + y) >> 4) & 1) == 0;
+            img.rect(x, y, 16, 16, hex(0x0d0d10));
+            img.rect(x + 1, y + 1, 14, 14, if chk { rim_a } else { rim_b });
+            img.hline(x + 1, y + 1, 14, rim_hi);
+        }
+    }
+
+    // North & South Cobblestone Causeway Bridges + Agatha Blue & Mason Red Runners + Braziers!
+    for y in (36..S - 36).step_by(8) {
+        if y > 268 && y < S - 268 { continue; }
+        let is_north = y < 512;
+        img.rect(444, y, 16, 8, hex(0x0e0d12));
+        img.rect(564, y, 16, 8, hex(0x0e0d12));
+        img.rect(446, y + 1, 12, 6, if y % 16 == 0 { rim_hi } else { rim_a });
+        img.rect(566, y + 1, 12, 6, if y % 16 == 0 { rim_hi } else { rim_a });
+        if y % 40 == 0 {
+            img.rect(450, y + 2, 4, 4, hex(0xffcb57));
+            img.rect(570, y + 2, 4, 4, hex(0xffcb57));
+        }
+        img.rect(462, y, 100, 8, if y % 16 == 0 { rim_a } else { rim_b });
+        img.rect(496, y, 32, 8, if is_north { hex(0xa8141e) } else { hex(0x174eb5) });
+        img.rect(494, y, 2, 8, trim_a);
+        img.rect(528, y, 2, 8, trim_a);
+    }
+
+    // Wildflowers & Grass Tufts across the clearing!
+    let flowers = [hex(0xffd859), hex(0x6ef5dc), hex(0xff7b89), hex(0xfff4d4)];
+    for _ in 0..420 {
+        let fx = 64 + (rng.next() * (S - 128) as f32) as i32;
+        let fy = 64 + (rng.next() * (S - 128) as f32) as i32;
+        if fx > 218 && fx < S - 218 && fy > 218 && fy < S - 218 { continue; }
+        if fx > 438 && fx < 586 { continue; }
+        let dist = ((fx as f32 - HALF) / HALF).hypot((fy as f32 - HALF) / HALF);
+        if dist > 0.86 || (dist - 0.63).abs() < 0.085 { continue; }
+        img.rect(fx, fy, 2, 5, hex(0x3b7342));
+        img.rect(fx - 2, fy + 1, 2, 4, hex(0x73bd58));
+        if rng.next() < 0.36 {
+            img.rect(fx, fy - 1, 3, 3, flowers[(rng.next() * 4.0) as usize % 4]);
+        }
+    }
+    img
+}

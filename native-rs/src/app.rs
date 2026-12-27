@@ -15,7 +15,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 
 use crate::audio::SoundEngine;
 use crate::board2d::{
-    render_lichess_board_2d, Anim2D, Arrow2D, Board2DAction, Board2DState,
+    render_lichess_board_2d, Anim2D, Arrow2D, Board2DAction, Board2DState, LichessPieceAtlas,
 };
 use crate::chess_core::{
     make_sq, sq_file, sq_rank, Board, ChessMove, Color, GameStatus, PieceKind, BUILTIN_PUZZLES,
@@ -23,7 +23,13 @@ use crate::chess_core::{
 };
 use crate::geometry::InstanceRaw;
 use crate::lichess::{LichessClient, LichessEvent};
-use crate::renderer::{CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer};
+use crate::pixel_art::{
+    prop_banner_b_uv, prop_banner_w_uv, prop_castle_b_uv, prop_castle_w_uv, prop_flame_uv,
+    prop_pine_uv, prop_shadow_uv, prop_tent_b_uv, prop_tent_w_uv, warrior_uv,
+};
+use crate::renderer::{
+    CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualMode {
@@ -243,6 +249,7 @@ pub struct ChivalryApp {
     renderer: Option<GpuRenderer>,
     egui_ctx: egui::Context,
     egui_state: Option<egui_winit::State>,
+    lichess_atlas: Option<LichessPieceAtlas>,
 
     // Game & Chess State
     board: Board,
@@ -339,6 +346,7 @@ pub struct ChivalryApp {
     // UI toggles & inputs
     zen_mode: bool,
     deck_collapsed: bool,
+    show_dock_extra: bool,
     show_ledger: bool,
     ledger_tab: LedgerTab,
     show_settings: bool,
@@ -393,8 +401,16 @@ impl ChivalryApp {
         egui_ctx.set_visuals(visuals);
 
         let mut style = (*egui_ctx.style()).clone();
-        style.spacing.button_padding = egui::vec2(10.0, 5.0);
-        style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+        style.spacing.button_padding = egui::vec2(12.0, 7.0);
+        style.spacing.item_spacing = egui::vec2(7.0, 7.0);
+        style.text_styles.insert(
+            egui::TextStyle::Button,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Body,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        );
         egui_ctx.set_style(style);
 
         let now = Instant::now();
@@ -406,6 +422,7 @@ impl ChivalryApp {
             renderer: None,
             egui_ctx,
             egui_state: None,
+            lichess_atlas: None,
             board: start_board,
             history: Vec::new(),
             review_ply: None,
@@ -480,6 +497,7 @@ impl ChivalryApp {
             shake_amp: 0.0,
             zen_mode: false,
             deck_collapsed: false,
+            show_dock_extra: false,
             show_ledger: false,
             ledger_tab: LedgerTab::Moves,
             show_settings: false,
@@ -576,13 +594,13 @@ impl ChivalryApp {
                 self.show_toast("4K 3D Sunlit Siege Valley");
             }
             VisualMode::Hd2D => {
-                // Iconic Songs-of-Conquest 38-deg Isometric Diorama Framing!
+                // Exact v4.3.0 Songs-of-Conquest HD-2D Tactician Framing (Board fills view cleanly!)
                 let base_yaw = if self.orientation == Color::White { 0.0 } else { PI };
-                self.cam_yaw = base_yaw + 0.34;
-                self.cam_pitch = 38.0f32.to_radians();
-                self.cam_dist = 23.5;
-                self.cam_fov = 27.0;
-                self.show_toast("Songs of Conquest HD-2D Pixel Diorama");
+                self.cam_yaw = base_yaw;
+                self.cam_pitch = 49.0f32.to_radians();
+                self.cam_dist = 15.2;
+                self.cam_fov = 40.0;
+                self.show_toast("Songs of Conquest HD-2D Pixel-Art Diorama");
             }
             VisualMode::LichessFlat => {
                 self.show_toast("Lichess 2D Vector Tournament Board");
@@ -595,10 +613,10 @@ impl ChivalryApp {
         let p = CAM_PRESETS[self.cam_preset_idx];
         let base_yaw = if self.orientation == Color::White { 0.0 } else { PI };
         if self.visual_mode == VisualMode::Hd2D {
-            self.cam_dist = 23.5;
-            self.cam_pitch = 38.0f32.to_radians();
-            self.cam_yaw = base_yaw + 0.34 + p.az_off * 0.5;
-            self.cam_fov = 27.0;
+            self.cam_dist = 15.2;
+            self.cam_pitch = 49.0f32.to_radians();
+            self.cam_yaw = base_yaw + p.az_off * 0.4;
+            self.cam_fov = 40.0;
         } else {
             self.cam_dist = p.dist;
             self.cam_pitch = p.elev_deg.to_radians();
@@ -617,7 +635,7 @@ impl ChivalryApp {
         let pitch = self.cam_pitch;
         let yaw = self.cam_yaw;
         let fov_deg = if self.visual_mode == VisualMode::Hd2D {
-            27.0
+            40.0
         } else {
             self.cam_fov
         };
@@ -1628,19 +1646,189 @@ impl ChivalryApp {
 
         let mut lists = FrameDrawLists::new(cam_u);
         let is_lichess_2d = self.visual_mode == VisualMode::LichessFlat;
+        let is_hd2d = self.visual_mode == VisualMode::Hd2D;
         lists.show_3d_board = !is_lichess_2d;
-        lists.show_world = !is_lichess_2d;
-        // True Songs of Conquest HD-2D Pixel-Art Diorama Pass (scales cleanly with resolution!)
-        lists.hd2d_pixel_size = if self.visual_mode == VisualMode::Hd2D {
-            ((h / 320.0) * (self.hd2d_pixel_scale / 3.4)).clamp(2.5, 6.5)
-        } else {
-            0.0
-        };
+        lists.show_world = !is_lichess_2d && !is_hd2d;
+        lists.hd2d_mode = is_hd2d;
         lists.shadow_dirty = self.shadow_dirty;
         self.shadow_dirty = false;
         lists.glass_panels = glass_panels;
 
-        if !is_lichess_2d {
+        if is_hd2d {
+            // ==================== TRUE v4.3.0 SONGS OF CONQUEST HD-2D PIXEL-ART DIORAMA ====================
+            let disp_board = self.displayed_board().clone();
+            let cam_yaw = self.cam_yaw;
+            let idle_f = ((elapsed * 2.1) as usize) & 1;
+            let flame_f = ((elapsed * 7.0) as usize) & 3;
+            let sh_uv = prop_shadow_uv();
+
+            let piece_scale = |k: PieceKind| -> f32 {
+                match k {
+                    PieceKind::King => 1.24,
+                    PieceKind::Queen => 1.15,
+                    PieceKind::Bishop => 1.06,
+                    PieceKind::Pawn => 0.94,
+                    _ => 1.05,
+                }
+            };
+
+            let mut sprites: Vec<(f32, SpriteInstance)> = Vec::with_capacity(96);
+            let mut push_bb = |pos: Vec3, w_u: f32, h_u: f32, uv: [f32; 4], alpha: f32| {
+                let d2 = (eye - pos).length_squared();
+                sprites.push((
+                    d2,
+                    SpriteInstance {
+                        pos_size: [pos.x, pos.y, pos.z, w_u],
+                        params: [h_u, 0.0, cam_yaw, alpha],
+                        uv_rect: uv,
+                    },
+                ));
+            };
+
+            // 1. Standing 64x88 Pixel-Art Warriors + Pixel-Dithered Ground Shadows
+            for sq in 0..64u8 {
+                let Some(p) = disp_board.squares[sq as usize] else { continue };
+                if !self.is_reviewing() && self.move_anims.iter().any(|a| a.dest_sq == sq) {
+                    continue;
+                }
+                let mut pos = sq_to_world(sq);
+                pos.y = 0.01;
+                if self.dragging_sq == Some(sq) {
+                    pos = self.drag_world_pos;
+                } else if self.selected_sq == Some(sq) {
+                    pos.y += 0.18 + (elapsed * 5.2).sin() * 0.04;
+                }
+                let sc = piece_scale(p.kind);
+                lists.hd2d_shadows.push(SpriteInstance {
+                    pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.92 * sc],
+                    params: [0.66 * sc, 1.0, 0.0, 0.92],
+                    uv_rect: sh_uv,
+                });
+                push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(p.color, p.kind, idle_f), 1.0);
+            }
+
+            // 2. Actively Moving Warriors (Striding / Galloping frames 2 & 3!) + Bracing Defenders
+            if !self.is_reviewing() {
+                for a in &self.move_anims {
+                    if let Some(ck) = a.captured_kind {
+                        if !a.impact_fired {
+                            let sc = piece_scale(ck);
+                            push_bb(
+                                Vec3::new(a.captured_pos.x, 0.01, a.captured_pos.z),
+                                1.12 * sc,
+                                1.54 * sc,
+                                warrior_uv(a.captured_color, ck, idle_f),
+                                1.0,
+                            );
+                        }
+                    }
+                    let (pos, _, scale) = self.sample_anim_transform(a);
+                    let stride_f = 2 + (((a.elapsed * 9.5) as usize) & 1);
+                    let sc = piece_scale(a.kind) * scale.x;
+                    lists.hd2d_shadows.push(SpriteInstance {
+                        pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.92 * sc],
+                        params: [0.66 * sc, 1.0, 0.0, 0.85],
+                        uv_rect: sh_uv,
+                    });
+                    push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(a.color, a.kind, stride_f), 1.0);
+                }
+            }
+
+            // 3. Songs of Conquest Surrounding Pixel-Art Diorama Props!
+            // Agatha Western Gatehouse Keep (South) & Mason Ottoman Palace (North)
+            push_bb(Vec3::new(0.0, 0.0, 8.8), 4.0, 6.0, prop_castle_w_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, -8.8), 4.0, 6.0, prop_castle_b_uv(), 1.0);
+            // 4 Corner Animated Pixel Brazier Flames!
+            for (fx, fz) in [(-4.72, -4.72), (4.72, -4.72), (-4.72, 4.72), (4.72, 4.72)] {
+                push_bb(Vec3::new(fx, 0.0, fz), 1.15, 1.72, prop_flame_uv(flame_f), 1.0);
+            }
+            // 4 Flanking Agatha & Mason Fluttering Banners!
+            for (bx, bz, is_w) in [
+                (-5.6, 3.6, true),
+                (5.6, 3.6, true),
+                (-5.6, -3.6, false),
+                (5.6, -3.6, false),
+            ] {
+                let uv = if is_w { prop_banner_w_uv() } else { prop_banner_b_uv() };
+                push_bb(Vec3::new(bx, 0.0, bz), 1.25, 2.50, uv, 1.0);
+            }
+            // 4 War-Camp Pavilions (Agatha South & Mason North)
+            for (tx, tz, is_w) in [
+                (-6.4, 7.2, true),
+                (6.4, 7.2, true),
+                (-6.4, -7.2, false),
+                (6.4, -7.2, false),
+            ] {
+                let uv = if is_w { prop_tent_w_uv() } else { prop_tent_b_uv() };
+                push_bb(Vec3::new(tx, 0.0, tz), 2.2, 2.9, uv, 1.0);
+            }
+            // 12 Lush Songs-of-Conquest Pine Trees ringing the clearing!
+            for (px, pz, sc) in [
+                (-8.6f32, -5.2f32, 1.15f32), (-9.2, -1.5, 1.0), (-8.8, 2.4, 1.2), (-8.4, 5.8, 1.05),
+                ( 8.6, -5.2, 1.15), ( 9.2, -1.5, 1.0), ( 8.8, 2.4, 1.2), ( 8.4, 5.8, 1.05),
+                (-4.2, -9.4, 1.1), ( 4.2, -9.4, 1.1), (-4.2, 9.4, 1.1), ( 4.2, 9.4, 1.1),
+            ] {
+                push_bb(Vec3::new(px, 0.0, pz), 2.1 * sc, 3.15 * sc, prop_pine_uv(), 1.0);
+            }
+
+            // Sort upright pixel-art billboards back-to-front for razor-clean overlap!
+            sprites.sort_by(|a, b| b.0.total_cmp(&a.0));
+            lists.hd2d_sprites = sprites.into_iter().map(|(_, s)| s).collect();
+
+            // 4. Crisp Tactical Overlays (Last Move, Hint, Selected, Legal Moves, Check, Sparks!)
+            if let Some((lf, lt)) = self.last_move {
+                for sq in [lf, lt] {
+                    lists.vfx_squares.push(InstanceRaw::from_mat4(
+                        Mat4::from_translation(sq_to_world(sq) + Vec3::Y * 0.015),
+                        [0.95, 0.80, 0.25, 0.36],
+                    ));
+                }
+            }
+            if let Some(sel) = self.selected_sq {
+                let sp = sq_to_world(sel) + Vec3::Y * 0.02;
+                lists.vfx_rings.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(1.12), Quat::from_rotation_y(elapsed * 2.2), sp),
+                    [1.0, 0.86, 0.30, 0.92],
+                ));
+                for mv in &self.legal_for_selected {
+                    let tp = sq_to_world(mv.to);
+                    if mv.captured.is_some() || mv.is_en_passant {
+                        lists.vfx_rings.push(InstanceRaw::from_mat4(
+                            Mat4::from_translation(tp + Vec3::Y * 0.03),
+                            [1.0, 0.26, 0.22, 0.95],
+                        ));
+                    } else {
+                        lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                            Mat4::from_translation(tp + Vec3::Y * 0.14),
+                            [0.32, 0.96, 0.80, 0.92],
+                        ));
+                    }
+                }
+            }
+            if disp_board.in_check(disp_board.side) {
+                if let Some(ksq) = disp_board.king_square(disp_board.side) {
+                    lists.vfx_rings.push(InstanceRaw::from_mat4(
+                        Mat4::from_translation(sq_to_world(ksq) + Vec3::Y * 0.03),
+                        [1.0, 0.16, 0.22, 0.96],
+                    ));
+                }
+            }
+            for sw in &self.shockwaves {
+                let t = (sw.elapsed / sw.duration).min(1.0);
+                let sc = 0.6 + (1.0 - (1.0 - t).powi(3)) * sw.max_scale * 2.2;
+                lists.vfx_rings.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::new(sc, 1.0, sc), Quat::IDENTITY, sw.pos + Vec3::Y * 0.05),
+                    [sw.color[0], sw.color[1], sw.color[2], (1.0 - t) * 0.92],
+                ));
+            }
+            for sp in &self.sparks {
+                let t = (sp.elapsed / sp.duration).min(1.0);
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(sp.scale * (1.0 - t * 0.65)), Quat::IDENTITY, sp.pos),
+                    [sp.color[0], sp.color[1], sp.color[2], (1.0 - t) * 0.95],
+                ));
+            }
+        } else if !is_lichess_2d {
             let disp_board = self.displayed_board().clone();
 
             // 1. 64 Beveled Marble Tiles
@@ -1924,8 +2112,11 @@ impl ChivalryApp {
             });
         };
 
-        // 0. WHEN IN LICHESS 2D MODE: RENDER RAZOR-SHARP STATIC VECTOR TOURNAMENT BOARD!
+        // 0. WHEN IN LICHESS 2D MODE: RENDER EXACT v4.3.0 256px BÉZIER GRANDMASTER STAUNTON BOARD!
         if self.visual_mode == VisualMode::LichessFlat {
+            if self.lichess_atlas.is_none() {
+                self.lichess_atlas = Some(LichessPieceAtlas::build(ctx));
+            }
             let anims_2d: Vec<Anim2D> = if !self.is_reviewing() {
                 self.move_anims
                     .iter()
@@ -1950,24 +2141,28 @@ impl ChivalryApp {
 
             let disp = self.displayed_board().clone();
             let drag_pos_2d = ctx.input(|i| i.pointer.interact_pos());
-            let mut st = Board2DState {
-                board: &disp,
-                orientation: self.orientation,
-                theme_idx: self.theme_idx,
-                board_zoom: self.board2d_zoom,
-                selected_sq: self.selected_sq,
-                legal_moves: &self.legal_for_selected,
-                last_move: self.last_move,
-                hint_move: self.hint_move,
-                dragging_sq: self.dragging_sq,
-                drag_pos: drag_pos_2d,
-                arrows: &self.arrows,
-                show_heatmap: self.show_heatmap,
-                show_threats: self.show_threats,
-                anims: &anims_2d,
-                right_drag_from: &mut self.right_drag_from_2d,
+            let actions = {
+                let atlas = self.lichess_atlas.as_ref().unwrap();
+                let mut st = Board2DState {
+                    board: &disp,
+                    atlas,
+                    orientation: self.orientation,
+                    theme_idx: self.theme_idx,
+                    board_zoom: self.board2d_zoom,
+                    selected_sq: self.selected_sq,
+                    legal_moves: &self.legal_for_selected,
+                    last_move: self.last_move,
+                    hint_move: self.hint_move,
+                    dragging_sq: self.dragging_sq,
+                    drag_pos: drag_pos_2d,
+                    arrows: &self.arrows,
+                    show_heatmap: self.show_heatmap,
+                    show_threats: self.show_threats,
+                    anims: &anims_2d,
+                    right_drag_from: &mut self.right_drag_from_2d,
+                };
+                render_lichess_board_2d(ctx, &mut st)
             };
-            let actions = render_lichess_board_2d(ctx, &mut st);
             for act in actions {
                 match act {
                     Board2DAction::ClickSquare(sq) => {
@@ -1996,10 +2191,11 @@ impl ChivalryApp {
             }
         }
 
-        let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(10.0, 5.0));
-        let card_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(14.0, 10.0));
-        let clear_tint = [0.22, 0.28, 0.42];
-        let deep_tint = [0.10, 0.14, 0.24];
+        let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0));
+        let card_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(14.0, 12.0));
+        // High-contrast dark-frosted Liquid Glass tints (exact v4.3.0 readability over sunlit 3D sky & dark modes!)
+        let clear_tint = [0.08, 0.11, 0.18];
+        let deep_tint = [0.06, 0.08, 0.14];
 
         // ZEN MODE: Clean unobstructed view with single Exit Zen capsule
         if self.zen_mode {
@@ -2116,12 +2312,12 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.28, clear_tint);
+        push_glass(glass, r, 99.0, 0.62, clear_tint);
 
         // Mode dropdown sheet when clicked
         if self.show_mode_menu {
             let r = egui::Area::new(egui::Id::new("mode_dropdown"))
-                .anchor(egui::Align2::LEFT_TOP, [12.0, 52.0])
+                .anchor(egui::Align2::LEFT_TOP, [12.0, 58.0])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -2146,7 +2342,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 18.0, 0.42, deep_tint);
+            push_glass(glass, r, 18.0, 0.78, deep_tint);
         }
 
         // 3. TOP-CENTER 3-WAY ENGINE SWITCHER CAPSULE (3D | HD-2D | Lichess)
@@ -2156,7 +2352,7 @@ impl ChivalryApp {
                 glass_frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
                         for (m, lbl) in [
-                            (VisualMode::Mode3D, "4K 3D"),
+                            (VisualMode::Mode3D, "3D"),
                             (VisualMode::Hd2D, "HD-2D"),
                             (VisualMode::LichessFlat, "Lichess"),
                         ] {
@@ -2164,7 +2360,7 @@ impl ChivalryApp {
                             let btn = egui::Button::new(
                                 egui::RichText::new(lbl)
                                     .strong()
-                                    .size(12.0)
+                                    .size(13.0)
                                     .color(if active {
                                         egui::Color32::from_rgb(16, 20, 32)
                                     } else {
@@ -2172,7 +2368,7 @@ impl ChivalryApp {
                                     }),
                             )
                             .fill(if active {
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 240)
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 245)
                             } else {
                                 egui::Color32::TRANSPARENT
                             })
@@ -2187,9 +2383,9 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.28, clear_tint);
+        push_glass(glass, r, 99.0, 0.62, clear_tint);
 
-        // 4. TOP-RIGHT UTILITY CAPSULE (Lobby, Moves, Settings, Zen)
+        // 4. TOP-RIGHT UTILITY CAPSULE (Lobby, Ledger, Settings, Zen)
         let r = egui::Area::new(egui::Id::new("top_right"))
             .anchor(egui::Align2::RIGHT_TOP, [-12.0, 10.0])
             .show(ctx, |ui| {
@@ -2198,7 +2394,7 @@ impl ChivalryApp {
                         if ui.button("Lobby").clicked() {
                             self.show_lobby = !self.show_lobby;
                         }
-                        if ui.button("Ledger").clicked() {
+                        if ui.button("Moves").clicked() {
                             self.show_ledger = !self.show_ledger;
                         }
                         if ui.button("Settings").clicked() {
@@ -2212,7 +2408,7 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.28, clear_tint);
+        push_glass(glass, r, 99.0, 0.62, clear_tint);
 
         // 5. CONTEXTUAL MODE STRIP (Lichess TV channels / Puzzle Controls / Cinema Classics / Sandbox)
         if matches!(
@@ -2475,12 +2671,12 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 20.0, 0.34, deep_tint);
+        push_glass(glass, r, 20.0, 0.72, deep_tint);
 
         // 7. GAME-OVER QUICK BAR (Rematch / Review / New Game)
         if let Some(go_title) = self.game_over_status() {
             let r = egui::Area::new(egui::Id::new("gameover_bar"))
-                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -64.0])
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -72.0])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -2504,10 +2700,65 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 99.0, 0.42, deep_tint);
+            push_glass(glass, r, 99.0, 0.76, deep_tint);
         }
 
-        // 8. BOTTOM-CENTER FLOATING LIQUID GLASS COMMAND DOCK (WITH ZOOM -/+ & HISTORY SCRUBBER!)
+        // 8A. EXPANDABLE ARMORY SHELF ABOVE DOCK (EXACT v4.3.0 DESIGN — NEVER OVERFLOWS!)
+        if self.show_dock_extra {
+            let r = egui::Area::new(egui::Id::new("dock_extra_shelf"))
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -64.0])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button("Z-").clicked() {
+                                self.zoom_by(0.86);
+                            }
+                            if ui.button("Z+").clicked() {
+                                self.zoom_by(1.16);
+                            }
+                            if ui
+                                .button(format!("Anim: {}", self.move_style.short()))
+                                .clicked()
+                            {
+                                self.move_style = self.move_style.next();
+                                self.show_toast(format!("Move Animation: {}", self.move_style.label()));
+                            }
+                            if self.visual_mode != VisualMode::LichessFlat
+                                && ui
+                                    .button(format!("Cam: {}", CAM_PRESETS[self.cam_preset_idx].name))
+                                    .clicked()
+                            {
+                                self.apply_cam_preset(self.cam_preset_idx + 1);
+                            }
+                            if ui.button("Flip").clicked() {
+                                self.orientation = self.orientation.opp();
+                                self.apply_cam_preset(self.cam_preset_idx);
+                            }
+                            if ui.button(format!("Theme")).clicked() {
+                                self.theme_idx = (self.theme_idx + 1) % THEMES.len();
+                                self.show_toast(format!("Theme: {}", THEMES[self.theme_idx].name));
+                            }
+                            if ui
+                                .selectable_label(self.show_heatmap, "Heatmap")
+                                .clicked()
+                            {
+                                self.show_heatmap = !self.show_heatmap;
+                            }
+                            if ui
+                                .selectable_label(self.show_threats, "Radar")
+                                .clicked()
+                            {
+                                self.show_threats = !self.show_threats;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 22.0, 0.74, deep_tint);
+        }
+
+        // 8B. COMPACT 6-BUTTON PRIMARY BOTTOM COMMAND DOCK (EXACT v4.3.0!)
         let r = egui::Area::new(egui::Id::new("bottom_dock"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -12.0])
             .show(ctx, |ui| {
@@ -2518,7 +2769,7 @@ impl ChivalryApp {
                                 .strong()
                                 .color(egui::Color32::from_rgb(18, 14, 6)),
                         )
-                        .fill(egui::Color32::from_rgba_unmultiplied(248, 208, 108, 242))
+                        .fill(egui::Color32::from_rgba_unmultiplied(248, 208, 108, 245))
                         .stroke(egui::Stroke::NONE)
                         .rounding(99.0);
                         if ui.add(new_btn).clicked() {
@@ -2527,46 +2778,15 @@ impl ChivalryApp {
                         if ui.button("Undo").clicked() {
                             self.undo_move();
                         }
-                        if !compact && ui.button("Redo").clicked() {
-                            self.redo_move();
-                        }
                         if ui.button("Hint").clicked() {
                             self.trigger_ai_search(true);
                         }
                         ui.separator();
-                        // History review scrubber (< / >)
                         if ui.button("<").clicked() {
                             self.scrub_history(-1);
                         }
                         if ui.button(">").clicked() {
                             self.scrub_history(1);
-                        }
-                        ui.separator();
-                        // Dedicated Zoom Out (-) / Zoom In (+) buttons (work in 3D, HD-2D & Lichess!)
-                        if ui.button("Z-").clicked() {
-                            self.zoom_by(0.86);
-                        }
-                        if ui.button("Z+").clicked() {
-                            self.zoom_by(1.16);
-                        }
-                        if ui
-                            .button(format!("Anim: {}", self.move_style.short()))
-                            .clicked()
-                        {
-                            self.move_style = self.move_style.next();
-                            self.show_toast(format!("Move Animation: {}", self.move_style.label()));
-                        }
-                        if !compact
-                            && self.visual_mode != VisualMode::LichessFlat
-                            && ui
-                                .button(format!("Cam: {}", CAM_PRESETS[self.cam_preset_idx].name))
-                                .clicked()
-                        {
-                            self.apply_cam_preset(self.cam_preset_idx + 1);
-                        }
-                        if ui.button("Flip").clicked() {
-                            self.orientation = self.orientation.opp();
-                            self.apply_cam_preset(self.cam_preset_idx);
                         }
                         if self.visual_mode != VisualMode::LichessFlat
                             && ui
@@ -2575,12 +2795,18 @@ impl ChivalryApp {
                         {
                             self.cam_locked = !self.cam_locked;
                         }
+                        if ui
+                            .selectable_label(self.show_dock_extra, "More...")
+                            .clicked()
+                        {
+                            self.show_dock_extra = !self.show_dock_extra;
+                        }
                     });
                 });
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.30, clear_tint);
+        push_glass(glass, r, 99.0, 0.66, clear_tint);
 
         // 9. SLIDE-OUT BATTLE LEDGER (Moves + Scrubber | FEN / PGN | Tactical Overlays)
         if self.show_ledger {
@@ -2720,7 +2946,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 24.0, 0.42, deep_tint);
+            push_glass(glass, r, 24.0, 0.78, deep_tint);
         }
 
         // 10. SETTINGS MODAL (LIQUID GLASS SHEET)
@@ -2815,7 +3041,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 26.0, 0.44, deep_tint);
+            push_glass(glass, r, 26.0, 0.82, deep_tint);
         }
 
         // 11. NEW GAME & LICHESS LOBBY MODAL
@@ -2911,7 +3137,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 26.0, 0.44, deep_tint);
+            push_glass(glass, r, 26.0, 0.82, deep_tint);
         }
 
         // 12. PROMOTION PICKER
