@@ -1362,7 +1362,7 @@ pub fn build_hd2d_board_texture() -> RgbaImage {
             t.rect(31, 31, 2, 2, gold_hi);
         }
         if !is_light {
-            let ro = if variant % 2 == 0 { 10 } else { 8 };
+            let ro: i32 = if variant % 2 == 0 { 10 } else { 8 };
             for i in -ro..=ro {
                 let d = ro - i.abs();
                 t.px(32 + i, 32 - d, hexa(0x42f5d4, 90));
