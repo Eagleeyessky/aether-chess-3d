@@ -192,23 +192,40 @@ pub fn render_lichess_board_2d(
 
     egui::Area::new(egui::Id::new("lichess_2d_board"))
         .order(egui::Order::Background)
-        .fixed_pos(board_rect.min - Vec2::splat(10.0))
+        .fixed_pos(board_rect.min - Vec2::splat(16.0))
         .show(ctx, |ui| {
-            let outer_size = Vec2::splat(board_side + 20.0);
+            let outer_size = Vec2::splat(board_side + 32.0);
             let (outer_rect, response) = ui.allocate_exact_size(outer_size, Sense::click_and_drag());
             let painter = ui.painter_at(outer_rect);
 
-            // Elevation drop shadow + crisp hardwood/marble frame
+            // Ornate Dual-Bevel Obsidian-Brass Tournament Chassis + Corner Rivet Accents!
+            let frame_outer = board_rect.expand(11.0);
+            let frame_inner = board_rect.expand(4.0);
             painter.rect_filled(
-                board_rect.expand(8.0),
-                Rounding::same(10.0),
-                border_c,
+                frame_outer.translate(Vec2::new(0.0, 5.0)),
+                Rounding::same(14.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 115),
+            );
+            painter.rect_filled(frame_outer, Rounding::same(13.0), border_c);
+            painter.rect_stroke(
+                frame_outer,
+                Rounding::same(13.0),
+                Stroke::new(1.8_f32, Color32::from_rgba_unmultiplied(245, 206, 110, 165)),
             );
             painter.rect_stroke(
-                board_rect.expand(8.0),
-                Rounding::same(10.0),
-                Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(240, 204, 118, 120)),
+                frame_inner,
+                Rounding::same(5.0),
+                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(245, 206, 110, 95)),
             );
+            // 4 Inlaid Champagne-Gold Corner Medallion Studs
+            for corner in [
+                Pos2::new(frame_outer.min.x + 6.0, frame_outer.min.y + 6.0),
+                Pos2::new(frame_outer.max.x - 6.0, frame_outer.min.y + 6.0),
+                Pos2::new(frame_outer.min.x + 6.0, frame_outer.max.y - 6.0),
+                Pos2::new(frame_outer.max.x - 6.0, frame_outer.max.y - 6.0),
+            ] {
+                painter.circle_filled(corner, 2.5, Color32::from_rgb(245, 206, 110));
+            }
 
             // Precompute Territory Heatmap if enabled
             let mut heat = [0i8; 64];

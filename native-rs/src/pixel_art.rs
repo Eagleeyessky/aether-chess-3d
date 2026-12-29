@@ -1411,6 +1411,123 @@ fn generate_ov_torch_glow() -> RgbaImage {
     p
 }
 
+fn generate_watchtower(is_white: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(48, 96);
+    let roof = if is_white { hex(0x1f5ad6) } else { hex(0xba1c28) };
+    let roof_hi = if is_white { hex(0x5292ff) } else { hex(0xe84852) };
+    let roof_dk = if is_white { hex(0x0f2d75) } else { hex(0x6b0b12) };
+    // Tapered Stone Masonry Tower Shaft with Ashlar Bricks & Warm Lit Arrow Slit!
+    for y in 30..=89i32 {
+        let hw = 10 + ((y - 30) / 14);
+        p.cyl_bar(24 - hw, y, hw * 2, hex(0x9ca4ad), hex(0x7c848f), hex(0x5a626e), hex(0x3a404a), hex(0x22262e));
+        if y % 6 == 0 {
+            p.hline(24 - hw + 1, y, hw * 2 - 2, hex(0x2e343d));
+        }
+    }
+    // Warm Glowing Windows
+    p.rect(22, 46, 4, 9, hex(0xffd25a));
+    p.rect(23, 47, 2, 7, hex(0xfff6c4));
+    p.rect(22, 66, 4, 8, hex(0xffa438));
+    // Machicolated Timber/Stone Parapet Crown
+    p.rect(10, 26, 28, 6, hex(0x6a727d));
+    p.hline(10, 26, 28, hex(0xb0b8c2));
+    for bx in (11..=35).step_by(6) {
+        p.rect(bx, 22, 4, 4, hex(0x88909c));
+    }
+    // Conical Faction Roof Spire + Golden Pennant Finial!
+    for y in 6..=22i32 {
+        let hw = ((y - 5) as f32 * 0.92) as i32;
+        p.cyl_bar(24 - hw, y, hw * 2 + 1, roof_hi, roof, roof, roof_dk, hex(0x141824));
+    }
+    p.vline(24, 1, 6, hex(0xf2c14e));
+    p.rect(25, 1, 8, 4, roof_hi);
+    p.apply_outline(hex(0x0b0e14));
+    p
+}
+
+fn generate_palisade() -> RgbaImage {
+    let mut p = RgbaImage::new(48, 48);
+    // 6 Sharpened Medieval Timber Stakes with Iron Strapping
+    for i in 0..6i32 {
+        let x = 5 + i * 6;
+        let h = 24 + ((i * 5) % 5);
+        let y0 = 42 - h;
+        p.rect(x, y0 + 4, 5, h - 4, hex(0x5c3a21));
+        p.vline(x + 1, y0 + 4, h - 4, hex(0x875a35));
+        p.vline(x + 4, y0 + 4, h - 4, hex(0x362010));
+        // Sharpened stake tip
+        p.rect(x + 1, y0 + 2, 3, 2, hex(0xb07d4a));
+        p.px(x + 2, y0 + 1, hex(0xd9ae73));
+    }
+    // Horizontal cross-beams & forged iron bands
+    p.rect(4, 28, 38, 4, hex(0x4a2c16));
+    p.hline(4, 28, 38, hex(0x855530));
+    p.rect(4, 36, 38, 3, hex(0x3a2212));
+    for rx in [8, 22, 36] {
+        p.rect(rx, 27, 3, 6, hex(0x788496));
+    }
+    p.apply_outline(hex(0x0d0a08));
+    p
+}
+
+fn generate_campfire() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 36);
+    // Ring of Chiseled Hearth Stones
+    for (sx, sy) in [(7, 28), (11, 30), (16, 31), (21, 30), (24, 28), (9, 25), (22, 25)] {
+        p.rect(sx - 2, sy - 1, 5, 4, hex(0x525a66));
+        p.rect(sx - 1, sy - 1, 3, 2, hex(0x8892a0));
+    }
+    // Crossed Charred Firewood Logs
+    p.rect(10, 25, 12, 3, hex(0x4d2b16));
+    p.rect(12, 23, 8, 3, hex(0x6e3f20));
+    // Crackling Pixel Flame & Rising Golden Embers!
+    for y in 12..=25i32 {
+        let hw = ((y - 11) as f32 * 0.42).min(5.0) as i32;
+        p.hline(16 - hw, y, hw * 2 + 1, if y < 17 { hex(0xff5226) } else { hex(0xff9c2b) });
+    }
+    p.rect(14, 18, 4, 6, hex(0xffe159));
+    p.rect(15, 20, 2, 3, hex(0xffffff));
+    p.px(12, 9, hex(0xffcb52));
+    p.px(20, 7, hex(0xff8c38));
+    p.px(16, 4, hex(0xfff0a8));
+    p
+}
+
+fn generate_arch_gate(is_white: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(64, 72);
+    let accent = if is_white { hex(0x1f5ad6) } else { hex(0xb81a24) };
+    let gold = hex(0xf2c14e);
+    // Left & Right Stone Gate Piers
+    for px in [6, 44] {
+        for y in 18..=66i32 {
+            p.cyl_bar(px, y, 14, hex(0x9aa2ab), hex(0x78808c), hex(0x545c68), hex(0x363c46), hex(0x20242c));
+            if y % 7 == 0 {
+                p.hline(px + 1, y, 12, hex(0x2c323b));
+            }
+        }
+        p.rect(px - 1, 14, 16, 5, hex(0x88909c));
+        p.rect(px + 2, 8, 4, 6, accent);
+        p.rect(px + 8, 8, 4, 6, accent);
+    }
+    // Overhead Stone Bridge Arch Lintel + Battlements + Faction Crest!
+    p.rect(6, 16, 52, 12, hex(0x6c7480));
+    p.hline(6, 16, 52, hex(0xb2bac4));
+    for bx in (8..=52).step_by(8) {
+        p.rect(bx, 11, 5, 5, hex(0x88909c));
+    }
+    // Iron Portcullis Teeth under Arch
+    for tx in (22..=40).step_by(4) {
+        p.rect(tx, 28, 2, 8, hex(0x2d333d));
+    }
+    // Central Heraldic Banner Shield on Gatehouse
+    p.rect(27, 17, 10, 11, accent);
+    p.hline(27, 17, 10, gold);
+    p.vline(31, 18, 9, gold);
+    p.hline(28, 22, 8, gold);
+    p.apply_outline(hex(0x0c0f14));
+    p
+}
+
 pub fn prop_castle_w_uv() -> [f32; 4] { uv_rect(0, 300, 64, 96) }
 pub fn prop_castle_b_uv() -> [f32; 4] { uv_rect(64, 300, 64, 96) }
 pub fn prop_pine_uv() -> [f32; 4] { uv_rect(128, 300, 48, 72) }
@@ -1430,6 +1547,13 @@ pub fn prop_oak_uv() -> [f32; 4] { uv_rect(720, 300, 48, 64) }
 pub fn prop_runestone_uv() -> [f32; 4] { uv_rect(768, 300, 48, 72) }
 pub fn prop_trebuchet_uv() -> [f32; 4] { uv_rect(816, 300, 64, 76) }
 pub fn ov_slash_burst_uv() -> [f32; 4] { uv_rect(880, 300, 48, 48) }
+// Row 4 (y = 400..512): v5.4 Doubled HD-2D Scene Structures!
+pub fn prop_watchtower_w_uv() -> [f32; 4] { uv_rect(0, 404, 48, 96) }
+pub fn prop_watchtower_b_uv() -> [f32; 4] { uv_rect(48, 404, 48, 96) }
+pub fn prop_palisade_uv() -> [f32; 4] { uv_rect(96, 404, 48, 48) }
+pub fn prop_campfire_uv() -> [f32; 4] { uv_rect(144, 404, 32, 36) }
+pub fn prop_arch_gate_w_uv() -> [f32; 4] { uv_rect(180, 404, 64, 72) }
+pub fn prop_arch_gate_b_uv() -> [f32; 4] { uv_rect(248, 404, 64, 72) }
 
 /// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props & pixel overlays)!
 pub fn build_hd2d_sprite_atlas() -> RgbaImage {
@@ -1474,6 +1598,12 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas.blit(&generate_runestone(), 768, 300);
     atlas.blit(&generate_trebuchet(), 816, 300);
     atlas.blit(&generate_slash_burst(), 880, 300);
+    atlas.blit(&generate_watchtower(true), 0, 404);
+    atlas.blit(&generate_watchtower(false), 48, 404);
+    atlas.blit(&generate_palisade(), 96, 404);
+    atlas.blit(&generate_campfire(), 144, 404);
+    atlas.blit(&generate_arch_gate(true), 180, 404);
+    atlas.blit(&generate_arch_gate(false), 248, 404);
     atlas
 }
 
@@ -1742,18 +1872,30 @@ pub fn build_hd2d_courtyard_texture() -> RgbaImage {
         img.rect(528, y, 2, 8, trim_a);
     }
 
-    // Wildflowers & Grass Tufts across the clearing!
+    // Wildflowers, Grass Tufts & Floating Moat Lily Pads across the clearing!
     let flowers = [hex(0xffd859), hex(0x6ef5dc), hex(0xff7b89), hex(0xfff4d4)];
-    for _ in 0..420 {
+    for _ in 0..540 {
         let fx = 64 + (rng.next() * (S - 128) as f32) as i32;
         let fy = 64 + (rng.next() * (S - 128) as f32) as i32;
         if fx > 218 && fx < S - 218 && fy > 218 && fy < S - 218 { continue; }
         if fx > 438 && fx < 586 { continue; }
         let dist = ((fx as f32 - HALF) / HALF).hypot((fy as f32 - HALF) / HALF);
-        if dist > 0.86 || (dist - 0.63).abs() < 0.085 { continue; }
+        if dist > 0.86 { continue; }
+        if (dist - 0.63).abs() < 0.044 {
+            // Floating emerald moat lily pads with occasional pink lotus blossom!
+            if rng.next() < 0.35 {
+                img.rect(fx - 3, fy - 2, 7, 5, hex(0x286e46));
+                img.rect(fx - 2, fy - 1, 5, 3, hex(0x4cb062));
+                if rng.next() < 0.42 {
+                    img.rect(fx, fy - 1, 2, 2, hex(0xff9eb5));
+                }
+            }
+            continue;
+        }
+        if (dist - 0.63).abs() < 0.085 { continue; }
         img.rect(fx, fy, 2, 5, hex(0x3b7342));
         img.rect(fx - 2, fy + 1, 2, 4, hex(0x73bd58));
-        if rng.next() < 0.36 {
+        if rng.next() < 0.38 {
             img.rect(fx, fy - 1, 3, 3, flowers[(rng.next() * 4.0) as usize % 4]);
         }
     }

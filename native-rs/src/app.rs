@@ -25,10 +25,11 @@ use crate::geometry::InstanceRaw;
 use crate::lichess::{BookMove, LichessClient, LichessEvent};
 use crate::pixel_art::{
     ov_capture_swords_uv, ov_check_sigil_uv, ov_last_move_uv, ov_legal_gem_uv,
-    ov_selection_rune_uv, ov_slash_burst_uv, ov_torch_glow_uv, prop_banner_b_uv, prop_banner_w_uv,
-    prop_castle_b_uv, prop_castle_w_uv, prop_flame_uv, prop_oak_uv, prop_pine_uv,
+    ov_selection_rune_uv, ov_slash_burst_uv, ov_torch_glow_uv, prop_arch_gate_b_uv,
+    prop_arch_gate_w_uv, prop_banner_b_uv, prop_banner_w_uv, prop_campfire_uv, prop_castle_b_uv,
+    prop_castle_w_uv, prop_flame_uv, prop_oak_uv, prop_palisade_uv, prop_pine_uv,
     prop_runestone_uv, prop_shadow_uv, prop_tent_b_uv, prop_tent_w_uv, prop_trebuchet_uv,
-    warrior_uv,
+    prop_watchtower_b_uv, prop_watchtower_w_uv, warrior_uv,
 };
 use crate::renderer::{
     CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
@@ -435,26 +436,27 @@ impl ChivalryApp {
         let (ai_tx, ai_rx) = mpsc::channel();
         let egui_ctx = egui::Context::default();
 
-        // Sleek Apple Liquid Glass typography & pill button styling
+        // Innovative v5.4 Obsidian-Gold & Prismatic Sapphire Liquid Glass UI Theme!
         let mut visuals = egui::Visuals::dark();
         visuals.window_fill = egui::Color32::TRANSPARENT;
         visuals.panel_fill = egui::Color32::TRANSPARENT;
-        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(246, 249, 255);
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28);
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24);
-        visuals.widgets.inactive.fg_stroke.color = egui::Color32::WHITE;
-        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 42));
+        visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(10, 14, 24, 215);
+        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(245, 248, 255);
+        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgba_unmultiplied(168, 192, 240, 26);
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(168, 192, 240, 20);
+        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(242, 246, 255);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(245, 208, 118, 52));
         visuals.widgets.inactive.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 58);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 54);
-        visuals.widgets.hovered.fg_stroke.color = egui::Color32::WHITE;
-        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 96));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(245, 204, 108, 62);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(245, 204, 108, 52);
+        visuals.widgets.hovered.fg_stroke.color = egui::Color32::from_rgb(255, 250, 232);
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.2, egui::Color32::from_rgba_unmultiplied(250, 212, 118, 165));
         visuals.widgets.hovered.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.active.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 204, 102, 235);
-        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(18, 14, 6);
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 204, 102, 242);
+        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(16, 12, 6);
         visuals.widgets.active.rounding = egui::Rounding::same(99.0);
-        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 204, 102, 210);
-        visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(18, 14, 6));
+        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 204, 102, 224);
+        visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(16, 12, 6));
         egui_ctx.set_visuals(visuals);
 
         let mut style = (*egui_ctx.style()).clone();
@@ -586,7 +588,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.3 — Pure Native DX12/Vulkan".to_string(),
+            toast_msg: "Chivalry Chess v5.4 — Obsidian-Gold Native DX12/Vulkan".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2134,19 +2136,46 @@ impl ChivalryApp {
                 }
             }
 
-            // 3. Songs of Conquest Surrounding Pixel-Art Diorama Props!
+            // 3. DOUBLED Songs of Conquest Surrounding Pixel-Art Diorama Props!
             // Agatha Western Gatehouse Keep (South) & Mason Ottoman Palace (North)
-            push_bb(Vec3::new(0.0, 0.0, 8.8), 4.0, 6.0, prop_castle_w_uv(), 1.0);
-            push_bb(Vec3::new(0.0, 0.0, -8.8), 4.0, 6.0, prop_castle_b_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, 9.2), 4.2, 6.2, prop_castle_w_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, -9.2), 4.2, 6.2, prop_castle_b_uv(), 1.0);
+            // 2 Carved Stone Causeway Triumphal Bridge Arch Gates!
+            push_bb(Vec3::new(0.0, 0.0, 6.1), 3.1, 3.4, prop_arch_gate_w_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, -6.1), 3.1, 3.4, prop_arch_gate_b_uv(), 1.0);
+            // 4 Towering Stone Siege Watchtowers flanking the Agatha & Mason Keeps!
+            for (wx, wz, is_w) in [
+                (-4.6f32, 8.6f32, true), (4.6, 8.6, true),
+                (-4.6, -8.6, false), (4.6, -8.6, false),
+            ] {
+                let uv = if is_w { prop_watchtower_w_uv() } else { prop_watchtower_b_uv() };
+                push_bb(Vec3::new(wx, 0.0, wz), 2.2, 4.4, uv, 1.0);
+            }
             // 4 Corner Animated Pixel Brazier Flames + Pulsing Pixel-Dithered Torchlight Ground Glows!
             let torch_pulse = 0.80 + (elapsed * 6.5).sin() * 0.14;
             for (fx, fz) in [(-4.72f32, -4.72f32), (4.72, -4.72), (-4.72, 4.72), (4.72, 4.72)] {
                 lists.hd2d_shadows.push(SpriteInstance {
-                    pos_size: [fx, 0.018, fz, 2.55],
-                    params: [2.55, 1.0, 0.0, torch_pulse],
+                    pos_size: [fx, 0.018, fz, 2.75],
+                    params: [2.75, 1.0, 0.0, torch_pulse],
                     uv_rect: ov_torch_glow_uv(),
                 });
-                push_bb(Vec3::new(fx, 0.0, fz), 1.15, 1.72, prop_flame_uv(flame_f), 1.0);
+                push_bb(Vec3::new(fx, 0.0, fz), 1.18, 1.76, prop_flame_uv(flame_f), 1.0);
+            }
+            // 4 Glowing War-Camp Campfires + Warm Hearth Glow Pools!
+            for (cx, cz) in [(-5.4f32, 6.5f32), (5.4, 6.5), (-5.4, -6.5), (5.4, -6.5)] {
+                lists.hd2d_shadows.push(SpriteInstance {
+                    pos_size: [cx, 0.016, cz, 2.20],
+                    params: [2.20, 1.0, 0.0, torch_pulse * 0.85],
+                    uv_rect: ov_torch_glow_uv(),
+                });
+                push_bb(Vec3::new(cx, 0.0, cz), 1.15, 1.30, prop_campfire_uv(), 1.0);
+            }
+            // 8 Sharpened Timber Siege Palisades guarding the East & West approaches!
+            for (px, pz) in [
+                (-6.8f32, -3.2f32), (-6.8, -0.4), (-6.8, 0.8), (-6.8, 3.2),
+                ( 6.8, -3.2), ( 6.8, -0.4), ( 6.8, 0.8), ( 6.8, 3.2),
+            ] {
+                push_bb(Vec3::new(px, 0.0, pz), 1.65, 1.65, prop_palisade_uv(), 1.0);
             }
             // 4 Flanking Agatha & Mason Fluttering Banners!
             for (bx, bz, is_w) in [
@@ -2159,29 +2188,30 @@ impl ChivalryApp {
                 push_bb(Vec3::new(bx, 0.0, bz), 1.25, 2.50, uv, 1.0);
             }
             // 4 Glowing Cyan Runestone Obelisks flanking the East & West arena approaches!
-            for (rx, rz) in [(-6.2f32, -1.6f32), (-6.2, 1.6), (6.2, -1.6), (6.2, 1.6)] {
-                push_bb(Vec3::new(rx, 0.0, rz), 1.45, 2.15, prop_runestone_uv(), 1.0);
+            for (rx, rz) in [(-6.1f32, -1.8f32), (-6.1, 1.8), (6.1, -1.8), (6.1, 1.8)] {
+                push_bb(Vec3::new(rx, 0.0, rz), 1.48, 2.20, prop_runestone_uv(), 1.0);
             }
             // 4 Medieval Siege Trebuchets overlooking Agatha & Mason flanks!
-            for (tx, tz) in [(-7.4f32, 4.8f32), (7.4, 4.8), (-7.4, -4.8), (7.4, -4.8)] {
+            for (tx, tz) in [(-7.6f32, 4.8f32), (7.6, 4.8), (-7.6, -4.8), (7.6, -4.8)] {
                 push_bb(Vec3::new(tx, 0.0, tz), 2.55, 3.05, prop_trebuchet_uv(), 1.0);
             }
             // 4 War-Camp Pavilions (Agatha South & Mason North)
             for (tx, tz, is_w) in [
-                (-6.4f32, 7.6f32, true),
-                (6.4, 7.6, true),
-                (-6.4, -7.6, false),
-                (6.4, -7.6, false),
+                (-6.6f32, 7.6f32, true),
+                (6.6, 7.6, true),
+                (-6.6, -7.6, false),
+                (6.6, -7.6, false),
             ] {
                 let uv = if is_w { prop_tent_w_uv() } else { prop_tent_b_uv() };
                 push_bb(Vec3::new(tx, 0.0, tz), 2.2, 2.9, uv, 1.0);
             }
-            // 16 Lush Songs-of-Conquest Pine & Sunlit Oak Trees ringing the clearing!
+            // 18 Lush Songs-of-Conquest Pine & Sunlit Oak Trees ringing the clearing!
             for (idx, (px, pz, sc)) in [
-                (-8.8f32, -5.8f32, 1.15f32), (-9.4, -2.0, 1.05), (-9.0, 2.2, 1.22), (-8.6, 6.0, 1.08),
-                ( 8.8, -5.8, 1.15), ( 9.4, -2.0, 1.05), ( 9.0, 2.2, 1.22), ( 8.6, 6.0, 1.08),
-                (-4.4, -9.4, 1.12), ( 4.4, -9.4, 1.12), (-4.4, 9.4, 1.12), ( 4.4, 9.4, 1.12),
-                (-7.6, -8.4, 1.05), ( 7.6, -8.4, 1.05), (-7.6, 8.4, 1.05), ( 7.6, 8.4, 1.05),
+                (-9.0f32, -5.8f32, 1.15f32), (-9.6, -2.0, 1.05), (-9.2, 2.2, 1.22), (-8.8, 6.0, 1.08),
+                ( 9.0, -5.8, 1.15), ( 9.6, -2.0, 1.05), ( 9.2, 2.2, 1.22), ( 8.8, 6.0, 1.08),
+                (-3.0, -10.2, 1.12), ( 3.0, -10.2, 1.12), (-3.0, 10.2, 1.12), ( 3.0, 10.2, 1.12),
+                (-7.8, -8.6, 1.08), ( 7.8, -8.6, 1.08), (-7.8, 8.6, 1.08), ( 7.8, 8.6, 1.08),
+                (-10.2, 0.0, 1.15), ( 10.2, 0.0, 1.15),
             ]
             .iter()
             .enumerate()
@@ -2192,6 +2222,23 @@ impl ChivalryApp {
                 } else {
                     push_bb(Vec3::new(*px, 0.0, *pz), 2.1 * sc, 3.15 * sc, prop_pine_uv(), 1.0);
                 }
+            }
+
+            // Drifting Golden Sun-Fireflies & Brazier Embers floating over the HD-2D Clearing!
+            for k in 0..16u32 {
+                let fk = k as f32;
+                let ang = fk * 2.399 + elapsed * (0.18 + (k % 3) as f32 * 0.05);
+                let rad = 3.8 + (fk * 1.7 % 4.6);
+                let y = 0.45 + ((elapsed * (0.45 + (k % 4) as f32 * 0.12) + fk * 0.7) % 2.4);
+                let fade = (y / 0.5).min(1.0) * ((2.85 - y) / 0.8).clamp(0.0, 1.0);
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.24 + (k % 3) as f32 * 0.08),
+                        Quat::IDENTITY,
+                        Vec3::new(ang.cos() * rad, y, ang.sin() * rad),
+                    ),
+                    [1.0, 0.84, 0.36, 0.65 * fade],
+                ));
             }
 
             // 3B. HD-2D Knockback Tumbling Captured Warriors + Pixel Capture Slash Explosion Bursts!
@@ -2564,6 +2611,27 @@ impl ChivalryApp {
                     [sp.color[0], sp.color[1], sp.color[2], (1.0 - t) * 0.95],
                 ));
             }
+            // Atmospheric Golden Sun-Motes & Rising Brazier Embers across the 3D Siege Valley!
+            for k in 0..18u32 {
+                let fk = k as f32;
+                let ang = fk * 2.399 + elapsed * (0.14 + (k % 3) as f32 * 0.04);
+                let rad = 4.6 + (fk * 1.9 % 6.4);
+                let y = 0.5 + ((elapsed * (0.42 + (k % 4) as f32 * 0.11) + fk * 0.85) % 3.6);
+                let fade = (y / 0.7).min(1.0) * ((4.1 - y) / 0.9).clamp(0.0, 1.0);
+                let ember_col = if k % 3 == 0 {
+                    [0.42, 0.86, 1.0, 0.52 * fade]
+                } else {
+                    [1.0, 0.80, 0.34, 0.62 * fade]
+                };
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::splat(0.22 + (k % 3) as f32 * 0.08),
+                        Quat::IDENTITY,
+                        Vec3::new(ang.cos() * rad, y, ang.sin() * rad),
+                    ),
+                    ember_col,
+                ));
+            }
         }
 
         let Some(renderer) = self.renderer.as_mut() else { return };
@@ -2588,11 +2656,13 @@ impl ChivalryApp {
         vp: Mat4,
         glass: &mut Vec<GlassPanelInstance>,
     ) {
-        let push_glass = |glass: &mut Vec<GlassPanelInstance>,
-                          rect: egui::Rect,
-                          radius_dp: f32,
-                          alpha: f32,
-                          tint: [f32; 3]| {
+        let turn_accent = if self.board.side == Color::White { 1.0 } else { 2.0 };
+        let push_glass_acc = |glass: &mut Vec<GlassPanelInstance>,
+                              rect: egui::Rect,
+                              radius_dp: f32,
+                              alpha: f32,
+                              tint: [f32; 3],
+                              accent_mode: f32| {
             glass.push(GlassPanelInstance {
                 rect: [
                     rect.min.x * ppp,
@@ -2600,9 +2670,16 @@ impl ChivalryApp {
                     rect.width() * ppp,
                     rect.height() * ppp,
                 ],
-                style: [radius_dp * ppp, alpha, 1.15, 1.0],
-                tint: [tint[0], tint[1], tint[2], 1.0],
+                style: [radius_dp * ppp, alpha, 1.25, 1.0],
+                tint: [tint[0], tint[1], tint[2], accent_mode],
             });
+        };
+        let push_glass = |glass: &mut Vec<GlassPanelInstance>,
+                          rect: egui::Rect,
+                          radius_dp: f32,
+                          alpha: f32,
+                          tint: [f32; 3]| {
+            push_glass_acc(glass, rect, radius_dp, alpha, tint, 0.0);
         };
 
         // Build Multi-PV Candidate Arrows (Gold #1, Cyan #2, Violet #3)
@@ -2779,9 +2856,9 @@ impl ChivalryApp {
 
         let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0));
         let card_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(14.0, 12.0));
-        // High-contrast dark-frosted Liquid Glass tints (exact v4.3.0 readability over sunlit 3D sky & dark modes!)
-        let clear_tint = [0.08, 0.11, 0.18];
-        let deep_tint = [0.06, 0.08, 0.14];
+        // Signature v5.4 Obsidian-Sapphire Velvet Glass Tints (high contrast, jewel-like clarity!)
+        let clear_tint = [0.055, 0.075, 0.130];
+        let deep_tint = [0.042, 0.056, 0.105];
 
         // ZEN MODE: Clean unobstructed view with single Exit Zen capsule
         if self.zen_mode {
@@ -2796,21 +2873,21 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 99.0, 0.30, clear_tint);
+            push_glass_acc(glass, r, 99.0, 0.56, clear_tint, turn_accent);
             return;
         }
 
         let screen = ctx.screen_rect();
         let compact = screen.width() < 860.0;
 
-        // 1. LEFT-EDGE VERTICAL ADVANTAGE EVAL THERMOMETER BAR!
+        // 1. LEFT-EDGE DUAL-FACTION ADVANTAGE GAUGE RIBBON!
         if !compact {
             let bar_h = (screen.height() * 0.46).clamp(180.0, 380.0);
             let r = egui::Area::new(egui::Id::new("eval_bar"))
                 .anchor(egui::Align2::LEFT_CENTER, [12.0, 10.0])
                 .show(ctx, |ui| {
                     egui::Frame::none()
-                        .inner_margin(egui::Margin::symmetric(5.0, 8.0))
+                        .inner_margin(egui::Margin::symmetric(6.0, 9.0))
                         .show(ui, |ui| {
                             ui.vertical_centered(|ui| {
                                 let eval_val = self.eval_cp as f32 / 100.0;
@@ -2819,22 +2896,30 @@ impl ChivalryApp {
                                 } else {
                                     format!("{:.1}", eval_val)
                                 };
+                                let eval_col = if eval_val > 0.4 {
+                                    egui::Color32::from_rgb(122, 206, 255)
+                                } else if eval_val < -0.4 {
+                                    egui::Color32::from_rgb(255, 118, 128)
+                                } else {
+                                    egui::Color32::from_rgb(248, 218, 128)
+                                };
                                 ui.label(
                                     egui::RichText::new(lbl)
                                         .monospace()
-                                        .size(10.0)
+                                        .size(10.5)
                                         .strong()
-                                        .color(egui::Color32::from_rgb(235, 240, 255)),
+                                        .color(eval_col),
                                 );
                                 let (rail, _) = ui.allocate_exact_size(
-                                    egui::vec2(12.0, bar_h),
+                                    egui::vec2(13.0, bar_h),
                                     egui::Sense::hover(),
                                 );
                                 let p = ui.painter();
+                                // Mason Crimson-Obsidian Top Rail
                                 p.rect_filled(
                                     rail,
-                                    egui::Rounding::same(6.0),
-                                    egui::Color32::from_rgb(30, 34, 46),
+                                    egui::Rounding::same(6.5),
+                                    egui::Color32::from_rgb(56, 22, 32),
                                 );
                                 let w_frac = (0.5 + (self.eval_cp as f32 / 900.0).tanh() * 0.48)
                                     .clamp(0.04, 0.96);
@@ -2843,60 +2928,72 @@ impl ChivalryApp {
                                     egui::pos2(rail.min.x, rail.max.y - fill_h),
                                     rail.max,
                                 );
+                                // Agatha Luminous Ivory-Sapphire Bottom Fill
                                 p.rect_filled(
                                     w_rect,
-                                    egui::Rounding::same(6.0),
-                                    egui::Color32::from_rgb(240, 244, 252),
+                                    egui::Rounding::same(6.5),
+                                    egui::Color32::from_rgb(228, 240, 255),
+                                );
+                                // Gold divider glow at live advantage border + center equilibrium tick
+                                let border_y = rail.max.y - fill_h;
+                                p.line_segment(
+                                    [egui::pos2(rail.min.x, border_y), egui::pos2(rail.max.x, border_y)],
+                                    egui::Stroke::new(2.0, egui::Color32::from_rgb(248, 206, 92)),
                                 );
                                 let mid_y = rail.center().y;
                                 p.line_segment(
-                                    [egui::pos2(rail.min.x, mid_y), egui::pos2(rail.max.x, mid_y)],
-                                    egui::Stroke::new(1.5, egui::Color32::from_rgb(236, 186, 68)),
+                                    [egui::pos2(rail.min.x - 2.0, mid_y), egui::pos2(rail.max.x + 2.0, mid_y)],
+                                    egui::Stroke::new(1.5, egui::Color32::from_rgb(245, 204, 102)),
                                 );
                             });
                         });
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 16.0, 0.30, deep_tint);
+            push_glass_acc(glass, r, 16.0, 0.62, deep_tint, turn_accent);
         }
 
-        // 2. TOP-LEFT LIQUID GLASS BRAND (BESPOKE CREST EMBLEM) + MODE + OPENING PILL + FPS
+        // 2. TOP-LEFT HERALDIC COMMAND ISLAND (FACTION-REACTIVE SHIELD + CHIVALRY + MODE + OPENING + FPS)
         let r = egui::Area::new(egui::Id::new("top_left"))
             .anchor(egui::Align2::LEFT_TOP, [12.0, 10.0])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        // Bespoke Golden Knight-Crest Vector Shield Emblem!
-                        let (crest_r, _) = ui.allocate_exact_size(egui::vec2(18.0, 20.0), egui::Sense::hover());
+                        // Faction-Reactive Bespoke Golden Heraldic Shield Emblem (Agatha Blue vs Mason Crimson!)
+                        let (crest_r, _) = ui.allocate_exact_size(egui::vec2(20.0, 22.0), egui::Sense::hover());
                         let cp = ui.painter();
                         let c = crest_r.center();
+                        let shield_fill = if self.board.side == Color::White {
+                            egui::Color32::from_rgb(22, 74, 178)
+                        } else {
+                            egui::Color32::from_rgb(168, 24, 34)
+                        };
                         cp.add(egui::Shape::convex_polygon(
                             vec![
-                                egui::pos2(c.x - 7.0, c.y - 8.5),
-                                egui::pos2(c.x + 7.0, c.y - 8.5),
-                                egui::pos2(c.x + 7.0, c.y + 1.0),
-                                egui::pos2(c.x, c.y + 9.0),
-                                egui::pos2(c.x - 7.0, c.y + 1.0),
+                                egui::pos2(c.x - 7.5, c.y - 9.0),
+                                egui::pos2(c.x + 7.5, c.y - 9.0),
+                                egui::pos2(c.x + 7.5, c.y + 1.5),
+                                egui::pos2(c.x, c.y + 9.5),
+                                egui::pos2(c.x - 7.5, c.y + 1.5),
                             ],
-                            egui::Color32::from_rgb(24, 58, 128),
-                            egui::Stroke::new(1.4, egui::Color32::from_rgb(246, 206, 102)),
+                            shield_fill,
+                            egui::Stroke::new(1.6, egui::Color32::from_rgb(248, 208, 104)),
                         ));
                         cp.line_segment(
-                            [egui::pos2(c.x, c.y - 6.0), egui::pos2(c.x, c.y + 5.5)],
-                            egui::Stroke::new(1.6, egui::Color32::from_rgb(252, 224, 124)),
+                            [egui::pos2(c.x, c.y - 6.2), egui::pos2(c.x, c.y + 5.8)],
+                            egui::Stroke::new(1.7, egui::Color32::from_rgb(255, 228, 134)),
                         );
                         cp.line_segment(
-                            [egui::pos2(c.x - 4.2, c.y - 1.5), egui::pos2(c.x + 4.2, c.y - 1.5)],
-                            egui::Stroke::new(1.6, egui::Color32::from_rgb(252, 224, 124)),
+                            [egui::pos2(c.x - 4.4, c.y - 1.5), egui::pos2(c.x + 4.4, c.y - 1.5)],
+                            egui::Stroke::new(1.7, egui::Color32::from_rgb(255, 228, 134)),
                         );
 
                         if !compact {
                             ui.label(
-                                egui::RichText::new("CHIVALRY CHESS")
+                                egui::RichText::new("CHIVALRY")
                                     .strong()
-                                    .size(13.5)
-                                    .color(egui::Color32::from_rgb(252, 232, 174)),
+                                    .size(14.0)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
                             );
                             ui.separator();
                         }
@@ -2912,9 +3009,10 @@ impl ChivalryApp {
                                     egui::Button::new(
                                         egui::RichText::new(self.opening_name.as_str())
                                             .size(11.0)
-                                            .color(egui::Color32::from_rgb(168, 232, 255)),
+                                            .color(egui::Color32::from_rgb(142, 232, 255)),
                                     )
-                                    .fill(egui::Color32::from_rgba_unmultiplied(40, 96, 156, 72))
+                                    .fill(egui::Color32::from_rgba_unmultiplied(36, 98, 174, 88))
+                                    .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(112, 204, 255, 110)))
                                     .rounding(99.0),
                                 )
                                 .clicked()
@@ -2924,23 +3022,36 @@ impl ChivalryApp {
                                 self.lichess.fetch_opening_book(self.board.to_fen(), self.book_masters);
                             }
                         }
-                        let fps_col = if self.current_fps >= 90 {
-                            egui::Color32::from_rgb(120, 255, 195)
+                        let (fps_col, fps_bg) = if self.current_fps >= 90 {
+                            (
+                                egui::Color32::from_rgb(96, 255, 198),
+                                egui::Color32::from_rgba_unmultiplied(24, 120, 88, 75),
+                            )
                         } else {
-                            egui::Color32::from_rgb(255, 220, 120)
+                            (
+                                egui::Color32::from_rgb(255, 218, 112),
+                                egui::Color32::from_rgba_unmultiplied(135, 92, 24, 75),
+                            )
                         };
-                        ui.label(
-                            egui::RichText::new(format!("{} FPS", self.current_fps))
-                                .monospace()
-                                .size(11.0)
-                                .color(fps_col),
-                        );
+                        egui::Frame::none()
+                            .fill(fps_bg)
+                            .rounding(99.0)
+                            .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("{} FPS", self.current_fps))
+                                        .monospace()
+                                        .strong()
+                                        .size(10.5)
+                                        .color(fps_col),
+                                );
+                            });
                     });
                 });
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.62, clear_tint);
+        push_glass_acc(glass, r, 99.0, 0.68, clear_tint, turn_accent);
 
         // Mode dropdown sheet when clicked (all 7 modes!)
         if self.show_mode_menu {
@@ -2971,10 +3082,10 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 18.0, 0.78, deep_tint);
+            push_glass(glass, r, 18.0, 0.80, deep_tint);
         }
 
-        // 3. TOP-CENTER 3-WAY ENGINE SWITCHER CAPSULE (3D | HD-2D | Lichess)
+        // 3. TOP-CENTER CRYSTAL MODE SWITCHER (3D | HD-2D | Lichess — WITH BESPOKE VECTOR GLYPHS & GOLD PILL!)
         let r = egui::Area::new(egui::Id::new("top_center"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 10.0])
             .show(ctx, |ui| {
@@ -2986,24 +3097,63 @@ impl ChivalryApp {
                             (VisualMode::LichessFlat, "Lichess"),
                         ] {
                             let active = self.visual_mode == m;
-                            let btn = egui::Button::new(
-                                egui::RichText::new(lbl)
-                                    .strong()
-                                    .size(13.0)
-                                    .color(if active {
-                                        egui::Color32::from_rgb(16, 20, 32)
-                                    } else {
-                                        egui::Color32::WHITE
-                                    }),
-                            )
-                            .fill(if active {
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 245)
+                            let fg = if active {
+                                egui::Color32::from_rgb(18, 14, 6)
+                            } else {
+                                egui::Color32::from_rgb(236, 242, 255)
+                            };
+                            let (btn_r, resp) = ui.allocate_exact_size(
+                                egui::vec2(if lbl == "Lichess" { 82.0 } else { 72.0 }, 28.0),
+                                egui::Sense::click(),
+                            );
+                            let p = ui.painter();
+                            let bg = if active {
+                                egui::Color32::from_rgb(248, 208, 104)
+                            } else if resp.hovered() {
+                                egui::Color32::from_rgba_unmultiplied(248, 208, 104, 48)
                             } else {
                                 egui::Color32::TRANSPARENT
-                            })
-                            .stroke(egui::Stroke::NONE)
-                            .rounding(99.0);
-                            if ui.add(btn).clicked() {
+                            };
+                            p.rect_filled(btn_r, egui::Rounding::same(99.0), bg);
+                            // Mini bespoke vector glyph on the left of each label!
+                            let ic = egui::pos2(btn_r.min.x + 15.0, btn_r.center().y);
+                            match m {
+                                VisualMode::Mode3D => {
+                                    // Isometric 3D Hexagon Cube glyph
+                                    p.circle_stroke(ic, 5.2, egui::Stroke::new(1.4, fg));
+                                    p.line_segment([ic, egui::pos2(ic.x, ic.y - 5.2)], egui::Stroke::new(1.2, fg));
+                                    p.line_segment([ic, egui::pos2(ic.x - 4.5, ic.y + 2.8)], egui::Stroke::new(1.2, fg));
+                                    p.line_segment([ic, egui::pos2(ic.x + 4.5, ic.y + 2.8)], egui::Stroke::new(1.2, fg));
+                                }
+                                VisualMode::Hd2D => {
+                                    // Crisp Pixel-Art Diamond Gem glyph
+                                    p.add(egui::Shape::convex_polygon(
+                                        vec![
+                                            egui::pos2(ic.x, ic.y - 5.6),
+                                            egui::pos2(ic.x + 5.6, ic.y),
+                                            egui::pos2(ic.x, ic.y + 5.6),
+                                            egui::pos2(ic.x - 5.6, ic.y),
+                                        ],
+                                        egui::Color32::TRANSPARENT,
+                                        egui::Stroke::new(1.5, fg),
+                                    ));
+                                    p.rect_filled(egui::Rect::from_center_size(ic, egui::vec2(3.0, 3.0)), egui::Rounding::ZERO, fg);
+                                }
+                                VisualMode::LichessFlat => {
+                                    // 2x2 Tournament Checkerboard glyph
+                                    p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x - 5.0, ic.y - 5.0), egui::vec2(4.6, 4.6)), egui::Rounding::ZERO, fg);
+                                    p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x + 0.4, ic.y + 0.4), egui::vec2(4.6, 4.6)), egui::Rounding::ZERO, fg);
+                                    p.rect_stroke(egui::Rect::from_center_size(ic, egui::vec2(10.0, 10.0)), egui::Rounding::ZERO, egui::Stroke::new(1.1, fg));
+                                }
+                            }
+                            p.text(
+                                egui::pos2(btn_r.min.x + 25.0, btn_r.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                lbl,
+                                egui::FontId::new(12.5, egui::FontFamily::Proportional),
+                                fg,
+                            );
+                            if resp.clicked() {
                                 self.set_visual_mode(m);
                             }
                         }
@@ -3012,7 +3162,7 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 99.0, 0.62, clear_tint);
+        push_glass(glass, r, 99.0, 0.68, clear_tint);
 
         // 4. TOP-RIGHT UTILITY CAPSULE (Lobby, Ledger, Settings, Zen)
         let r = egui::Area::new(egui::Id::new("top_right"))
@@ -3353,12 +3503,23 @@ impl ChivalryApp {
                             .inner_margin(egui::Margin::symmetric(5.0, 3.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(232, 52, 62));
+                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::hover());
+                                    let dc = dot.center();
+                                    ui.painter().add(egui::Shape::convex_polygon(
+                                        vec![
+                                            egui::pos2(dc.x - 5.5, dc.y - 6.5),
+                                            egui::pos2(dc.x + 5.5, dc.y - 6.5),
+                                            egui::pos2(dc.x + 5.5, dc.y + 1.0),
+                                            egui::pos2(dc.x, dc.y + 7.0),
+                                            egui::pos2(dc.x - 5.5, dc.y + 1.0),
+                                        ],
+                                        egui::Color32::from_rgb(186, 28, 38),
+                                        egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 198, 96)),
+                                    ));
                                     ui.label(
                                         egui::RichText::new(self.black_name.as_str())
                                             .strong()
-                                            .size(12.0)
+                                            .size(12.5)
                                             .color(if b_active {
                                                 egui::Color32::from_rgb(255, 224, 138)
                                             } else {
@@ -3404,12 +3565,23 @@ impl ChivalryApp {
                             .inner_margin(egui::Margin::symmetric(5.0, 3.0))
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                                    ui.painter().circle_filled(dot.center(), 4.5, egui::Color32::from_rgb(76, 160, 255));
+                                    let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 16.0), egui::Sense::hover());
+                                    let dc = dot.center();
+                                    ui.painter().add(egui::Shape::convex_polygon(
+                                        vec![
+                                            egui::pos2(dc.x - 5.5, dc.y - 6.5),
+                                            egui::pos2(dc.x + 5.5, dc.y - 6.5),
+                                            egui::pos2(dc.x + 5.5, dc.y + 1.0),
+                                            egui::pos2(dc.x, dc.y + 7.0),
+                                            egui::pos2(dc.x - 5.5, dc.y + 1.0),
+                                        ],
+                                        egui::Color32::from_rgb(28, 96, 214),
+                                        egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 198, 96)),
+                                    ));
                                     ui.label(
                                         egui::RichText::new(self.white_name.as_str())
                                             .strong()
-                                            .size(12.0)
+                                            .size(12.5)
                                             .color(if w_active {
                                                 egui::Color32::from_rgb(255, 224, 138)
                                             } else {
@@ -3463,7 +3635,7 @@ impl ChivalryApp {
             })
             .response
             .rect;
-        push_glass(glass, r, 20.0, 0.72, deep_tint);
+        push_glass_acc(glass, r, 20.0, 0.74, deep_tint, turn_accent);
 
         // 7. GAME-OVER QUICK BAR (Rematch / Review / New Game)
         if let Some(go_title) = self.game_over_status() {
@@ -3550,9 +3722,26 @@ impl ChivalryApp {
                                 self.orientation = self.orientation.opp();
                                 self.apply_cam_preset(self.cam_preset_idx);
                             }
-                            if ui.button("Theme").clicked() {
-                                self.theme_idx = (self.theme_idx + 1) % THEMES.len();
-                                self.show_toast(format!("Theme: {}", THEMES[self.theme_idx].name));
+                            // 5 Tactile Circular Realm Theme Swatches (instant visual color switch!)
+                            let swatches: &[(egui::Color32, egui::Color32, &str)] = &[
+                                (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74), "Agatha vs Mason"),
+                                (egui::Color32::from_rgb(68, 194, 152), egui::Color32::from_rgb(245, 202, 92), "Songs of Conquest"),
+                                (egui::Color32::from_rgb(44, 212, 245), egui::Color32::from_rgb(120, 96, 255), "Cyber Holodeck"),
+                                (egui::Color32::from_rgb(186, 108, 245), egui::Color32::from_rgb(246, 120, 140), "Arcane Sanctum"),
+                                (egui::Color32::from_rgb(218, 168, 108), egui::Color32::from_rgb(132, 82, 46), "Grandmaster Walnut"),
+                            ];
+                            for (si, &(c_a, c_b, name)) in swatches.iter().enumerate() {
+                                let (sr, sresp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                                let sp = ui.painter();
+                                sp.circle_filled(sr.center(), 7.5, c_a);
+                                sp.circle_filled(sr.center() + egui::vec2(2.0, 2.0), 3.4, c_b);
+                                if self.theme_idx == si {
+                                    sp.circle_stroke(sr.center(), 8.8, egui::Stroke::new(1.8, egui::Color32::from_rgb(248, 214, 112)));
+                                }
+                                if sresp.on_hover_text(name).clicked() {
+                                    self.theme_idx = si;
+                                    self.show_toast(format!("Realm: {name}"));
+                                }
                             }
                             if ui
                                 .selectable_label(self.show_heatmap, "Heatmap")
@@ -3690,10 +3879,21 @@ impl ChivalryApp {
                                     for (i, &cp) in self.eval_history.iter().enumerate() {
                                         let fx = i as f32 / (n - 1).max(1) as f32;
                                         let fy = 0.5 - (cp as f32 / 750.0).tanh() * 0.44;
-                                        pts.push(egui::pos2(
+                                        let pt = egui::pos2(
                                             srect.min.x + fx * srect.width(),
                                             srect.min.y + fy * srect.height(),
-                                        ));
+                                        );
+                                        // Dual-Faction Momentum Area Bars (Agatha Sapphire above 0, Mason Crimson below 0!)
+                                        let fill_c = if cp >= 0 {
+                                            egui::Color32::from_rgba_unmultiplied(74, 164, 255, 72)
+                                        } else {
+                                            egui::Color32::from_rgba_unmultiplied(245, 74, 88, 72)
+                                        };
+                                        sp.line_segment(
+                                            [egui::pos2(pt.x, mid_y), pt],
+                                            egui::Stroke::new((srect.width() / n as f32).max(2.0), fill_c),
+                                        );
+                                        pts.push(pt);
                                     }
                                     if pts.len() >= 2 {
                                         sp.add(egui::Shape::line(
@@ -4380,7 +4580,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.3 — Pure Native DX12/Vulkan")
+            .with_title("Chivalry Chess v5.4 — Pure Native DX12/Vulkan")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
