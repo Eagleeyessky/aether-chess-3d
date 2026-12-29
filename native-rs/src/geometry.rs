@@ -991,7 +991,7 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 // Left Arm cradling Sovereign Globus Cruciger Orb
                 let l_hand = Vec3::new(-0.22, 0.88, 0.16);
                 m.add_armored_arm(Vec3::new(-0.21, 1.03, 0.0), Vec3::new(-0.27, 0.91, 0.06), l_hand, 0.86, fc.armor, fc.gold, fc.cloth);
-                m.add_sphere(0.080, 14, 10, l_hand + Vec3::new(0.0, 0.05, 0.02), fc.cloth);
+                m.add_sphere(0.080, 14, 10, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.cloth);
                 m.add_torus(0.082, 0.012, 16, 6, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.gold);
                 m.add_box(Vec3::new(0.014, 0.065, 0.014), tr(l_hand.x, l_hand.y + 0.15, l_hand.z + 0.02), fc.gold);
                 m.add_box(Vec3::new(0.044, 0.014, 0.014), tr(l_hand.x, l_hand.y + 0.16, l_hand.z + 0.02), fc.gold);
