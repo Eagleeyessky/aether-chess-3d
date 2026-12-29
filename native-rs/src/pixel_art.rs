@@ -1202,6 +1202,215 @@ pub fn warrior_uv(color: Color, kind: PieceKind, frame: usize) -> [f32; 4] {
     uv_rect(col * 64, row * 96, 64, 88)
 }
 
+fn generate_oak() -> RgbaImage {
+    let mut p = RgbaImage::new(48, 64);
+    for y in 38..=59 {
+        let hw = if y > 54 { 5 } else { 3 };
+        p.cyl_bar(24 - hw, y, hw * 2, hex(0x8c623d), hex(0x634329), hex(0x422b19), hex(0x291a0f), hex(0x170e09));
+    }
+    for (cx, cy, r) in [(24, 22, 13), (14, 28, 10), (34, 28, 10), (19, 16, 9), (29, 17, 9), (24, 32, 11)] {
+        for y in (cy - r)..=(cy + r) {
+            for x in (cx - r)..=(cx + r) {
+                let d = ((x - cx) as f32).hypot((y - cy) as f32);
+                if d <= r as f32 {
+                    let dit = ((x + y) & 1) == 0;
+                    let col = if (y as f32) < (cy as f32 - r as f32 * 0.35) && x < cx + 2 {
+                        if dit { hex(0xa8d65e) } else { hex(0x7cb84e) }
+                    } else if (y as f32) < (cy as f32 + r as f32 * 0.15) {
+                        if dit { hex(0x6ca848) } else { hex(0x4a823c) }
+                    } else if dit {
+                        hex(0x2f5e36)
+                    } else {
+                        hex(0x1d3d29)
+                    };
+                    p.px(x, y, col);
+                }
+            }
+        }
+    }
+    p.apply_outline(hex(0x0b1410));
+    p
+}
+
+fn generate_runestone() -> RgbaImage {
+    let mut p = RgbaImage::new(48, 72);
+    for y in 12..=67 {
+        let hw = if y < 18 {
+            ((y - 10) as f32 * 1.4) as i32
+        } else if y > 58 {
+            14
+        } else {
+            11 + ((y as f32 * 0.2).sin() * 1.5).round() as i32
+        };
+        p.cyl_bar(24 - hw, y, hw * 2, hex(0x7d8a86), hex(0x54615e), hex(0x384543), hex(0x232e2d), hex(0x141c1c));
+        if y % 9 == 0 {
+            p.hline(24 - hw + 2, y, hw * 2 - 4, hex(0x1b2424));
+        }
+    }
+    for x in 14..=34i32 {
+        let mh = 4 + ((x * 7) % 5);
+        for dy in 0..mh {
+            let yy = 15 + dy + ((x - 24).abs() as f32 * 0.25) as i32;
+            p.px(x, yy, if dy < 2 { hex(0x87c45e) } else if dy < 4 { hex(0x4d8744) } else { hex(0x2d5932) });
+        }
+    }
+    p.vline(24, 24, 30, hex(0x3cf2de));
+    p.vline(23, 25, 28, hex(0x17948f));
+    p.hline(19, 31, 11, hex(0x3cf2de));
+    p.hline(20, 41, 9, hex(0x3cf2de));
+    p.rect(22, 29, 4, 4, hex(0xd9fff9));
+    p.px(24, 48, hex(0xd9fff9));
+    p.apply_outline(hex(0x0c1214));
+    p
+}
+
+fn generate_trebuchet() -> RgbaImage {
+    let mut p = RgbaImage::new(64, 76);
+    p.rect(8, 64, 48, 6, hex(0x523319));
+    p.rect(10, 65, 44, 2, hex(0x855730));
+    for wx in [15, 49] {
+        p.rect(wx - 4, 62, 8, 9, hex(0x2a221c));
+        p.rect(wx - 2, 64, 4, 5, hex(0xb5843a));
+    }
+    for i in 0..36i32 {
+        let y = 64 - i;
+        let lx = 16 + (i as f32 * 0.42).round() as i32;
+        let rx = 48 - (i as f32 * 0.42).round() as i32;
+        p.rect(lx, y, 4, 2, hex(0x6e4524));
+        p.px(lx, y, hex(0x9c683c));
+        p.rect(rx - 4, y, 4, 2, hex(0x523319));
+    }
+    p.rect(28, 27, 8, 6, hex(0x7a879e));
+    p.rect(30, 29, 4, 2, hex(0xe6b84c));
+    for i in 0..42i32 {
+        let bx = 10 + i;
+        let by = 44 - (i as f32 * 0.62).round() as i32;
+        p.rect(bx, by, 3, 3, hex(0x855730));
+        p.px(bx, by, hex(0xb8824d));
+    }
+    p.rect(10, 44, 13, 14, hex(0x3c2e28));
+    p.rect(12, 46, 9, 10, hex(0x5a463c));
+    p.hline(10, 50, 13, hex(0xb5843a));
+    p.rect(49, 12, 7, 7, hex(0xff6a2b));
+    p.rect(50, 11, 5, 5, hex(0xffd452));
+    p.rect(51, 13, 3, 2, hex(0xffffff));
+    p.apply_outline(hex(0x0e0c0a));
+    p
+}
+
+fn generate_slash_burst() -> RgbaImage {
+    let mut p = RgbaImage::new(48, 48);
+    for i in 4..44i32 {
+        let w = if i > 14 && i < 34 { 4 } else { 2 };
+        p.rect(i, i, w, w, if i > 16 && i < 32 { hex(0xffffff) } else { hex(0xffb838) });
+        p.rect(47 - i, i, w, w, if i > 16 && i < 32 { hex(0xffffff) } else { hex(0xff5238) });
+    }
+    for (sx, sy) in [(24, 6), (24, 40), (6, 24), (40, 24), (12, 34), (36, 12)] {
+        p.rect(sx - 1, sy - 1, 3, 3, hex(0xffe87a));
+    }
+    p
+}
+
+fn generate_ov_selection_rune() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 32);
+    for y in 0..32i32 {
+        for x in 0..32i32 {
+            let d = (x as f32 - 15.5).hypot(y as f32 - 15.5);
+            if d >= 12.2 && d <= 14.5 {
+                p.px(x, y, if d > 13.6 { hex(0xfff2a6) } else { hex(0xf2b83d) });
+            } else if d >= 8.2 && d <= 9.6 && ((x + y) & 1) == 0 {
+                p.px(x, y, hex(0xffe37d));
+            }
+        }
+    }
+    p.rect(15, 0, 2, 4, hex(0xffffff));
+    p.rect(15, 28, 2, 4, hex(0xffffff));
+    p.rect(0, 15, 4, 2, hex(0xffffff));
+    p.rect(28, 15, 4, 2, hex(0xffffff));
+    p
+}
+
+fn generate_ov_legal_gem() -> RgbaImage {
+    let mut p = RgbaImage::new(24, 24);
+    for y in 0..24i32 {
+        for x in 0..24i32 {
+            let m = (x as f32 - 11.5).abs() + (y as f32 - 11.5).abs();
+            if m <= 7.5 {
+                let col = if m > 6.0 { hex(0x0d2624) }
+                    else if m > 4.2 { hex(0x23bfa3) }
+                    else if m > 2.2 { hex(0x5cf7dc) }
+                    else { hex(0xffffff) };
+                p.px(x, y, col);
+            }
+        }
+    }
+    p
+}
+
+fn generate_ov_capture_swords() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 32);
+    let red = hex(0xff3858);
+    for (bx, by, bw, bh) in [
+        (1, 1, 8, 2), (1, 1, 2, 8), (23, 1, 8, 2), (29, 1, 2, 8),
+        (1, 29, 8, 2), (1, 23, 2, 8), (23, 29, 8, 2), (29, 23, 2, 8),
+    ] {
+        p.rect(bx, by, bw, bh, red);
+    }
+    for i in 6..=25i32 {
+        let col = if i < 12 { hex(0xffffff) } else if i < 21 { hex(0xffd8dc) } else { hex(0xf2b83d) };
+        p.rect(i - 1, i - 1, 3, 3, hex(0x140c10));
+        p.rect(i, i, 2, 2, col);
+        let rx = 31 - i;
+        p.rect(rx - 1, i - 1, 3, 3, hex(0x140c10));
+        p.rect(rx, i, 2, 2, col);
+    }
+    p.rect(19, 23, 5, 2, hex(0xffd159));
+    p.rect(8, 23, 5, 2, hex(0xffd159));
+    p
+}
+
+fn generate_ov_last_move() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 32);
+    p.rect(2, 2, 28, 28, hexa(0xf5c64c, 64));
+    let gold = hex(0xffd86b);
+    for (bx, by, bw, bh) in [
+        (1, 1, 7, 2), (1, 1, 2, 7), (24, 1, 7, 2), (29, 1, 2, 7),
+        (1, 29, 7, 2), (1, 24, 2, 7), (24, 29, 7, 2), (29, 24, 2, 7),
+    ] {
+        p.rect(bx, by, bw, bh, gold);
+    }
+    p
+}
+
+fn generate_ov_check_sigil() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 32);
+    for y in 0..32i32 {
+        for x in 0..32i32 {
+            let d = (x as f32 - 15.5).hypot(y as f32 - 15.5);
+            if d >= 11.5 && d <= 15.0 {
+                p.px(x, y, if d > 13.8 { hex(0xff99a8) } else { hex(0xff2244) });
+            } else if d < 11.5 && ((x + y) & 3) == 0 {
+                p.px(x, y, hexa(0xff2244, 88));
+            }
+        }
+    }
+    p
+}
+
+fn generate_ov_torch_glow() -> RgbaImage {
+    let mut p = RgbaImage::new(32, 32);
+    for y in 0..32i32 {
+        for x in 0..32i32 {
+            let d = ((x as f32 - 15.5) / 15.5).hypot((y as f32 - 15.5) / 15.5);
+            let dit = ((x + y) & 1) == 0;
+            if d < 0.35 { p.px(x, y, hexa(0xffc85f, 120)); }
+            else if d < 0.65 && (d < 0.5 || dit) { p.px(x, y, hexa(0xff9132, 76)); }
+            else if d < 0.92 && dit { p.px(x, y, hexa(0xdc5f1e, 38)); }
+        }
+    }
+    p
+}
+
 pub fn prop_castle_w_uv() -> [f32; 4] { uv_rect(0, 300, 64, 96) }
 pub fn prop_castle_b_uv() -> [f32; 4] { uv_rect(64, 300, 64, 96) }
 pub fn prop_pine_uv() -> [f32; 4] { uv_rect(128, 300, 48, 72) }
@@ -1211,8 +1420,18 @@ pub fn prop_flame_uv(f: usize) -> [f32; 4] { uv_rect(272 + (f as u32 & 3) * 32, 
 pub fn prop_banner_w_uv() -> [f32; 4] { uv_rect(400, 300, 32, 64) }
 pub fn prop_banner_b_uv() -> [f32; 4] { uv_rect(432, 300, 32, 64) }
 pub fn prop_shadow_uv() -> [f32; 4] { uv_rect(464, 300, 32, 24) }
+pub fn ov_selection_rune_uv() -> [f32; 4] { uv_rect(512, 300, 32, 32) }
+pub fn ov_legal_gem_uv() -> [f32; 4] { uv_rect(544, 300, 24, 24) }
+pub fn ov_capture_swords_uv() -> [f32; 4] { uv_rect(576, 300, 32, 32) }
+pub fn ov_last_move_uv() -> [f32; 4] { uv_rect(608, 300, 32, 32) }
+pub fn ov_check_sigil_uv() -> [f32; 4] { uv_rect(640, 300, 32, 32) }
+pub fn ov_torch_glow_uv() -> [f32; 4] { uv_rect(672, 300, 32, 32) }
+pub fn prop_oak_uv() -> [f32; 4] { uv_rect(720, 300, 48, 64) }
+pub fn prop_runestone_uv() -> [f32; 4] { uv_rect(768, 300, 48, 72) }
+pub fn prop_trebuchet_uv() -> [f32; 4] { uv_rect(816, 300, 64, 76) }
+pub fn ov_slash_burst_uv() -> [f32; 4] { uv_rect(880, 300, 48, 48) }
 
-/// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props)!
+/// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props & pixel overlays)!
 pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     let mut atlas = RgbaImage::new(1024, 512);
     for color in [Color::White, Color::Black] {
@@ -1245,7 +1464,48 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas.blit(&generate_banner(true), 400, 300);
     atlas.blit(&generate_banner(false), 432, 300);
     atlas.blit(&generate_shadow(), 464, 300);
+    atlas.blit(&generate_ov_selection_rune(), 512, 300);
+    atlas.blit(&generate_ov_legal_gem(), 544, 300);
+    atlas.blit(&generate_ov_capture_swords(), 576, 300);
+    atlas.blit(&generate_ov_last_move(), 608, 300);
+    atlas.blit(&generate_ov_check_sigil(), 640, 300);
+    atlas.blit(&generate_ov_torch_glow(), 672, 300);
+    atlas.blit(&generate_oak(), 720, 300);
+    atlas.blit(&generate_runestone(), 768, 300);
+    atlas.blit(&generate_trebuchet(), 816, 300);
+    atlas.blit(&generate_slash_burst(), 880, 300);
     atlas
+}
+
+fn draw_pixel_glyph_5x7(img: &mut RgbaImage, ch: char, cx: i32, cy: i32, scale: i32, col: [u8; 4]) {
+    let rows: [u8; 7] = match ch {
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        _ => [0; 7],
+    };
+    let x0 = cx - (5 * scale) / 2;
+    let y0 = cy - (7 * scale) / 2;
+    for (ry, bits) in rows.iter().enumerate() {
+        for rx in 0..5 {
+            if (bits >> (4 - rx)) & 1 != 0 {
+                img.rect(x0 + rx * scale, y0 + ry as i32 * scale, scale, scale, col);
+            }
+        }
+    }
 }
 
 // ==================== 640x640 HAND-CRAFTED PIXEL-ART STONE FLAGSTONE CHESSBOARD ====================
@@ -1382,6 +1642,23 @@ pub fn build_hd2d_board_texture() -> RgbaImage {
             let stamp = if is_light { &l_vars[variant] } else { &d_vars[variant] };
             img.blit(stamp, (B as usize + file_idx * 64) as u32, (B as usize + rank_idx * 64) as u32);
         }
+    }
+
+    // 4. Crisp Engraved Brass Coordinate Plaques inlaid straight into all 4 stone borders (A-H & 1-8!)
+    let files = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+    let ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
+    let mut draw_plaque = |px: i32, py: i32, ch: char| {
+        img.rect(px - 14, py - 13, 28, 26, hex(0x141214));
+        img.rect(px - 13, py - 12, 26, 1, trim_b);
+        img.rect(px - 13, py + 11, 26, 1, trim_b);
+        draw_pixel_glyph_5x7(&mut img, ch, px, py, 2, trim_a);
+    };
+    for i in 0..8usize {
+        let pos = B + i as i32 * 64 + 32;
+        draw_plaque(pos, S as i32 - 32, files[i]);
+        draw_plaque(pos, 32, files[i]);
+        draw_plaque(32, pos, ranks[i]);
+        draw_plaque(S as i32 - 32, pos, ranks[i]);
     }
     img
 }

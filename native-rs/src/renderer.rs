@@ -669,7 +669,7 @@ impl GpuRenderer {
         });
         let sprite_inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hd2d_sprites"),
-            size: (std::mem::size_of::<SpriteInstance>() * 256) as u64,
+            size: (std::mem::size_of::<SpriteInstance>() * 512) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1325,7 +1325,7 @@ impl GpuRenderer {
         all_sprites.extend_from_slice(&lists.hd2d_sprites);
         let cnt_sp = lists.hd2d_sprites.len() as u32;
         if !all_sprites.is_empty() {
-            let cap = all_sprites.len().min(256);
+            let cap = all_sprites.len().min(512);
             self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&all_sprites[..cap]));
         }
         self.queue.write_buffer(
@@ -1426,11 +1426,11 @@ impl GpuRenderer {
                 rp.set_bind_group(0, &self.hd2d_board_bg, &[]);
                 rp.draw(0..6, 1..2);
 
-                // Draw Crisp Pixel-Dithered Ground Shadows underneath all warriors
+                // Draw Crisp Pixel-Dithered Ground Shadows & Pixel Tactical Overlays underneath all warriors
                 if cnt_sh > 0 {
                     rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
                     rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
-                    rp.draw(0..6, off_sh..(off_sh + cnt_sh).min(256));
+                    rp.draw(0..6, off_sh..(off_sh + cnt_sh).min(512));
                 }
 
                 // Draw Additive Tactical Overlays (Last Move, Legal Orbs, Selection Rune, Check Pulse, Sparks!)
@@ -1453,12 +1453,12 @@ impl GpuRenderer {
                     rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
                 }
 
-                // Draw ALL 32 Animated 64x88 Pixel-Art Warriors + Surrounding Castle Keeps, Pines, Tents & Flames!
+                // Draw ALL 32 Animated 64x88 Pixel-Art Warriors + Surrounding Castle Keeps, Pines, Oaks, Runestones, Trebuchets, Tents & Flames!
                 if cnt_sp > 0 {
                     rp.set_pipeline(&self.sprite_billboard_pipeline);
                     rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
                     rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
-                    rp.draw(0..6, off_sp..(off_sp + cnt_sp).min(256));
+                    rp.draw(0..6, off_sp..(off_sp + cnt_sp).min(512));
                 }
             } else if lists.show_3d_board {
                 rp.set_pipeline(&self.pbr_pipeline);

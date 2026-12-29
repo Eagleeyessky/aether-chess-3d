@@ -9,6 +9,15 @@ use std::thread;
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
+pub struct BookMove {
+    pub san: String,
+    pub uci: String,
+    pub white: u64,
+    pub draws: u64,
+    pub black: u64,
+}
+
+#[derive(Debug, Clone)]
 pub enum LichessEvent {
     TvFeatured {
         white: String,
@@ -27,6 +36,14 @@ pub enum LichessEvent {
         fen: String,
         solution_uci: Vec<String>,
         themes: String,
+    },
+    OpeningBook {
+        opening_name: Option<String>,
+        moves: Vec<BookMove>,
+    },
+    ChallengeCreated {
+        game_id: String,
+        url: String,
     },
     Profile {
         username: String,
@@ -264,6 +281,83 @@ impl LichessClient {
                     blitz_elo,
                     rapid_elo,
                 });
+            }
+        });
+    }
+
+    pub fn fetch_opening_book(&self, fen: String, masters: bool) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let agent = ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(6))
+                .timeout_read(Duration::from_secs(8))
+                .build();
+            let base = if masters {
+                "https://explorer.lichess.ovh/masters"
+            } else {
+                "https://explorer.lichess.ovh/lichess"
+            };
+            let encoded = fen.replace(' ', "%20");
+            let url = format!("{base}?fen={encoded}&moves=8");
+            let resp = match agent.get(&url).call() {
+                Ok(r) => r,
+                Err(_) => return,
+            };
+            if let Ok(v) = resp.into_json::<serde_json::Value>() {
+                let opening_name = v
+                    .pointer("/opening/name")
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string());
+                let mut moves = Vec::new();
+                if let Some(arr) = v.get("moves").and_then(|m| m.as_array()) {
+                    for item in arr {
+                        let san = item.get("san").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                        let uci = item.get("uci").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                        let white = item.get("white").and_then(|n| n.as_u64()).unwrap_or(0);
+                        let draws = item.get("draws").and_then(|n| n.as_u64()).unwrap_or(0);
+                        let black = item.get("black").and_then(|n| n.as_u64()).unwrap_or(0);
+                        if !san.is_empty() && !uci.is_empty() {
+                            moves.push(BookMove { san, uci, white, draws, black });
+                        }
+                    }
+                }
+                let _ = tx.send(LichessEvent::OpeningBook { opening_name, moves });
+            }
+        });
+    }
+
+    pub fn challenge_ai(&self, level: u8, color: &str) {
+        if self.token.is_empty() {
+            let _ = self.tx.send(LichessEvent::Error("Link your Lichess API token first!".into()));
+            return;
+        }
+        let tok = self.token.clone();
+        let col = color.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let agent = ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(8))
+                .build();
+            let resp = agent
+                .post("https://lichess.org/api/challenge/ai")
+                .set("Authorization", &format!("Bearer {tok}"))
+                .send_form(&[
+                    ("level", &level.clamp(1, 8).to_string()),
+                    ("color", &col),
+                    ("clock.limit", "600"),
+                    ("clock.increment", "0"),
+                ]);
+            match resp {
+                Ok(r) => {
+                    if let Ok(v) = r.into_json::<serde_json::Value>() {
+                        let id = v.get("id").and_then(|s| s.as_str()).unwrap_or("").to_string();
+                        let url = format!("https://lichess.org/{id}");
+                        let _ = tx.send(LichessEvent::ChallengeCreated { game_id: id, url });
+                    }
+                }
+                Err(e) => {
+                    let _ = tx.send(LichessEvent::Error(format!("Lichess AI challenge failed: {e}")));
+                }
             }
         });
     }

@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v5.2.0
+      - name: Publish GitHub Release v5.3.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v5.2.0"
+          TAG="v5.3.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — Exact 1-to-1 Direct Pure-Native Port (v4.3.0 Songs-of-Conquest Pixel Art, 256px Bézier Lichess Sprites & High-Contrast Liquid Glass HUD!)" \
-              --notes "CHIVALRY CHESS ${TAG} — Exact 1-to-1 Pure-Native Rust + wgpu Direct Port of v4.3.0 (ZERO WebView / ZERO Electron / ZERO Tauri / ZERO JS)! Directly ported verbatim from v4.3.0: (1) Exact Songs of Conquest HD-2D Pixel-Art Engine: all 12 handcrafted 64x88 4-frame animated historical warriors (Western Infantry, Corsair Pirate with skull tricorne & cutlass, Fortress Tower, Scythed War Chariot, Mounted Knight, Steppe Cossack, Priest, Dark Inquisitor, Queen, Khatun, King, Ottoman Sultan) + 640x640 chiseled stone flagstone chessboard with moss & arcane runes + 1024x1024 courtyard clearing with castle moat & Agatha/Mason bridges + pixel Agatha Keep, Mason Ottoman Palace, pines, tents, animated braziers & banners rendered razor-crisp with NearestFilter in wgpu; (2) Exact Lichess 2D Mode: verbatim tiny-skia port of v4.3.0's 256x256 anti-aliased Bézier Grandmaster Staunton pieces on a static zoomable tournament board with coordinates, drag-and-drop, right-click arrows & heatmap; (3) Exact v4.3.0 Readable Liquid Glass HUD: high-contrast dark frosted glass capsules, spacious 13.5px typography, non-overlapping 3-wing top bar & compact 6-button bottom dock with expandable Armory Shelf (More...)."
+              --title "CHIVALRY CHESS ${TAG} — Complete 1-to-1 Direct Pure-Native Port (All v4.3.0 HD-2D Pixel Overlays/Props, Lichess 2D Polish, Multi-PV Engine, Opening Book, Vision Blitz, Command Palette & Accuracy!)" \
+              --notes "CHIVALRY CHESS ${TAG} — Complete 1-to-1 Pure-Native Rust + wgpu Direct Port of v4.3.0 (ZERO WebView / ZERO Electron / ZERO Tauri / ZERO JS)! What's completed in v5.3.0: (1) Complete Songs-of-Conquest HD-2D Diorama & Overlays: engraved brass A-H/1-8 coordinate plaques on the 640x640 stone board, all 6 pixel-art ground overlays (golden selection rune, emerald legal gems, crimson crossed-swords capture markers, golden 4-corner last-move brackets, pulsing check sigil, warm pixel-dithered brazier torchlight glows), plus sunlit pixel Oak Trees, glowing cyan Runestone Obelisks, 4 Medieval Siege Trebuchets, HD-2D knockback tumbling warriors, and pixel capture slash bursts; (2) Complete Lichess 2D Tournament Board: all 5 Realm palettes (Agatha Slate, Classic Lichess Brown, Tournament Green, Ice-Slate Blue, Grandmaster Walnut), woodgrain striations + micro-bevels, authentic 4-corner capture wedges, 4-stop soft radial red Check glow, multi-color right-click arrows (Gold/Shift=Crimson/Ctrl=Sapphire/Alt=Emerald), violet Premove highlight & Multi-PV arrows; (3) Complete Pro Chess HUD & QOL: bespoke Knight-Crest emblem + live Opening Name Pill, 5-Tab Battle Ledger (Moves with clickable Advantage Sparkline, Top-3 Multi-PV Engine with candidate arrows & game-phase badge, live Lichess Masters/Lichess Opening Explorer with W/D/B winrate bars, FEN/PGN, Tactics), 7th Mode Coordinate Vision Blitz (30s) across 3D/HD-2D/Lichess, Ctrl+K Command Palette, SAN Move Input (/), Premove Queueing, Move Confirmation toggle, Battle Accuracy Report modal, Lichess Stockfish AI Challenge, 3D/HD-2D projected rim coordinates & arrows, Crimson Check vignette, and Cinematic Callout banners!"
           fi

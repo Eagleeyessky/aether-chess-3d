@@ -1027,6 +1027,81 @@ impl Board {
         Some((best_move, best_score))
     }
 
+    /// Multi-PV Top-N candidate move analysis for the Pro Engine Tab & Board Arrows!
+    pub fn search_multi_pv(&self, max_depth: u8, top_n: usize, time_limit_ms: u64) -> Vec<(ChessMove, i32, String)> {
+        let mut moves = self.legal_moves();
+        if moves.is_empty() {
+            return Vec::new();
+        }
+        let start = Instant::now();
+        let deadline = Duration::from_millis(time_limit_ms.max(120));
+        let depth = max_depth.clamp(1, 4);
+
+        moves.sort_by_key(|m| {
+            if let Some(cap) = m.captured {
+                -(cap.value() * 10)
+            } else if m.promotion.is_some() {
+                -7000
+            } else {
+                0
+            }
+        });
+
+        let mut scored: Vec<(ChessMove, i32)> = Vec::with_capacity(moves.len());
+        for &mv in &moves {
+            if start.elapsed() >= deadline && scored.len() >= top_n {
+                break;
+            }
+            let mut child = self.clone();
+            child.make_move(mv);
+            let s = -child.negamax(depth.saturating_sub(1), -999_999, 999_999, &start, deadline);
+            let white_cp = if self.side == Color::White { s } else { -s };
+            scored.push((mv, white_cp));
+        }
+
+        if self.side == Color::White {
+            scored.sort_by(|a, b| b.1.cmp(&a.1));
+        } else {
+            scored.sort_by(|a, b| a.1.cmp(&b.1));
+        }
+
+        scored
+            .into_iter()
+            .take(top_n)
+            .map(|(mv, cp)| {
+                let mut line = self.move_to_san(mv);
+                let mut b2 = self.clone();
+                b2.make_move(mv);
+                if let Some((reply, _)) = b2.search_best_move(1, 35) {
+                    line.push(' ');
+                    line.push_str(&b2.move_to_san(reply));
+                    b2.make_move(reply);
+                    if let Some((r2, _)) = b2.search_best_move(1, 30) {
+                        line.push(' ');
+                        line.push_str(&b2.move_to_san(r2));
+                    }
+                }
+                (mv, cp, line)
+            })
+            .collect()
+    }
+
+    pub fn game_phase_label(&self) -> &'static str {
+        let mut non_king_mat = 0i32;
+        for p in self.squares.iter().flatten() {
+            if p.kind != PieceKind::King && p.kind != PieceKind::Pawn {
+                non_king_mat += p.kind.value();
+            }
+        }
+        if self.fullmove <= 10 && non_king_mat >= 5200 {
+            "Opening"
+        } else if non_king_mat <= 2400 {
+            "Endgame"
+        } else {
+            "Middlegame"
+        }
+    }
+
     fn negamax(
         &self,
         depth: u8,
@@ -1110,6 +1185,74 @@ impl Board {
         }
         alpha
     }
+}
+
+pub fn detect_opening_name(sans: &[String]) -> &'static str {
+    if sans.is_empty() {
+        return "Starting Position";
+    }
+    let joined = sans
+        .iter()
+        .take(10)
+        .map(|s| s.trim_end_matches(|c| matches!(c, '+' | '#')))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    const BOOK: &[(&str, &str)] = &[
+        ("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", "Sicilian Defense: Najdorf"),
+        ("e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6", "Sicilian Defense: Dragon"),
+        ("e4 c5 Nf3 Nc6 d4 cxd4 Nxd4", "Sicilian Defense: Open"),
+        ("e4 c5 Nc3", "Sicilian Defense: Closed"),
+        ("e4 c5", "Sicilian Defense"),
+        ("e4 e5 Nf3 Nc6 Bb5 a6", "Ruy Lopez: Morphy Defense"),
+        ("e4 e5 Nf3 Nc6 Bb5", "Ruy Lopez (Spanish)"),
+        ("e4 e5 Nf3 Nc6 Bc4 Bc5", "Italian Game: Giuoco Piano"),
+        ("e4 e5 Nf3 Nc6 Bc4 Nf6", "Italian Game: Two Knights"),
+        ("e4 e5 Nf3 Nc6 Bc4", "Italian Game"),
+        ("e4 e5 Nf3 Nc6 d4", "Scotch Game"),
+        ("e4 e5 Nf3 Nf6", "Petrov's Defense"),
+        ("e4 e5 Nf3 d6", "Philidor Defense"),
+        ("e4 e5 f4", "King's Gambit"),
+        ("e4 e5 Nc3", "Vienna Game"),
+        ("e4 e5 Bc4", "Bishop's Opening"),
+        ("e4 e5", "King's Pawn Game"),
+        ("e4 e6 d4 d5 Nc3", "French Defense: Classical"),
+        ("e4 e6 d4 d5 e5", "French Defense: Advance"),
+        ("e4 e6", "French Defense"),
+        ("e4 c6 d4 d5", "Caro-Kann Defense"),
+        ("e4 c6", "Caro-Kann Defense"),
+        ("e4 d5 exd5 Qxd5", "Scandinavian Defense"),
+        ("e4 d5", "Scandinavian Defense"),
+        ("e4 d6 d4 Nf6", "Pirc Defense"),
+        ("e4 g6", "Modern Defense"),
+        ("e4 Nf6", "Alekhine's Defense"),
+        ("d4 d5 c4 e6", "Queen's Gambit Declined"),
+        ("d4 d5 c4 c6", "Slav Defense"),
+        ("d4 d5 c4 dxc4", "Queen's Gambit Accepted"),
+        ("d4 d5 c4", "Queen's Gambit"),
+        ("d4 d5 Bf4", "London System"),
+        ("d4 Nf6 c4 g6 Nc3 Bg7", "King's Indian Defense"),
+        ("d4 Nf6 c4 e6 Nc3 Bb4", "Nimzo-Indian Defense"),
+        ("d4 Nf6 c4 e6 Nf3 b6", "Queen's Indian Defense"),
+        ("d4 Nf6 Bf4", "London System"),
+        ("d4 Nf6 c4", "Indian Defense"),
+        ("d4 f5", "Dutch Defense"),
+        ("c4 e5", "English Opening: Reversed Sicilian"),
+        ("c4", "English Opening"),
+        ("Nf3 d5", "Reti Opening"),
+        ("Nf3", "Reti Opening"),
+        ("f4", "Bird's Opening"),
+        ("b3", "Nimzo-Larsen Attack"),
+        ("e4", "King's Pawn Opening"),
+        ("d4", "Queen's Pawn Opening"),
+    ];
+
+    for &(prefix, name) in BOOK {
+        if joined.starts_with(prefix) {
+            return name;
+        }
+    }
+    "Unorthodox Opening"
 }
 
 pub struct BuiltinPuzzle {

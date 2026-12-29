@@ -59,7 +59,7 @@ pub enum Board2DAction {
     ClickSquare(u8),
     DragStart(u8),
     DragDrop(u8, u8),
-    ToggleArrow(u8, u8),
+    ToggleArrow(u8, u8, Color32),
     ZoomDelta(f32),
 }
 
@@ -68,14 +68,16 @@ pub struct Board2DState<'a> {
     pub atlas: &'a LichessPieceAtlas,
     pub orientation: Color,
     pub theme_idx: usize,
-    pub board_zoom: f32, // 0.60 .. 1.30
+    pub board_zoom: f32, // 0.60 .. 1.32
     pub selected_sq: Option<u8>,
     pub legal_moves: &'a [ChessMove],
     pub last_move: Option<(u8, u8)>,
+    pub premove: Option<(u8, u8)>,
     pub hint_move: Option<ChessMove>,
     pub dragging_sq: Option<u8>,
     pub drag_pos: Option<Pos2>,
     pub arrows: &'a [Arrow2D],
+    pub pv_arrows: &'a [Arrow2D],
     pub show_heatmap: bool,
     pub show_threats: bool,
     pub anims: &'a [Anim2D],
@@ -83,35 +85,42 @@ pub struct Board2DState<'a> {
 }
 
 fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
-    // (light_sq, dark_sq, border, last_move_tint)
-    match theme_idx % 4 {
+    // Exact v4.3.0 LICHESS_PALETTES across all 5 Realms!
+    match theme_idx % 5 {
         0 => (
-            // Classic Lichess Walnut (iconic tournament clarity!)
-            Color32::from_rgb(240, 217, 181),
-            Color32::from_rgb(181, 136, 99),
-            Color32::from_rgb(56, 42, 30),
-            Color32::from_rgba_unmultiplied(205, 210, 106, 135),
+            // Agatha vs Mason — Crisp Tournament Marble-Slate
+            Color32::from_rgb(232, 224, 207),
+            Color32::from_rgb(94, 115, 145),
+            Color32::from_rgb(38, 45, 61),
+            Color32::from_rgba_unmultiplied(245, 212, 92, 130),
         ),
         1 => (
-            // Songs of Conquest Emerald Tournament
-            Color32::from_rgb(234, 236, 216),
-            Color32::from_rgb(112, 152, 114),
-            Color32::from_rgb(32, 48, 36),
-            Color32::from_rgba_unmultiplied(245, 224, 96, 125),
+            // Songs of Conquest — Classic Iconic Lichess Brown!
+            Color32::from_rgb(240, 217, 181),
+            Color32::from_rgb(181, 136, 99),
+            Color32::from_rgb(74, 56, 40),
+            Color32::from_rgba_unmultiplied(205, 210, 106, 140),
         ),
         2 => (
-            // Agatha Blue-Silver & Sapphire Marble
-            Color32::from_rgb(226, 232, 242),
-            Color32::from_rgb(114, 142, 178),
-            Color32::from_rgb(28, 40, 62),
-            Color32::from_rgba_unmultiplied(250, 214, 98, 135),
+            // Cyber Holodeck — Tournament Lichess Emerald Green!
+            Color32::from_rgb(216, 227, 220),
+            Color32::from_rgb(95, 135, 105),
+            Color32::from_rgb(37, 56, 42),
+            Color32::from_rgba_unmultiplied(245, 224, 96, 130),
+        ),
+        3 => (
+            // Arcane Sanctum — Lichess Ice-Slate Blue!
+            Color32::from_rgb(222, 227, 230),
+            Color32::from_rgb(123, 138, 153),
+            Color32::from_rgb(44, 51, 59),
+            Color32::from_rgba_unmultiplied(242, 198, 88, 135),
         ),
         _ => (
-            // Mason Obsidian & Crimson Slate
-            Color32::from_rgb(212, 206, 202),
-            Color32::from_rgb(118, 96, 98),
-            Color32::from_rgb(38, 24, 28),
-            Color32::from_rgba_unmultiplied(238, 166, 78, 130),
+            // Grandmaster Walnut — Warm Tournament Brown!
+            Color32::from_rgb(240, 217, 181),
+            Color32::from_rgb(181, 136, 99),
+            Color32::from_rgb(66, 46, 30),
+            Color32::from_rgba_unmultiplied(205, 210, 106, 140),
         ),
     }
 }
@@ -198,7 +207,7 @@ pub fn render_lichess_board_2d(
             painter.rect_stroke(
                 board_rect.expand(8.0),
                 Rounding::same(10.0),
-                Stroke::new(1.5, Color32::from_rgba_unmultiplied(240, 204, 118, 120)),
+                Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(240, 204, 118, 120)),
             );
 
             // Precompute Territory Heatmap if enabled
@@ -232,9 +241,36 @@ pub fn render_lichess_board_2d(
 
                     painter.rect_filled(r_sq, Rounding::ZERO, if is_light { light_c } else { dark_c });
 
+                    // Subtle luxury woodgrain & top-left micro-bevel (exact v4.3.0 createLichessBoardTexture!)
+                    let grain = if is_light {
+                        Color32::from_rgba_unmultiplied(90, 62, 32, 10)
+                    } else {
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 9)
+                    };
+                    for k in 0..3i32 {
+                        let gy = r_sq.min.y + (((k * 29 + f * 11 + r * 7) % 80) as f32 / 80.0) * sq_size;
+                        painter.line_segment(
+                            [Pos2::new(r_sq.min.x, gy), Pos2::new(r_sq.max.x, gy)],
+                            Stroke::new(1.0_f32, grain),
+                        );
+                    }
+                    painter.line_segment(
+                        [r_sq.left_top(), r_sq.right_top()],
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if is_light { 34 } else { 14 })),
+                    );
+
                     if let Some((lf, lt)) = state.last_move {
                         if sq == lf || sq == lt {
                             painter.rect_filled(r_sq, Rounding::ZERO, last_c);
+                        }
+                    }
+                    if let Some((pf, pt)) = state.premove {
+                        if sq == pf || sq == pt {
+                            painter.rect_filled(
+                                r_sq,
+                                Rounding::ZERO,
+                                Color32::from_rgba_unmultiplied(168, 92, 246, 138),
+                            );
                         }
                     }
                     if let Some(hm) = state.hint_move {
@@ -272,17 +308,20 @@ pub fn render_lichess_board_2d(
                                 painter.rect_stroke(
                                     r_sq.shrink(2.5),
                                     Rounding::same(4.0),
-                                    Stroke::new(3.0, Color32::from_rgb(255, 64, 52)),
+                                    Stroke::new(3.0_f32, Color32::from_rgb(255, 64, 52)),
                                 );
                             }
                         }
                     }
                     if king_in_check_sq == Some(sq) {
-                        painter.circle_filled(
-                            c_pos,
-                            sq_size * 0.48,
-                            Color32::from_rgba_unmultiplied(238, 28, 36, 175),
-                        );
+                        // Authentic Lichess soft multi-stop radial red check glow!
+                        for (rad, alpha) in [(0.49f32, 55u8), (0.40, 105), (0.29, 155), (0.18, 210)] {
+                            painter.circle_filled(
+                                c_pos,
+                                sq_size * rad,
+                                Color32::from_rgba_unmultiplied(245, 18, 24, alpha),
+                            );
+                        }
                     }
 
                     // Crisp Rank (1-8) on Left Column & File (a-h) on Bottom Row!
@@ -313,7 +352,7 @@ pub fn render_lichess_board_2d(
                 }
             }
 
-            // 2. Legal Move Dots & Corner Capture Triangles (authentic Lichess style!)
+            // 2. Authentic Lichess Legal Move Dots & 4-Corner Capture Wedges!
             for mv in state.legal_moves {
                 let c = sq_to_screen(
                     board_rect,
@@ -323,16 +362,22 @@ pub fn render_lichess_board_2d(
                     sq_rank(mv.to) as f32,
                 );
                 if mv.captured.is_some() || mv.is_en_passant {
-                    painter.circle_stroke(
-                        c,
-                        sq_size * 0.42,
-                        Stroke::new(sq_size * 0.085, Color32::from_rgba_unmultiplied(32, 130, 62, 175)),
-                    );
+                    let r_sq = Rect::from_center_size(c, Vec2::splat(sq_size));
+                    let d = sq_size * 0.22;
+                    let wcol = Color32::from_rgba_unmultiplied(20, 85, 30, 148);
+                    for tri in [
+                        vec![r_sq.left_top(), r_sq.left_top() + Vec2::new(d, 0.0), r_sq.left_top() + Vec2::new(0.0, d)],
+                        vec![r_sq.right_top(), r_sq.right_top() + Vec2::new(-d, 0.0), r_sq.right_top() + Vec2::new(0.0, d)],
+                        vec![r_sq.left_bottom(), r_sq.left_bottom() + Vec2::new(d, 0.0), r_sq.left_bottom() + Vec2::new(0.0, -d)],
+                        vec![r_sq.right_bottom(), r_sq.right_bottom() + Vec2::new(-d, 0.0), r_sq.right_bottom() + Vec2::new(0.0, -d)],
+                    ] {
+                        painter.add(Shape::convex_polygon(tri, wcol, Stroke::NONE));
+                    }
                 } else {
                     painter.circle_filled(
                         c,
-                        sq_size * 0.16,
-                        Color32::from_rgba_unmultiplied(24, 108, 48, 150),
+                        sq_size * 0.145,
+                        Color32::from_rgba_unmultiplied(20, 85, 30, 125),
                     );
                 }
             }
@@ -380,8 +425,8 @@ pub fn render_lichess_board_2d(
                 draw_lichess_sprite(&painter, state.atlas, pos, sq_size * a.scale, a.kind, a.color, true);
             }
 
-            // 5. Tactical Arrows (Right-Click Drag!)
-            for arr in state.arrows {
+            // 5. Multi-PV Candidate Arrows & User Tactical Arrows (Right-Click Drag!)
+            for arr in state.pv_arrows.iter().chain(state.arrows.iter()) {
                 let p0 = sq_to_screen(
                     board_rect,
                     sq_size,
@@ -397,7 +442,7 @@ pub fn render_lichess_board_2d(
                     sq_rank(arr.to) as f32,
                 );
                 if arr.from == arr.to {
-                    painter.circle_stroke(p0, sq_size * 0.44, Stroke::new(4.0, arr.color));
+                    painter.circle_stroke(p0, sq_size * 0.44, Stroke::new(4.0_f32, arr.color));
                 } else {
                     let dir = (p1 - p0).normalized();
                     let perp = Vec2::new(-dir.y, dir.x);
@@ -429,20 +474,32 @@ pub fn render_lichess_board_2d(
                         painter.rect_stroke(
                             Rect::from_center_size(hc, Vec2::splat(sq_size)),
                             Rounding::ZERO,
-                            Stroke::new(3.0, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
+                            Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
                         );
                     }
                     draw_lichess_sprite(&painter, state.atlas, dpos, sq_size, p.kind, p.color, true);
                 }
             }
 
-            // 7. Pointer Interaction: Drag-and-Drop, Click-to-Move, Right-Click Arrows, & Scroll Zoom!
+            // 7. Pointer Interaction: Drag-and-Drop, Click-to-Move, Multi-Color Right-Click Arrows, & Scroll Zoom!
             if response.hovered() {
                 let scroll_y = ui.input(|i| i.raw_scroll_delta.y);
                 if scroll_y.abs() > 0.5 {
                     actions.push(Board2DAction::ZoomDelta(scroll_y * 0.0018));
                 }
             }
+
+            let arrow_color = ui.input(|i| {
+                if i.modifiers.shift {
+                    Color32::from_rgba_unmultiplied(238, 66, 68, 210) // Crimson
+                } else if i.modifiers.ctrl {
+                    Color32::from_rgba_unmultiplied(68, 154, 248, 210) // Sapphire
+                } else if i.modifiers.alt {
+                    Color32::from_rgba_unmultiplied(54, 212, 148, 210) // Emerald
+                } else {
+                    Color32::from_rgba_unmultiplied(242, 184, 52, 210) // Gold
+                }
+            });
 
             if response.drag_started_by(egui::PointerButton::Primary) {
                 if let Some(pos) = response.interact_pointer_pos() {
@@ -476,7 +533,7 @@ pub fn render_lichess_board_2d(
                 if let Some(from) = state.right_drag_from.take() {
                     if let Some(pos) = response.interact_pointer_pos() {
                         if let Some(to) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
-                            actions.push(Board2DAction::ToggleArrow(from, to));
+                            actions.push(Board2DAction::ToggleArrow(from, to, arrow_color));
                         }
                     }
                 }
@@ -484,7 +541,7 @@ pub fn render_lichess_board_2d(
             if response.clicked_by(egui::PointerButton::Secondary) {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
-                        actions.push(Board2DAction::ToggleArrow(sq, sq));
+                        actions.push(Board2DAction::ToggleArrow(sq, sq, arrow_color));
                     }
                 }
             }
