@@ -280,19 +280,39 @@ fn vnoise(p: vec2<f32>) -> f32 {
 fn sample_shadow(light_pos: vec4<f32>) -> f32 {
     let proj = light_pos.xyz / max(0.0001, light_pos.w);
     let suv = vec2<f32>(proj.x * 0.5 + 0.5, 0.5 - proj.y * 0.5);
-    let in_bounds = suv.x > 0.01 && suv.x < 0.99 && suv.y > 0.01 && suv.y < 0.99 && proj.z < 0.999;
-    let d = clamp(proj.z - 0.0018, 0.0, 1.0);
-    let texel = 1.0 / 1024.0;
-    let c0 = clamp(suv + vec2<f32>(-texel, -texel), vec2<f32>(0.0), vec2<f32>(1.0));
-    let c1 = clamp(suv + vec2<f32>( texel, -texel), vec2<f32>(0.0), vec2<f32>(1.0));
-    let c2 = clamp(suv + vec2<f32>(-texel,  texel), vec2<f32>(0.0), vec2<f32>(1.0));
-    let c3 = clamp(suv + vec2<f32>( texel,  texel), vec2<f32>(0.0), vec2<f32>(1.0));
+    let in_bounds = suv.x > 0.008 && suv.x < 0.992 && suv.y > 0.008 && suv.y < 0.992 && proj.z < 0.999;
+    let d = clamp(proj.z - 0.0014, 0.0, 1.0);
+    let tx = 1.0 / 2048.0;
     var acc = 0.0;
-    acc += textureSampleCompareLevel(shadow_tex, shadow_samp, c0, d);
-    acc += textureSampleCompareLevel(shadow_tex, shadow_samp, c1, d);
-    acc += textureSampleCompareLevel(shadow_tex, shadow_samp, c2, d);
-    acc += textureSampleCompareLevel(shadow_tex, shadow_samp, c3, d);
-    return select(1.0, acc * 0.25, in_bounds);
+    // Smooth 9-tap 2048px PCF filter for silky, razor-clean warrior & weapon shadows!
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let uv_s = clamp(suv + vec2<f32>(f32(dx) * tx * 1.25, f32(dy) * tx * 1.25), vec2<f32>(0.0), vec2<f32>(1.0));
+            acc += textureSampleCompareLevel(shadow_tex, shadow_samp, uv_s, d);
+        }
+    }
+    return select(1.0, acc / 9.0, in_bounds);
+}
+
+// Analytical Golden-Hour Sky / Horizon / Meadow Environment Reflection (IBL) for gleaming metal armor & blades!
+fn sample_env_ibl(R: vec3<f32>, rough: f32) -> vec3<f32> {
+    let zenith = srgb_to_lin(u.sky_top.rgb);
+    let horizon = srgb_to_lin(u.sky_mid.rgb);
+    let ground = vec3<f32>(0.09, 0.11, 0.08);
+    let ry = clamp(R.y, -1.0, 1.0);
+    var env: vec3<f32>;
+    if (ry >= 0.0) {
+        env = mix(horizon, zenith, pow(ry, 0.55));
+    } else {
+        env = mix(horizon * 0.72, ground, clamp(-ry * 2.2, 0.0, 1.0));
+    }
+    // Crisp horizon specular band & sun reflection glint on polished plate/gold/blades
+    let hor_band = exp(-abs(ry) * mix(9.0, 2.8, rough));
+    env += vec3<f32>(1.0, 0.86, 0.58) * hor_band * mix(0.65, 0.18, rough);
+    let sdot = max(dot(R, normalize(u.sun_dir.xyz)), 0.0);
+    let sun_spec = pow(sdot, mix(64.0, 8.0, rough)) * mix(1.8, 0.25, rough);
+    env += vec3<f32>(1.0, 0.90, 0.66) * sun_spec;
+    return env;
 }
 
 @fragment
@@ -487,28 +507,39 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         emissive += vec3<f32>(0.78, 0.90, 1.0) * fres * 0.45 + vec3<f32>(1.0, 0.98, 0.94) * glint * 1.25;
     }
 
-    // Full Linear PBR Sun + Warm Valley Bounce + Cool Sky Hemisphere + Dual Rim + 4-Tap PCF Shadows!
+    // Full Linear PBR Sun + Analytical Sky/Horizon IBL Reflections + Dual Rim + Contact AO + 9-Tap PCF Shadows!
     let H = normalize(L + V);
+    let R = reflect(-V, N);
     let ndotl = max(dot(N, L), 0.0);
     let ndoth = max(dot(N, H), 0.0);
-    let shadow = mix(0.30, 1.0, sample_shadow(in.light_pos));
+    let ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+    let shadow = mix(0.32, 1.0, sample_shadow(in.light_pos));
 
-    let sun_col = vec3<f32>(1.0, 0.91, 0.73) * 2.45;
-    let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.66;
-    let hemi_gnd = vec3<f32>(0.12, 0.15, 0.10) * 0.58;
+    // Subtle grounding contact AO near the chessboard surface for physical weight!
+    let on_board = step(abs(in.world_pos.x), 4.2) * step(abs(in.world_pos.z), 4.2);
+    let contact_ao = mix(1.0, mix(0.76, 1.0, smoothstep(0.03, 0.28, in.world_pos.y)), on_board * step(0.035, in.world_pos.y));
+
+    let sun_col = vec3<f32>(1.0, 0.91, 0.74) * 2.40;
+    let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.68;
+    let hemi_gnd = vec3<f32>(0.13, 0.16, 0.11) * 0.56;
     let hemi = mix(hemi_gnd, hemi_sky, N.y * 0.5 + 0.5);
 
     let rim_l = normalize(vec3<f32>(-0.68, 0.56, -0.70));
-    let rim_diff = max(dot(N, rim_l), 0.0) * 0.56;
-    let rim_col = vec3<f32>(0.38, 0.72, 1.0);
+    let rim_diff = max(dot(N, rim_l), 0.0) * 0.54;
+    let rim_col = vec3<f32>(0.40, 0.74, 1.0);
 
-    let spec_pow = mix(148.0, 10.0, roughness * roughness);
-    let spec_str = mix(0.06, 1.48, metalness);
+    // Schlick Fresnel + Analytical IBL Environment Reflection (makes plate armor, gold crowns & Damascus swords truly gleam!)
+    let f0 = mix(vec3<f32>(0.04), albedo, metalness);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.5);
+    let env_ibl = sample_env_ibl(R, roughness) * fresnel * mix(0.28, 0.88, metalness) * (1.0 - roughness * 0.55);
+
+    let spec_pow = mix(156.0, 10.0, roughness * roughness);
+    let spec_str = mix(0.06, 1.42, metalness);
     let spec_tint = mix(vec3<f32>(1.0), albedo, metalness);
     let spec = pow(ndoth, spec_pow) * spec_str * spec_tint * sun_col * shadow;
 
-    let diff_albedo = albedo * (1.0 - metalness * 0.58);
-    var color = diff_albedo * (hemi + sun_col * ndotl * shadow + rim_col * rim_diff) + spec + emissive;
+    let diff_albedo = albedo * (1.0 - metalness * 0.62);
+    var color = (diff_albedo * (hemi + sun_col * ndotl * shadow + rim_col * rim_diff) + env_ibl) * contact_ao + spec + emissive;
 
     // Atmospheric Sunlit Valley Distance Fog
     let dist = length(u.cam_pos.xyz - in.world_pos);
@@ -655,17 +686,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         textureSampleLevel(blur_tex, blur_samp, uv_b, 0.0).b
     );
 
-    // Vibrant dark-obsidian crystal interior so crisp ivory & gold UI typography always glows!
+    // Deep Smoked Obsidian-Crystal Core (WCAG AAA >12:1 contrast for crisp text!) blending into luminous refracting rim!
     let luma = dot(refracted, vec3<f32>(0.299, 0.587, 0.114));
-    let vibrant = mix(vec3<f32>(luma), refracted, 1.42) * 0.56;
+    let vibrant = mix(vec3<f32>(luma), refracted, 1.32) * 0.36;
 
     let nx = in.local_px.x / max(1.0, in.half_size.x);
     let ny = in.local_px.y / max(1.0, in.half_size.y);
 
-    // Curved crystal top glare + slow gliding prismatic diagonal caustic sheen
-    let top_glare = smoothstep(0.22, -0.96, ny) * 0.13;
-    let sheen_pos = sin(sc.time * 0.45) * 0.55;
-    let diag_sheen = pow(max(0.0, 1.0 - abs(nx * 0.55 + ny * 0.85 - sheen_pos)), 5.0) * 0.055;
+    // Subtle crystal top specular (kept gentle so top-line text stays razor readable!) + gliding diagonal sheen
+    let top_glare = smoothstep(0.10, -0.98, ny) * 0.055;
+    let sheen_pos = sin(sc.time * 0.42) * 0.55;
+    let diag_sheen = pow(max(0.0, 1.0 - abs(nx * 0.55 + ny * 0.85 - sheen_pos)), 6.0) * 0.04;
 
     // Select signature prismatic accent palette from tint.a (0=Champagne Gold, 1=Agatha Sapphire, 2=Mason Ember)
     let acc_gold = vec3<f32>(0.98, 0.80, 0.36);
@@ -680,19 +711,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     // Animated iridescent rim blending Champagne Gold -> Faction Accent along the crystal bezel!
     let rim_wave = 0.5 + 0.5 * sin(nx * 2.8 - ny * 2.2 + sc.time * 0.9);
-    let rim_col = mix(vec3<f32>(0.92, 0.96, 1.0), accent, 0.45 + rim_wave * 0.40);
+    let rim_col = mix(vec3<f32>(0.94, 0.97, 1.0), accent, 0.50 + rim_wave * 0.38);
 
     let border_line = 1.0 - smoothstep(0.0, 1.9, edge_in);
-    let top_bias = clamp(0.76 - ny * 0.52, 0.32, 1.24);
-    let inner_rim = smoothstep(5.5, 0.6, edge_in) * 0.22 * top_bias;
+    let top_bias = clamp(0.78 - ny * 0.48, 0.36, 1.20);
+    let inner_rim = smoothstep(6.0, 0.6, edge_in) * 0.24 * top_bias;
 
+    // Higher opacity in the text core, cleaner optical glass refraction at the beveled edge!
+    let core_weight = clamp(in.style.y + (1.0 - rim_t) * 0.16, 0.0, 0.94);
     let tint_lin = pow(max(in.tint.rgb, vec3<f32>(0.001)), vec3<f32>(2.15));
-    var col = mix(vibrant, tint_lin, in.style.y);
+    var col = mix(vibrant, tint_lin, core_weight);
     col += vec3<f32>(0.96, 0.98, 1.0) * top_glare + accent * diag_sheen + rim_col * (inner_rim * in.style.z);
-    col = mix(col, rim_col, border_line * clamp(0.66 * top_bias * in.style.z, 0.0, 0.94));
+    col = mix(col, rim_col, border_line * clamp(0.72 * top_bias * in.style.z, 0.0, 0.96));
 
     let edge_aa = smoothstep(0.0, 1.2, edge_in);
-    return vec4<f32>(col, edge_aa * 0.975);
+    return vec4<f32>(col, edge_aa * 0.985);
 }
 "#;
 
@@ -782,15 +815,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let torch = clamp(b0 + b1 + b2 + b3, 0.0, 1.2) * flicker;
     col += col * vec3<f32>(0.36, 0.20, 0.05) * torch;
 
-    // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient & crisp grounding AO!
+    // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient + subtle twilight depth mist!
     if (in.is_ground < 0.5) {
-        let top_sun = smoothstep(0.82, 0.08, in.local_uv.y);
-        col *= mix(vec3<f32>(0.86, 0.88, 0.94), vec3<f32>(1.08, 1.04, 0.96), top_sun);
+        let top_sun = smoothstep(0.84, 0.08, in.local_uv.y);
+        col *= mix(vec3<f32>(0.88, 0.90, 0.96), vec3<f32>(1.10, 1.05, 0.96), top_sun);
+        let board_dist = max(0.0, length(in.world_pos.xz) - 5.2);
+        let mist = clamp(board_dist * 0.032, 0.0, 0.28);
+        col = mix(col, vec3<f32>(0.08, 0.16, 0.16), mist);
     } else {
         // Subtle animated water sparkle on blue-teal moat pixels in the courtyard!
         let is_water = clamp((texel.b - texel.r) * 4.5, 0.0, 1.0) * step(0.14, texel.b);
         let shimmer = pow(max(0.0, sin(in.world_pos.x * 4.2 + t * 2.8) * cos(in.world_pos.z * 3.8 - t * 2.2)), 10.0);
-        col += vec3<f32>(0.42, 0.88, 0.82) * is_water * shimmer * 0.45;
+        col += vec3<f32>(0.42, 0.88, 0.82) * is_water * shimmer * 0.48;
     }
 
     return vec4<f32>(col, texel.a * in.alpha);

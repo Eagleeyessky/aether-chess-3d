@@ -309,12 +309,12 @@ impl GpuRenderer {
             }],
         });
 
-        // Directional Shadow Map (1024x1024 Depth32Float + hardware comparison sampler!)
+        // Directional Shadow Map (2048x2048 Depth32Float + hardware comparison sampler for crisp piece shadows!)
         let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow_map"),
             size: wgpu::Extent3d {
-                width: 1024,
-                height: 1024,
+                width: 2048,
+                height: 2048,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,

@@ -179,14 +179,16 @@ pub fn render_lichess_board_2d(
     let screen = ctx.screen_rect();
     let (light_c, dark_c, border_c, last_c) = board_palette(state.theme_idx);
 
-    // Reserve clean margin for Top Bar & Bottom Dock while keeping board huge & zoomable!
-    let avail_w = (screen.width() - 40.0).max(200.0);
-    let avail_h = (screen.height() - 140.0).max(200.0);
-    let base_side = avail_w.min(avail_h) * 0.92;
-    let board_side = (base_side * state.board_zoom).clamp(220.0, screen.width().min(screen.height()) * 0.96);
+    // Reserve generous safe margins for Top Bar, Bottom Dock & Side HUD so zero UI ever overlaps the 2D board!
+    let side_margin = if screen.width() >= 920.0 { 116.0 } else { 36.0 };
+    let top_bot_margin = if screen.width() >= 920.0 { 156.0 } else { 188.0 };
+    let avail_w = (screen.width() - side_margin).max(200.0);
+    let avail_h = (screen.height() - top_bot_margin).max(200.0);
+    let base_side = avail_w.min(avail_h) * 0.94;
+    let board_side = (base_side * state.board_zoom).clamp(220.0, avail_w.min(avail_h) * 1.12);
     let sq_size = board_side / 8.0;
     let board_rect = Rect::from_center_size(
-        Pos2::new(screen.center().x, screen.center().y + 4.0),
+        Pos2::new(screen.center().x, screen.center().y + 2.0),
         Vec2::splat(board_side),
     );
 
