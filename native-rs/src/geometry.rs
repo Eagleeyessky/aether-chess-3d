@@ -30,6 +30,7 @@ pub const BONE_RIGHT_LEG: f32 = 4.0;
 pub const BONE_LEFT_ARM: f32 = 5.0;
 pub const BONE_RIGHT_ARM: f32 = 6.0;
 pub const BONE_WHEEL: f32 = 7.0;
+pub const BONE_TAIL: f32 = 8.0;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -1170,10 +1171,21 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
     // High-Pommel & High-Cantle Medieval War-Saddle
     m.add_box(Vec3::new(0.105, 0.045, 0.036), tf(Vec3::new(0.0, 0.67, -0.13), Vec3::new(-0.24, 0.0, 0.0), Vec3::ONE), fc.gold);
     m.add_box(Vec3::new(0.098, 0.042, 0.034), tf(Vec3::new(0.0, 0.66, 0.12), Vec3::new(0.20, 0.0, 0.0), Vec3::ONE), fc.gold);
-    // Flowing Tapered Horse Tail arcing naturally from the croup
-    let tail_pts = [Vec3::new(0.0, 0.54, -0.32), Vec3::new(0.0, 0.42, -0.39), Vec3::new(0.0, 0.20, -0.42)];
-    m.add_limb_seg(tail_pts[0], tail_pts[1], 0.038, 0.046, mane_col);
-    m.add_limb_seg(tail_pts[1], tail_pts[2], 0.046, 0.014, mane_col);
+    // Flowing 4-Segment GPU-Animated Tapered Horsehair Tail (swishes organically at idle & streams heroically during gallop!)
+    let tail_pivot = Vec3::new(0.0, 0.54, -0.32);
+    m.set_bone(BONE_TAIL, tail_pivot);
+    let tail_pts = [
+        tail_pivot,
+        Vec3::new(0.0, 0.48, -0.38),
+        Vec3::new(0.0, 0.36, -0.42),
+        Vec3::new(0.0, 0.24, -0.45),
+        Vec3::new(0.0, 0.14, -0.47),
+    ];
+    m.add_limb_seg(tail_pts[0], tail_pts[1], 0.036, 0.046, mane_col);
+    m.add_limb_seg(tail_pts[1], tail_pts[2], 0.046, 0.042, mane_col);
+    m.add_limb_seg(tail_pts[2], tail_pts[3], 0.042, 0.026, mane_col);
+    m.add_limb_seg(tail_pts[3], tail_pts[4], 0.026, 0.008, mane_col);
+    m.set_bone(BONE_TORSO, Vec3::new(0.0, 0.50, 0.0));
 
     // 3. 4 True Articulated Equine Legs (Forearm/Gaskin -> Knee/Hock -> Slender Cannon Bone -> Angled Fetlock -> Iron-Shod Hoof at y = 0.0!)
     // Front legs: left striding gracefully forward, right planted firmly

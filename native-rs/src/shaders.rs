@@ -296,6 +296,11 @@ fn skin_shadow_pos(pos: vec3<f32>, bone: vec4<f32>, anim: vec4<f32>, t: f32) -> 
         rz = -0.32 * cleave;
         if (state == 4.0) { rx = -0.46 - sin(t * 4.0) * 0.08; }
         else if (state == 5.0) { rx = -0.95 + sin(t * 5.0) * 0.14; }
+    } else if (bid == 8.0) {
+        // Flowing GPU-animated warhorse tail (idle swish + gallop wind stream!)
+        let tail_t = clamp((piv.y - pos.y) / 0.40, 0.0, 1.0);
+        rx = -0.07 - sin(idle_t * 1.9) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
+        ry = sin(idle_t * 2.3) * 0.22 + sin(idle_t * 4.8 - tail_t * 3.2) * 0.14 * tail_t + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
     }
     var p = pos - piv;
     p = rot_z_s(p, rz);
@@ -466,6 +471,16 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
                 rz = 0.16;
             }
             couple_torso = true;
+        } else if (bid == 8.0) {
+            // Flowing GPU-animated warhorse tail: organic S-wave horsehair swish at idle & heroic streaming whip during gallop!
+            let tail_t = clamp((piv.y - local_pos.y) / 0.40, 0.0, 1.0);
+            rx = -0.07 - sin(idle_t * 1.9) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
+            ry = sin(idle_t * 2.3) * 0.22 + sin(idle_t * 4.8 - tail_t * 3.2) * 0.14 * tail_t + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
+            rz = cos(idle_t * 2.3 - tail_t * 2.0) * 0.10 * tail_t;
+            // Subtle trailing S-curve lateral horsehair flex toward the tip
+            let whip = sin(idle_t * 4.6 - tail_t * 4.2) * 0.030 * tail_t * tail_t * (1.0 + stride_amp * 1.45);
+            local_pos.x += whip;
+            local_pos.z -= 0.045 * stride_amp * tail_t * tail_t;
         }
 
         // Apply local joint rotation around bone pivot
@@ -669,13 +684,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let fold_dy = cos(uvc.y * 5.0) * 0.06;
         N = perturb_normal(N, vec3<f32>(fold_dx, fold_dy, fold_dx * 0.35), 0.72);
     }
-    // 3 = BRUSHED FORGED PLATE ARMOR (Hammered Micro-Relief + Realistic Polished Steel vs Blackened Iron — ZERO Plastic Neon!)
+    // 3 = BRUSHED FORGED PLATE ARMOR (Hammered Micro-Relief + Live Traveling Sun-Glint Sheen!)
     else if (mat_kind == 3.0) {
         let is_white_piece = in.tint.a < 0.5;
         let px = in.world_pos.x * 32.0 + in.world_pos.y * 28.0;
         let pz = in.world_pos.z * 32.0 - in.world_pos.y * 22.0;
         let hammer = sin(px) * cos(pz) * 0.065;
-        // Analytical hammered-steel dimple normal gradient (catches crisp directional sun glints on armor curvature!)
         let hg = vec3<f32>(
             cos(px) * cos(pz),
             cos(px) * cos(pz) * 0.85 + sin(px) * sin(pz) * 0.68,
@@ -683,22 +697,30 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         );
         N = perturb_normal(N, hg, select(0.11, 0.085, is_white_piece));
         albedo *= (0.96 + hammer);
-        metalness = select(0.80, 0.88, is_white_piece);
-        roughness = clamp(select(0.32, 0.23, is_white_piece) - hammer * 0.55, 0.16, 0.44);
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.4);
-        let rim_c = select(vec3<f32>(0.42, 0.22, 0.16), vec3<f32>(0.36, 0.44, 0.56), is_white_piece);
-        emissive += rim_c * fres * 0.10;
+        metalness = select(0.84, 0.91, is_white_piece);
+        roughness = clamp(select(0.28, 0.19, is_white_piece) - hammer * 0.55, 0.13, 0.40);
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.2);
+        let rim_c = select(vec3<f32>(0.56, 0.28, 0.20), vec3<f32>(0.50, 0.64, 0.86), is_white_piece);
+        // Live traveling sunlight sheen sweep across polished breastplates, pauldrons & helms!
+        let gp = fract(t * 0.24 + in.world_pos.x * 0.17 + in.world_pos.z * 0.21);
+        let sd = (in.world_pos.y * 0.72 + (in.world_pos.x - in.world_pos.z) * 0.14) - (gp * 2.8 - 0.5);
+        let sweep = exp(-(sd * sd) * 34.0) * smoothstep(0.05, 0.55, max(dot(N, L), 0.0));
+        let glint_col = select(vec3<f32>(1.0, 0.78, 0.56), vec3<f32>(0.92, 0.97, 1.0), is_white_piece);
+        emissive += rim_c * fres * 0.14 + glint_col * sweep * select(0.32, 0.46, is_white_piece);
     }
-    // 4 = AGED ANTIQUE GOLD / BURNISHED WAR-BRONZE TRIM (Realistic Patina — ZERO Highlighter Yellow!)
+    // 4 = AGED ANTIQUE GOLD / BURNISHED WAR-BRONZE TRIM (Royal Patina + Gleaming Golden Shimmer!)
     else if (mat_kind == 4.0) {
         let gx = in.world_pos.x * 24.0 + in.world_pos.z * 24.0;
         let patina = sin(gx) * 0.04;
         N = perturb_normal(N, vec3<f32>(cos(gx), sin(in.world_pos.y * 26.0) * 0.5, cos(gx)), 0.06);
         albedo *= (0.94 + patina);
-        metalness = 0.90;
-        roughness = 0.26;
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.4);
-        emissive += vec3<f32>(0.68, 0.50, 0.22) * fres * 0.09;
+        metalness = 0.92;
+        roughness = 0.21;
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.2);
+        let gp = fract(t * 0.29 + in.world_pos.x * 0.23 - in.world_pos.z * 0.19);
+        let sd = in.world_pos.y * 0.80 - (gp * 2.6 - 0.4);
+        let sweep = exp(-(sd * sd) * 38.0) * smoothstep(0.0, 0.5, max(dot(N, L), 0.0));
+        emissive += vec3<f32>(0.78, 0.58, 0.24) * fres * 0.12 + vec3<f32>(1.0, 0.90, 0.54) * sweep * 0.52;
     }
     // 5 = NATURAL WARM FIRE / TORCH EMBER / CANDLELIGHT WINDOW
     else if (mat_kind == 5.0) {
@@ -878,16 +900,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         roughness = 0.72;
         N = perturb_normal(N, vec3<f32>(cos(wp.x * 1.6) * cos(grain_ph) * 0.14, cos(grain_ph) * 0.18, cos(wp.x * 1.6) * 0.10), 0.65);
     }
-    // 14 = RIPPLED DAMASCUS FORGED STEEL BLADE (Folded Watered-Steel Wave Pattern + Authentic Cold Steel Specular!)
+    // 14 = RIPPLED DAMASCUS FORGED STEEL BLADE (Watered-Steel Pattern + Razor Traveling Blade-Edge Glint Flash!)
     else if (mat_kind == 14.0) {
-        metalness = 0.94;
-        roughness = 0.14;
+        metalness = 0.96;
+        roughness = 0.11;
         let dam_ph = in.world_pos.y * 36.0 + sin(in.world_pos.x * 22.0 + in.world_pos.z * 22.0) * 2.2;
         let dam = sin(dam_ph) * 0.5 + 0.5;
         N = perturb_normal(N, vec3<f32>(cos(dam_ph) * 0.06, cos(dam_ph) * 0.08, sin(dam_ph) * 0.06), 0.60);
-        albedo *= (0.82 + dam * 0.24);
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
-        emissive += vec3<f32>(0.52, 0.58, 0.66) * fres * 0.18;
+        albedo *= (0.86 + dam * 0.24);
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
+        // Razor-crisp traveling sunlight blade flash sweeping along greatswords, halberds, kilij sabers & lances!
+        let bp = fract(t * 0.36 + in.world_pos.x * 0.27 + in.world_pos.z * 0.19);
+        let bd = in.world_pos.y * 0.95 - (bp * 2.4 - 0.15);
+        let blade_flash = exp(-(bd * bd) * 52.0);
+        emissive += vec3<f32>(0.64, 0.72, 0.84) * fres * 0.24 + vec3<f32>(1.0, 0.98, 0.90) * blade_flash * 0.88;
     }
 
     // Apply Geometric Specular Anti-Aliasing (silky shimmer-free crowns, blades & filigree!)
@@ -927,9 +953,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     let spec_pow = mix(140.0, 12.0, roughness_aa * roughness_aa);
-    let spec_str = mix(0.05, 1.32, metalness);
+    let spec_str = mix(0.05, 1.48, metalness);
     let spec_tint = mix(vec3<f32>(1.0), albedo, metalness);
-    let spec = pow(ndoth, spec_pow) * spec_str * spec_tint * sun_col * shadow * mix(0.55, 1.0, total_ao);
+    // Razor-sharp secondary sun-star glint peak on polished armor, crowns & weapon edges!
+    let star_glint = select(0.0, pow(ndoth, 190.0) * 1.45, metalness > 0.74);
+    let spec = (pow(ndoth, spec_pow) * spec_str * spec_tint + vec3<f32>(1.0, 0.97, 0.88) * star_glint) * sun_col * shadow * mix(0.55, 1.0, total_ao);
 
     let diff_albedo = albedo * (1.0 - metalness * 0.62);
     let amb_light = (diff_albedo * (hemi + rim_col * rim_diff) + env_ibl) * total_ao;

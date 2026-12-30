@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.3.0
+      - name: Publish GitHub Release v8.4.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.3.0"
+          TAG="v8.4.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — 100-120 FPS ANDROID GPU OVERHAUL & MODERN SPATIAL GLASS SETTINGS UI!" \
-              --notes "CHIVALRY CHESS ${TAG} — 100-120 FPS ANDROID GPU OVERHAUL & MODERN 2026 SPATIAL GLASS SETTINGS UI (100% Pure Native Rust + wgpu 120Hz)! (1) 2x+ Android 3D FPS Boost (Restoring 95-120 FPS on Lenovo Y700 Snapdragon 870 while keeping v8.2 normal-mapped visuals!): Eliminated accidental 22-segment lathe explosion on tiny rivets/joints/limbs (cutting 32-piece micro-triangles by ~70% while keeping bodies/helms/crowns/horses smooth), replaced 15+ transcendental pow() ops per pixel in PBR_WGSL with fast quadratic math + skipped IBL on rough matte terrain + distance-culled background bump normals, streamlined Console FXAA (-45% swapchain memory bandwidth), and calibrated 3D sharpness tiers (120Hz Esports 0.64x Raw, Balanced 0.74x Fast FXAA, Ultra Crisp 0.92x Fast FXAA); (2) Modern 2026 Spatial Glass Settings Control Center: Redesigned Settings into a sleek 3-tab segmented sheet (Display | Gameplay | Audio & Keys) with grouped glass cards, real animated iOS/VisionOS pill toggle switches, dual-tone color-swatch theme chips, gold active slider rails, keycap shortcut badges, and a live color-coded FPS telemetry badge!"
+              --title "CHIVALRY CHESS ${TAG} — SETTINGS UI FIX, GPU-ANIMATED HORSE TAILS & GLINTING ARMOR/WEAPONS!" \
+              --notes "CHIVALRY CHESS ${TAG} — SETTINGS UI LAYOUT & CONTRAST FIX, GPU-ANIMATED FLOWING WARHORSE TAILS & GLINTING FORGED ARMOR/WEAPONS (100% Pure Native Rust + wgpu 120Hz)! (1) Fixed Settings UI Bugs: Eliminated horizontal off-screen overflow with strictly width-clamped 2-column custom-painted theme chips & option pills, and fixed active pill contrast (crisp dark ink on champagne-gold active Settings/Lobby/Ledger tabs); (2) GPU-Animated Flowing Warhorse Tails (BONE_TAIL = 8): Upgraded Agatha Destrier & Mason Cossack horse tails to a lush 4-segment tapered horsehair arc with real-time S-wave idle swishing & heroic gallop wind streaming (in both 3D & cast shadows, 0 extra draw calls!); (3) Glinting Forged Armor, Gold Trim & Weapon Blades: Added live traveling sun-glint sweeps and razor-sharp secondary metallic star-glint peaks across polished steel breastplates, helms, crowns, greatswords, halberds, kilij sabers & lances!"
           fi

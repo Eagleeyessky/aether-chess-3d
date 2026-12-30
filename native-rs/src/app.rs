@@ -543,26 +543,28 @@ fn apply_dark_glass_theme(egui_ctx: &egui::Context) {
         egui::Stroke::new(1.5, egui::Color32::from_rgb(16, 14, 8));
     visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
     visuals.widgets.active.rounding = egui::Rounding::same(99.0);
-    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 208, 108, 195);
-    visuals.selection.stroke = egui::Stroke::new(1.2, egui::Color32::from_rgb(246, 208, 108));
+    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 208, 108, 232);
+    visuals.selection.stroke = egui::Stroke::new(1.5, egui::Color32::from_rgb(16, 14, 8));
     visuals.slider_trailing_fill = true;
     egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
     egui_ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
     egui_ctx.set_visuals_of(egui::Theme::Light, visuals);
 }
 
-/// Sleek 2026 Spatial Glass grouped settings card with hairline platinum rim & muted uppercase caption.
-fn ui_settings_card(ui: &mut egui::Ui, caption: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
+/// Sleek 2026 Spatial Glass grouped settings card with strict width clamping so it NEVER overflows mobile screens.
+fn ui_settings_card(ui: &mut egui::Ui, max_w: f32, caption: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::none()
         .fill(egui::Color32::from_rgba_unmultiplied(24, 29, 42, 188))
         .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24)))
         .rounding(egui::Rounding::same(14.0))
-        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+        .inner_margin(egui::Margin::symmetric(10.0, 9.0))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let inner_w = (max_w - 22.0).max(180.0);
+            ui.set_min_width(inner_w);
+            ui.set_max_width(inner_w);
             ui.label(
                 egui::RichText::new(caption)
-                    .size(10.5)
+                    .size(10.2)
                     .strong()
                     .color(egui::Color32::from_rgb(156, 170, 196)),
             );
@@ -621,52 +623,47 @@ fn ui_modern_toggle(ui: &mut egui::Ui, value: &mut bool, title: &str, subtitle: 
     changed
 }
 
-/// Tactile dual-tone color-swatch pill chip for 3D realms and Lichess 2D board palettes.
+/// Tactile dual-tone color-swatch pill chip constrained cleanly to its column width (NEVER overflows horizontally!).
 fn ui_theme_chip(ui: &mut egui::Ui, selected: bool, label: &str, c_a: egui::Color32, c_b: egui::Color32) -> bool {
+    let w = ui.available_width().max(80.0);
+    let desired = egui::vec2(w, 28.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
     let fill = if selected {
         egui::Color32::from_rgba_unmultiplied(246, 208, 108, 42)
+    } else if resp.hovered() {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24)
     } else {
-        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 13)
     };
     let stroke = if selected {
         egui::Stroke::new(1.4, egui::Color32::from_rgb(248, 212, 114))
     } else {
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
     };
     let text_col = if selected {
         egui::Color32::from_rgb(255, 232, 158)
     } else {
-        egui::Color32::from_rgb(226, 232, 245)
+        egui::Color32::from_rgb(228, 234, 246)
     };
-    let frame = egui::Frame::none()
-        .fill(fill)
-        .stroke(stroke)
-        .rounding(egui::Rounding::same(99.0))
-        .inner_margin(egui::Margin::symmetric(9.0, 5.0));
-    let mut clicked = false;
-    let resp = frame.show(ui, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let (sr, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-            let sp = ui.painter();
-            sp.circle_filled(sr.center(), 6.4, c_a);
-            sp.circle_filled(sr.center() + egui::vec2(1.8, 1.8), 3.2, c_b);
-            sp.circle_stroke(sr.center(), 6.4, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 80)));
-            ui.label(egui::RichText::new(label).size(11.8).strong().color(text_col));
-        });
-    }).response;
-    let click_resp = ui.interact(resp.rect, ui.make_persistent_id(("theme_chip", label)), egui::Sense::click());
-    if click_resp.clicked() {
-        clicked = true;
-    }
-    clicked
+    let p = ui.painter();
+    p.rect_filled(rect, egui::Rounding::same(10.0), fill);
+    p.rect_stroke(rect, egui::Rounding::same(10.0), stroke);
+    let dot_c = egui::pos2(rect.left() + 14.0, rect.center().y);
+    p.circle_filled(dot_c, 6.2, c_a);
+    p.circle_filled(dot_c + egui::vec2(1.8, 1.8), 3.1, c_b);
+    p.circle_stroke(dot_c, 6.2, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 84)));
+    let galley = p.layout_no_wrap(label.to_string(), egui::FontId::proportional(11.4), text_col);
+    let text_pos = egui::pos2(rect.left() + 26.0, rect.center().y - galley.size().y * 0.5);
+    p.with_clip_rect(rect.shrink2(egui::vec2(4.0, 2.0))).galley(text_pos, galley, text_col);
+    resp.clicked()
 }
 
-/// Crisp modern selectable option pill (gold highlight when active, subtle glass surface when inactive).
+/// Crisp modern selectable option pill filling its grid column cleanly.
 fn ui_option_pill(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
+    let w = ui.available_width().max(72.0);
     let btn = egui::Button::new(
         egui::RichText::new(label)
-            .size(12.0)
+            .size(11.6)
             .strong()
             .color(if selected {
                 egui::Color32::from_rgb(18, 15, 8)
@@ -674,17 +671,18 @@ fn ui_option_pill(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
                 egui::Color32::from_rgb(228, 234, 246)
             }),
     )
+    .min_size(egui::vec2(w, 27.0))
     .fill(if selected {
         egui::Color32::from_rgb(246, 208, 108)
     } else {
-        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 15)
     })
     .stroke(if selected {
         egui::Stroke::NONE
     } else {
-        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24))
     })
-    .rounding(egui::Rounding::same(99.0));
+    .rounding(egui::Rounding::same(10.0));
     ui.add(btn).clicked()
 }
 
@@ -753,16 +751,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.3 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.4 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D & Modern UI ({} Archived)",
+                "Chivalry Chess v8.4 — Glinting Steel & Animated Warhorses ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D, Modern UI & HD-2D Polish".to_string()
+            "Chivalry Chess v8.4 — Glinting Steel, Animated Warhorses & Spatial UI".to_string()
         };
 
         let now = Instant::now();
@@ -6361,16 +6359,17 @@ impl ChivalryApp {
             push_glass(glass, r, 24.0, 0.78, deep_tint);
         }
 
-        // 10. MODERN 2026 SPATIAL GLASS SETTINGS CONTROL CENTER (3-TAB SEGMENTED CARDS + iOS TOGGLES!)
+        // 10. MODERN 2026 SPATIAL GLASS SETTINGS CONTROL CENTER (STRICTLY WIDTH-CLAMPED 2-COLUMN CARDS!)
         if self.show_settings {
-            let set_w = (screen.width() - 28.0).min(420.0);
+            let set_w = (screen.width() - 28.0).min(410.0).max(260.0);
             let r = egui::Area::new(egui::Id::new("settings_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
-                        ui.set_width(set_w);
-                        // Header Row: Title + Live Telemetry FPS Pill + Circular Close Button
+                        ui.set_min_width(set_w);
+                        ui.set_max_width(set_w);
+                        // Header Row: Title + Live Telemetry FPS Pill + Done Button
                         ui.horizontal(|ui| {
                             ui.label(
                                 egui::RichText::new("Settings")
@@ -6422,12 +6421,14 @@ impl ChivalryApp {
                             .rounding(egui::Rounding::same(99.0))
                             .inner_margin(egui::Margin::same(3.0))
                             .show(ui, |ui| {
+                                ui.set_min_width((set_w - 8.0).max(200.0));
+                                ui.set_max_width((set_w - 8.0).max(200.0));
                                 ui.columns(3, |cols| {
                                     for (ti, lbl) in [(0u8, "Display"), (1u8, "Gameplay"), (2u8, "Audio & Keys")] {
                                         let active = self.settings_tab == ti;
                                         let btn = egui::Button::new(
                                             egui::RichText::new(lbl)
-                                                .size(12.2)
+                                                .size(12.0)
                                                 .strong()
                                                 .color(if active {
                                                     egui::Color32::from_rgb(16, 14, 8)
@@ -6453,62 +6454,71 @@ impl ChivalryApp {
 
                         egui::ScrollArea::vertical()
                             .max_height((screen.height() - 210.0).max(260.0))
+                            .auto_shrink([false, false])
                             .show(ui, |ui| {
+                                let card_w = (set_w - 6.0).max(220.0);
+                                ui.set_max_width(card_w);
                                 match self.settings_tab {
                                     // TAB 0: DISPLAY, QUALITY TIERS & THEMES
                                     0 => {
-                                        ui_settings_card(ui, "3D PERFORMANCE & SHARPNESS", |ui| {
+                                        ui_settings_card(ui, card_w, "3D PERFORMANCE & SHARPNESS", |ui| {
                                             let mut quality_changed = None;
                                             let tiers: [(u8, &str, &str); 3] = if cfg!(target_os = "android") {
                                                 [
-                                                    (0, "120Hz Esports", "0.64x · Max FPS"),
+                                                    (0, "Esports", "0.64x · Max FPS"),
                                                     (1, "Balanced", "0.74x · FXAA"),
-                                                    (2, "Ultra Crisp", "0.92x · FXAA"),
+                                                    (2, "Ultra", "0.92x · FXAA"),
                                                 ]
                                             } else {
                                                 [
-                                                    (0, "120Hz Esports", "0.85x · 4x MSAA"),
-                                                    (1, "Balanced", "Native · 4x MSAA"),
-                                                    (2, "Ultra Crisp", "4x + FXAA"),
+                                                    (0, "Esports", "0.85x · 4x"),
+                                                    (1, "Balanced", "Native · 4x"),
+                                                    (2, "Ultra", "4x + FXAA"),
                                                 ]
                                             };
                                             ui.columns(3, |cols| {
                                                 for (idx, (q, title, sub)) in tiers.iter().enumerate() {
                                                     let active = self.graphics_quality == *q;
-                                                    let frame = egui::Frame::none()
-                                                        .fill(if active {
-                                                            egui::Color32::from_rgba_unmultiplied(246, 208, 108, 36)
+                                                    let cw = cols[idx].available_width().max(64.0);
+                                                    let (rect, resp) = cols[idx].allocate_exact_size(egui::vec2(cw, 44.0), egui::Sense::click());
+                                                    let p = cols[idx].painter();
+                                                    p.rect_filled(
+                                                        rect,
+                                                        egui::Rounding::same(11.0),
+                                                        if active {
+                                                            egui::Color32::from_rgba_unmultiplied(246, 208, 108, 38)
                                                         } else {
-                                                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10)
-                                                        })
-                                                        .stroke(if active {
+                                                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 11)
+                                                        },
+                                                    );
+                                                    p.rect_stroke(
+                                                        rect,
+                                                        egui::Rounding::same(11.0),
+                                                        if active {
                                                             egui::Stroke::new(1.5, egui::Color32::from_rgb(248, 212, 114))
                                                         } else {
                                                             egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22))
-                                                        })
-                                                        .rounding(egui::Rounding::same(11.0))
-                                                        .inner_margin(egui::Margin::symmetric(6.0, 7.0));
-                                                    let resp = frame.show(&mut cols[idx], |ui| {
-                                                        ui.set_width(ui.available_width());
-                                                        ui.vertical_centered(|ui| {
-                                                            ui.label(
-                                                                egui::RichText::new(*title)
-                                                                    .size(11.8)
-                                                                    .strong()
-                                                                    .color(if active {
-                                                                        egui::Color32::from_rgb(255, 232, 152)
-                                                                    } else {
-                                                                        egui::Color32::from_rgb(236, 240, 250)
-                                                                    }),
-                                                            );
-                                                            ui.label(
-                                                                egui::RichText::new(*sub)
-                                                                    .size(10.0)
-                                                                    .color(egui::Color32::from_rgb(154, 168, 194)),
-                                                            );
-                                                        });
-                                                    }).response;
-                                                    if cols[idx].interact(resp.rect, cols[idx].make_persistent_id(("q_tier", *q)), egui::Sense::click()).clicked() {
+                                                        },
+                                                    );
+                                                    p.text(
+                                                        egui::pos2(rect.center().x, rect.top() + 14.0),
+                                                        egui::Align2::CENTER_CENTER,
+                                                        *title,
+                                                        egui::FontId::proportional(12.0),
+                                                        if active {
+                                                            egui::Color32::from_rgb(255, 232, 152)
+                                                        } else {
+                                                            egui::Color32::from_rgb(236, 240, 250)
+                                                        },
+                                                    );
+                                                    p.text(
+                                                        egui::pos2(rect.center().x, rect.top() + 31.0),
+                                                        egui::Align2::CENTER_CENTER,
+                                                        *sub,
+                                                        egui::FontId::proportional(9.8),
+                                                        egui::Color32::from_rgb(156, 170, 196),
+                                                    );
+                                                    if resp.clicked() {
                                                         self.graphics_quality = *q;
                                                         quality_changed = Some(*q);
                                                     }
@@ -6523,7 +6533,7 @@ impl ChivalryApp {
                                             if let Some(rend) = &self.renderer {
                                                 let (sw, sh) = rend.active_scene_dims();
                                                 let aa_lbl = if cfg!(target_os = "android") {
-                                                    if self.graphics_quality == 0 { "SpecAA · Raw 120Hz" } else { "Fast FXAA · SpecAA" }
+                                                    if self.graphics_quality == 0 { "SpecAA · 120Hz" } else { "Fast FXAA · SpecAA" }
                                                 } else if self.graphics_quality >= 2 {
                                                     "4x MSAA + FXAA"
                                                 } else {
@@ -6536,13 +6546,13 @@ impl ChivalryApp {
                                                         rend.adapter_name, sw, sh, aa_lbl
                                                     ))
                                                     .monospace()
-                                                    .size(10.5)
+                                                    .size(10.2)
                                                     .color(egui::Color32::from_rgb(126, 238, 192)),
                                                 );
                                             }
                                         });
 
-                                        ui_settings_card(ui, "3D REALM THEME  [T]", |ui| {
+                                        ui_settings_card(ui, card_w, "3D REALM THEME  [T]", |ui| {
                                             let realm_cols = [
                                                 (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74)),
                                                 (egui::Color32::from_rgb(68, 194, 152), egui::Color32::from_rgb(245, 202, 92)),
@@ -6550,18 +6560,20 @@ impl ChivalryApp {
                                                 (egui::Color32::from_rgb(186, 108, 245), egui::Color32::from_rgb(246, 120, 140)),
                                                 (egui::Color32::from_rgb(218, 168, 108), egui::Color32::from_rgb(132, 82, 46)),
                                             ];
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                                                for (ti, th) in THEMES.iter().enumerate() {
-                                                    let (ca, cb) = realm_cols[ti % realm_cols.len()];
-                                                    if ui_theme_chip(ui, self.theme_idx == ti, th.name, ca, cb) {
-                                                        self.theme_idx = ti;
+                                            for row in (0..THEMES.len()).collect::<Vec<_>>().chunks(2) {
+                                                ui.columns(2, |cols| {
+                                                    for (ci, &ti) in row.iter().enumerate() {
+                                                        let (ca, cb) = realm_cols[ti % realm_cols.len()];
+                                                        if ui_theme_chip(&mut cols[ci], self.theme_idx == ti, THEMES[ti].name, ca, cb) {
+                                                            self.theme_idx = ti;
+                                                        }
                                                     }
-                                                }
-                                            });
+                                                });
+                                                ui.add_space(4.0);
+                                            }
                                         });
 
-                                        ui_settings_card(ui, "LICHESS 2D PALETTE & SCALE", |ui| {
+                                        ui_settings_card(ui, card_w, "LICHESS 2D PALETTE & SCALE", |ui| {
                                             let p_cols = [
                                                 (egui::Color32::from_rgb(238, 228, 206), egui::Color32::from_rgb(76, 114, 126)),
                                                 (egui::Color32::from_rgb(242, 220, 184), egui::Color32::from_rgb(176, 130, 92)),
@@ -6571,16 +6583,18 @@ impl ChivalryApp {
                                                 (egui::Color32::from_rgb(240, 217, 181), egui::Color32::from_rgb(181, 136, 99)),
                                                 (egui::Color32::from_rgb(238, 234, 222), egui::Color32::from_rgb(56, 98, 168)),
                                             ];
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                                                for (pi, name) in LICHESS_PALETTES.iter().enumerate() {
-                                                    let (ca, cb) = p_cols[pi % p_cols.len()];
-                                                    if ui_theme_chip(ui, self.lichess_palette_idx == pi, *name, ca, cb) {
-                                                        self.lichess_palette_idx = pi;
+                                            for row in (0..LICHESS_PALETTES.len()).collect::<Vec<_>>().chunks(2) {
+                                                ui.columns(2, |cols| {
+                                                    for (ci, &pi) in row.iter().enumerate() {
+                                                        let (ca, cb) = p_cols[pi % p_cols.len()];
+                                                        if ui_theme_chip(&mut cols[ci], self.lichess_palette_idx == pi, LICHESS_PALETTES[pi], ca, cb) {
+                                                            self.lichess_palette_idx = pi;
+                                                        }
                                                     }
-                                                }
-                                            });
-                                            ui.add_space(8.0);
+                                                });
+                                                ui.add_space(4.0);
+                                            }
+                                            ui.add_space(4.0);
                                             ui.add(
                                                 egui::Slider::new(&mut self.hd2d_pixel_scale, 2.0..=5.5)
                                                     .text("HD-2D Pixel Size"),
@@ -6594,42 +6608,48 @@ impl ChivalryApp {
 
                                     // TAB 1: GAMEPLAY, ANIMATION & RUST ENGINE
                                     1 => {
-                                        ui_settings_card(ui, "PIECE MOVE ANIMATION  [Y]", |ui| {
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                                                for st in [
-                                                    MoveStyle::March,
-                                                    MoveStyle::StepByStep,
-                                                    MoveStyle::HeroicVault,
-                                                    MoveStyle::RoyalGlide,
-                                                    MoveStyle::ArcaneBlink,
-                                                ] {
-                                                    if ui_option_pill(ui, self.move_style == st, st.label()) {
-                                                        self.move_style = st;
+                                        ui_settings_card(ui, card_w, "PIECE MOVE ANIMATION  [Y]", |ui| {
+                                            let styles = [
+                                                MoveStyle::March,
+                                                MoveStyle::StepByStep,
+                                                MoveStyle::HeroicVault,
+                                                MoveStyle::RoyalGlide,
+                                                MoveStyle::ArcaneBlink,
+                                            ];
+                                            for row in styles.chunks(2) {
+                                                ui.columns(2, |cols| {
+                                                    for (ci, &st) in row.iter().enumerate() {
+                                                        if ui_option_pill(&mut cols[ci], self.move_style == st, st.label()) {
+                                                            self.move_style = st;
+                                                        }
                                                     }
-                                                }
-                                            });
+                                                });
+                                                ui.add_space(4.0);
+                                            }
                                         });
 
-                                        ui_settings_card(ui, "NATIVE RUST GRANDMASTER ENGINE", |ui| {
-                                            ui.horizontal_wrapped(|ui| {
-                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
-                                                for (d, lbl) in [
-                                                    (1, "Squire · 1100"),
-                                                    (2, "Vanguard · 1400"),
-                                                    (3, "Knight · 1750"),
-                                                    (4, "Marshal · 2050"),
-                                                    (5, "Grandmaster · 2300"),
-                                                    (6, "Legend · 2550"),
-                                                ] {
-                                                    if ui_option_pill(ui, self.ai_depth == d, lbl) {
-                                                        self.ai_depth = d;
+                                        ui_settings_card(ui, card_w, "NATIVE RUST GRANDMASTER ENGINE", |ui| {
+                                            let ranks = [
+                                                (1u8, "Squire · 1100"),
+                                                (2, "Vanguard · 1400"),
+                                                (3, "Knight · 1750"),
+                                                (4, "Marshal · 2050"),
+                                                (5, "Grandmaster · 2300"),
+                                                (6, "Legend · 2550"),
+                                            ];
+                                            for row in ranks.chunks(2) {
+                                                ui.columns(2, |cols| {
+                                                    for (ci, &(d, lbl)) in row.iter().enumerate() {
+                                                        if ui_option_pill(&mut cols[ci], self.ai_depth == d, lbl) {
+                                                            self.ai_depth = d;
+                                                        }
                                                     }
-                                                }
-                                            });
+                                                });
+                                                ui.add_space(4.0);
+                                            }
                                         });
 
-                                        ui_settings_card(ui, "BOARD ASSISTS & TACTICS", |ui| {
+                                        ui_settings_card(ui, card_w, "BOARD ASSISTS & TACTICS", |ui| {
                                             ui_modern_toggle(
                                                 ui,
                                                 &mut self.confirm_moves,
@@ -6655,7 +6675,7 @@ impl ChivalryApp {
 
                                     // TAB 2: MEDIEVAL AUDIO, HAPTICS & SHORTCUTS
                                     _ => {
-                                        ui_settings_card(ui, "MEDIEVAL FOLEY & TACTILE HAPTICS", |ui| {
+                                        ui_settings_card(ui, card_w, "MEDIEVAL FOLEY & TACTILE HAPTICS", |ui| {
                                             let mut sound_on = !self.sound.muted;
                                             if ui_modern_toggle(
                                                 ui,
@@ -6673,18 +6693,17 @@ impl ChivalryApp {
                                                 "Android vibration feedback on moves & checks",
                                             );
                                             ui.add_space(8.0);
-                                            ui.horizontal(|ui| {
-                                                ui.add(
-                                                    egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
-                                                        .text("Master Volume"),
-                                                );
-                                                if ui_option_pill(ui, false, "Test Clash") {
-                                                    self.sound.play_capture();
-                                                }
-                                            });
+                                            ui.add(
+                                                egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
+                                                    .text("Master Volume"),
+                                            );
+                                            ui.add_space(6.0);
+                                            if ui_option_pill(ui, false, "Test Medieval Steel Clash") {
+                                                self.sound.play_capture();
+                                            }
                                         });
 
-                                        ui_settings_card(ui, "SHORTCUTS & GESTURES", |ui| {
+                                        ui_settings_card(ui, card_w, "SHORTCUTS & GESTURES", |ui| {
                                             let keys = [
                                                 ("Drag / Tap", "Pick & move pieces"),
                                                 ("Pinch / Scroll", "Smooth camera & 2D zoom"),
@@ -7414,7 +7433,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D & Modern Spatial UI")
+            .with_title("Chivalry Chess v8.4 — Glinting Steel, Animated Warhorses & Spatial UI")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
