@@ -14,7 +14,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use crate::audio::SoundEngine;
+use crate::audio::{SoundCue, SoundEngine};
 use crate::board2d::{
     render_lichess_board_2d, Anim2D, Arrow2D, Board2DAction, Board2DState, LichessPieceAtlas,
     LICHESS_PALETTES,
@@ -376,6 +376,15 @@ pub struct ChivalryApp {
     theme_idx: usize,
     lichess_palette_idx: usize,
     graphics_quality: u8, // 0 = 120Hz Esports, 1 = Balanced, 2 = Ultra Crisp
+    weather_mode: u8,     // 0 = Dynamic Battle, 1 = Sunlit Clear, 2 = Overcast Mist, 3 = Siege Rain, 4 = Thunderstorm, 5 = Highland Snow
+    weather_rain: f32,
+    weather_snow: f32,
+    weather_mist: f32,
+    weather_wind: f32,
+    weather_flash: f32,
+    weather_lightning_cd: f32,
+    weather_thunder_delay: f32,
+    weather_bed_timer: f32,
     cam_preset_idx: usize,
     orientation: Color,
     cam_dist: f32,
@@ -728,6 +737,7 @@ impl ChivalryApp {
         let theme_idx = saved.theme_idx % THEMES.len();
         let lichess_palette_idx = saved.lichess_palette_idx % LICHESS_PALETTES.len();
         let graphics_quality = saved.graphics_quality.min(2);
+        let weather_mode = saved.weather_mode.min(5);
         let ai_depth = saved.ai_depth.clamp(1, 6);
         let hd2d_pixel_scale = saved.hd2d_pixel_scale.clamp(2.0, 5.5);
         let board2d_zoom = saved.board2d_zoom.clamp(0.58, 1.32);
@@ -748,19 +758,20 @@ impl ChivalryApp {
         sound.muted = saved.muted;
         sound.volume = saved.volume.clamp(0.0, 1.0);
         sound.haptics_enabled = saved.haptics_enabled;
+        sound.weather_audio_enabled = saved.weather_audio;
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.4 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.5 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.4 — Glinting Steel & Animated Warhorses ({} Archived)",
+                "Chivalry Chess v8.5 — Dynamic Battlefield Weather ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.4 — Glinting Steel, Animated Warhorses & Spatial UI".to_string()
+            "Chivalry Chess v8.5 — Dynamic Battlefield Weather, Glinting Steel & 120Hz 3D".to_string()
         };
 
         let now = Instant::now();
@@ -816,6 +827,15 @@ impl ChivalryApp {
             theme_idx,
             lichess_palette_idx,
             graphics_quality,
+            weather_mode,
+            weather_rain: 0.0,
+            weather_snow: 0.0,
+            weather_mist: 0.0,
+            weather_wind: 0.95,
+            weather_flash: 0.0,
+            weather_lightning_cd: 6.5,
+            weather_thunder_delay: 0.0,
+            weather_bed_timer: 0.4,
             cam_preset_idx: 0,
             orientation: Color::White,
             cam_dist: CAM_PRESETS[0].dist,
@@ -965,6 +985,8 @@ impl ChivalryApp {
             theme_idx: self.theme_idx,
             lichess_palette_idx: self.lichess_palette_idx,
             graphics_quality: self.graphics_quality,
+            weather_mode: self.weather_mode,
+            weather_audio: self.sound.weather_audio_enabled,
             ai_depth: self.ai_depth,
             hd2d_pixel_scale: self.hd2d_pixel_scale,
             board2d_zoom: self.board2d_zoom,
@@ -2656,6 +2678,75 @@ impl ChivalryApp {
         } else {
             self.shake_amp = 0.0;
         }
+
+        // Dynamic Battlefield Weather Simulation (smooth transitions, battle escalation, lightning + thunder & ambient rain/wind!)
+        let (t_rain, t_snow, t_mist, t_wind, storm_active) = match self.weather_mode {
+            0 => {
+                // Dynamic Battle Weather: Sunlit Opening -> Overcast Midgame -> Siege Rain -> Storm in Check/Endgame -> Clears on Victory!
+                if self.game_over_status().is_some() {
+                    (0.0f32, 0.0f32, 0.0f32, 0.90f32, false)
+                } else {
+                    let piece_cnt = self.board.squares.iter().filter(|s| s.is_some()).count();
+                    let captured_cnt = 32usize.saturating_sub(piece_cnt);
+                    let in_check = self.board.in_check(self.board.side);
+                    if in_check || captured_cnt >= 14 {
+                        (1.0, 0.0, 0.44, 2.15, true)
+                    } else if captured_cnt >= 6 {
+                        (0.76, 0.0, 0.30, 1.65, false)
+                    } else if self.history.len() >= 10 || captured_cnt >= 2 {
+                        (0.14, 0.0, 0.56, 1.18, false)
+                    } else {
+                        (0.0, 0.0, 0.0, 0.92, false)
+                    }
+                }
+            }
+            1 => (0.0, 0.0, 0.0, 0.90, false),   // Sunlit Clear
+            2 => (0.12, 0.0, 0.78, 1.16, false), // Overcast Mist
+            3 => (0.82, 0.0, 0.32, 1.68, false), // Siege Rain
+            4 => (1.00, 0.0, 0.45, 2.20, true),  // Thunderstorm
+            _ => (0.0, 1.00, 0.34, 1.35, false), // Highland Snowfall
+        };
+        let w_lerp = (dt * 0.72).min(1.0);
+        self.weather_rain += (t_rain - self.weather_rain) * w_lerp;
+        self.weather_snow += (t_snow - self.weather_snow) * w_lerp;
+        self.weather_mist += (t_mist - self.weather_mist) * w_lerp;
+        self.weather_wind += (t_wind - self.weather_wind) * w_lerp;
+
+        if self.weather_flash > 0.004 {
+            self.weather_flash *= (-8.8 * dt).exp();
+        } else {
+            self.weather_flash = 0.0;
+        }
+        if self.weather_thunder_delay > 0.0 {
+            self.weather_thunder_delay -= dt;
+            if self.weather_thunder_delay <= 0.0 {
+                self.weather_thunder_delay = 0.0;
+                if self.visual_mode != VisualMode::LichessFlat {
+                    self.sound.play_thunder();
+                }
+            }
+        }
+        if storm_active && self.weather_rain > 0.78 && self.visual_mode != VisualMode::LichessFlat {
+            self.weather_lightning_cd -= dt;
+            if self.weather_lightning_cd <= 0.0 {
+                self.weather_flash = 1.0;
+                let pseudo = ((elapsed * 17.3).sin() * 0.5 + 0.5);
+                self.weather_lightning_cd = 5.2 + pseudo * 6.8;
+                self.weather_thunder_delay = 0.38 + pseudo * 0.55;
+            }
+        }
+        if self.visual_mode != VisualMode::LichessFlat {
+            self.weather_bed_timer -= dt;
+            if self.weather_bed_timer <= 0.0 {
+                self.weather_bed_timer = 2.15;
+                if self.weather_rain > 0.22 {
+                    self.sound.play_weather_scaled(SoundCue::RainBed, self.weather_rain * 0.44);
+                } else if self.weather_snow > 0.22 || self.weather_mist > 0.38 {
+                    let level = self.weather_snow.max(self.weather_mist * 0.85);
+                    self.sound.play_weather_scaled(SoundCue::WindBed, level * 0.36);
+                }
+            }
+        }
         if CAM_PRESETS[self.cam_preset_idx].auto_orbit
             && !self.cam_locked
             && self.visual_mode != VisualMode::LichessFlat
@@ -3176,6 +3267,19 @@ impl ChivalryApp {
         } else {
             self.theme_idx as f32
         };
+        // Modulate valley fog smoothly with Overcast Mist, Siege Rain & Highland Snowfall
+        let mut fog = theme.fog;
+        let rain_f = self.weather_rain;
+        let snow_f = self.weather_snow;
+        let mist_f = self.weather_mist;
+        fog[0] = fog[0] * (1.0 - rain_f * 0.50) + 0.14 * rain_f * 0.50;
+        fog[1] = fog[1] * (1.0 - rain_f * 0.46) + 0.17 * rain_f * 0.46;
+        fog[2] = fog[2] * (1.0 - rain_f * 0.38) + 0.23 * rain_f * 0.38;
+        fog[0] = fog[0] * (1.0 - snow_f * 0.45) + 0.72 * snow_f * 0.45;
+        fog[1] = fog[1] * (1.0 - snow_f * 0.45) + 0.78 * snow_f * 0.45;
+        fog[2] = fog[2] * (1.0 - snow_f * 0.45) + 0.86 * snow_f * 0.45;
+        fog[3] = fog[3] * (1.0 + mist_f * 0.92 + rain_f * 0.45 + snow_f * 0.48);
+
         let cam_u = CameraUniform {
             view_proj: vp.to_cols_array_2d(),
             inv_view_proj: inv_vp.to_cols_array_2d(),
@@ -3184,9 +3288,10 @@ impl ChivalryApp {
             sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, 0.0],
             sky_top: theme.sky_top,
             sky_mid: theme.sky_mid,
-            fog_col: theme.fog,
+            fog_col: fog,
             params: [elapsed, mode_f, aspect, theme_param],
             occ_mask: [occ_lo, occ_hi, 0, 0],
+            weather: [self.weather_rain, self.weather_snow, self.weather_wind, self.weather_flash],
         };
 
         let mut lists = FrameDrawLists::new(cam_u);
@@ -3634,6 +3739,45 @@ impl ChivalryApp {
                     [sp.color[0], sp.color[1], sp.color[2], (1.0 - t) * 0.95],
                 ));
             }
+            // HD-2D Dynamic Weather Precipitation (Crisp Slanted Rain Streaks & Drifting Highland Snowflakes!)
+            if self.weather_rain > 0.16 {
+                let count = ((self.weather_rain * 92.0) as u32).clamp(18, 92);
+                let tilt = Quat::from_rotation_z(-0.14 * self.weather_wind);
+                for r_i in 0..count {
+                    let f = r_i as f32;
+                    let sx = ((f * 73.13).sin() * 43758.5453).abs().fract() * 16.0 - 8.0;
+                    let sz = ((f * 41.77).cos() * 23421.631).abs().fract() * 16.0 - 8.0;
+                    let fall = (elapsed * (1.65 + (r_i % 5) as f32 * 0.18) + f * 0.193) % 1.0;
+                    let y = 10.5 * (1.0 - fall);
+                    let x = sx + fall * 1.45 * self.weather_wind;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(0.055, 1.45, 0.055),
+                            tilt,
+                            Vec3::new(x, y, sz),
+                        ),
+                        [0.64, 0.80, 0.98, 0.34 * self.weather_rain],
+                    ));
+                }
+            } else if self.weather_snow > 0.16 {
+                let count = ((self.weather_snow * 96.0) as u32).clamp(20, 96);
+                for s_i in 0..count {
+                    let f = s_i as f32;
+                    let sx = ((f * 61.37).sin() * 31337.13).abs().fract() * 17.0 - 8.5;
+                    let sz = ((f * 29.83).cos() * 19283.71).abs().fract() * 17.0 - 8.5;
+                    let fall = (elapsed * (0.18 + (s_i % 4) as f32 * 0.035) + f * 0.137) % 1.0;
+                    let y = 9.5 * (1.0 - fall);
+                    let sway = (elapsed * 1.6 + f * 1.3).sin() * 0.55;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::splat(0.22 + (s_i % 3) as f32 * 0.06),
+                            Quat::IDENTITY,
+                            Vec3::new(sx + sway + fall * 1.2 * self.weather_wind, y, sz),
+                        ),
+                        [0.92, 0.96, 1.0, 0.72 * self.weather_snow],
+                    ));
+                }
+            }
         } else if !is_lichess_2d {
             let disp_board = self.displayed_board().clone();
 
@@ -4056,22 +4200,100 @@ impl ChivalryApp {
                 let heading = -ang;
                 let flap_y = 0.65 + (elapsed * 5.8 + fb * 1.9).sin() * 0.55;
                 let bird_rot = Quat::from_euler(glam::EulerRot::YXZ, heading, 0.0, -0.22);
-                lists.sky_birds.push(InstanceRaw::from_mat4(
-                    Mat4::from_scale_rotation_translation(
-                        Vec3::new(1.05, flap_y, 1.05),
-                        bird_rot,
-                        Vec3::new(bx, by, bz),
-                    ),
-                    [0.98, 0.88, 0.70, 0.88],
-                ));
+                // Sky hawks tuck away naturally during heavy siege rain & thunderstorms
+                if self.weather_rain < 0.68 {
+                    lists.sky_birds.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(1.05, flap_y, 1.05),
+                            bird_rot,
+                            Vec3::new(bx, by, bz),
+                        ),
+                        [0.98, 0.88, 0.70, 0.88 * (1.0 - self.weather_rain)],
+                    ));
+                }
             }
-            // Live-Spinning 3D Medieval Windmill Lattice Sails (2 Southern Hill Windmills!)
+            // Live-Spinning 3D Medieval Windmill Lattice Sails (coupled to weather wind speed!)
             for (mi, &(wx, wz, yaw)) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)].iter().enumerate() {
                 let wt = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), Vec3::new(wx, -2.86, wz));
                 let hub = wt
                     * Mat4::from_translation(Vec3::new(0.0, 6.2, 1.98))
-                    * Mat4::from_rotation_z(elapsed * 0.62 + mi as f32 * 0.9);
+                    * Mat4::from_rotation_z(elapsed * (0.62 * self.weather_wind.clamp(0.6, 2.2)) + mi as f32 * 0.9);
                 lists.windmill_sails.push(InstanceRaw::from_mat4(hub, [1.0, 1.0, 1.0, 0.0]));
+            }
+            // 3D Dynamic Weather Precipitation (120Hz Mobile-Safe Instanced Rain Streaks, Board Splash Rings, Snowflakes & Valley Mist!)
+            if self.weather_rain > 0.16 {
+                let count = ((self.weather_rain * 136.0) as u32).clamp(24, 136);
+                let tilt = Quat::from_rotation_z(-0.13 * self.weather_wind);
+                for r_i in 0..count {
+                    let f = r_i as f32;
+                    let sx = ((f * 73.13).sin() * 43758.5453).abs().fract() * 18.0 - 9.0;
+                    let sz = ((f * 41.77).cos() * 23421.631).abs().fract() * 18.0 - 9.0;
+                    let fall = (elapsed * (1.85 + (r_i % 5) as f32 * 0.22) + f * 0.173) % 1.0;
+                    let y = 13.5 * (1.0 - fall);
+                    let x = sx + fall * 1.65 * self.weather_wind;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(0.048, 1.85, 0.048),
+                            tilt,
+                            Vec3::new(x, y, sz),
+                        ),
+                        [0.68, 0.82, 1.0, 0.32 * self.weather_rain],
+                    ));
+                }
+                // Crisp subtle raindrop splash rings on the wet tournament marble board
+                for sp_i in 0..10u32 {
+                    let f = sp_i as f32;
+                    let cycle = (elapsed * 2.1 + f * 0.31) % 1.0;
+                    let step_id = (elapsed * 2.1 + f * 0.31).floor();
+                    let rx = (((step_id * 19.7 + f * 31.3).sin() * 43758.5).abs().fract()) * 7.6 - 3.8;
+                    let rz = (((step_id * 27.1 + f * 17.9).cos() * 23421.6).abs().fract()) * 7.6 - 3.8;
+                    let sc = 0.08 + cycle * 0.26;
+                    lists.vfx_rings.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(sc, 1.0, sc),
+                            Quat::IDENTITY,
+                            Vec3::new(rx, 0.018, rz),
+                        ),
+                        [0.74, 0.88, 1.0, (1.0 - cycle) * 0.42 * self.weather_rain],
+                    ));
+                }
+            }
+            if self.weather_snow > 0.16 {
+                let count = ((self.weather_snow * 124.0) as u32).clamp(24, 124);
+                for s_i in 0..count {
+                    let f = s_i as f32;
+                    let sx = ((f * 61.37).sin() * 31337.13).abs().fract() * 20.0 - 10.0;
+                    let sz = ((f * 29.83).cos() * 19283.71).abs().fract() * 20.0 - 10.0;
+                    let fall = (elapsed * (0.16 + (s_i % 4) as f32 * 0.03) + f * 0.127) % 1.0;
+                    let y = 12.0 * (1.0 - fall);
+                    let sway = (elapsed * 1.45 + f * 1.37).sin() * 0.65;
+                    let flake_sz = 0.20 + (s_i % 3) as f32 * 0.07;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::splat(flake_sz),
+                            Quat::IDENTITY,
+                            Vec3::new(sx + sway + fall * 1.5 * self.weather_wind, y, sz + sway * 0.4),
+                        ),
+                        [0.94, 0.97, 1.0, 0.70 * self.weather_snow],
+                    ));
+                }
+            }
+            if self.weather_mist > 0.28 {
+                // Soft low alpine mist wisps drifting outside the board around the moat perimeter (board stays 100% crisp!)
+                for m_i in 0..14u32 {
+                    let fm = m_i as f32;
+                    let ang = fm * 0.448 + elapsed * (0.045 * self.weather_wind);
+                    let rad = 11.8 + (m_i % 3) as f32 * 2.8;
+                    let my = -0.35 + (elapsed * 0.4 + fm).sin() * 0.35;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(4.2, 0.95, 4.2),
+                            Quat::IDENTITY,
+                            Vec3::new(ang.cos() * rad, my, ang.sin() * rad),
+                        ),
+                        [0.78, 0.84, 0.92, 0.11 * self.weather_mist],
+                    ));
+                }
             }
             // Live-Spinning 3D Timber River Waterwheel turning in the East Sapphire Moat!
             let wh_mat = Mat4::from_rotation_translation(
@@ -6552,6 +6774,28 @@ impl ChivalryApp {
                                             }
                                         });
 
+                                        ui_settings_card(ui, card_w, "BATTLEFIELD WEATHER  [W]", |ui| {
+                                            let weathers: [(u8, &str, egui::Color32, egui::Color32); 6] = [
+                                                (0, "Dynamic Battle", egui::Color32::from_rgb(248, 206, 98), egui::Color32::from_rgb(88, 152, 232)),
+                                                (1, "Sunlit Clear", egui::Color32::from_rgb(252, 214, 108), egui::Color32::from_rgb(72, 148, 236)),
+                                                (2, "Overcast Mist", egui::Color32::from_rgb(186, 198, 214), egui::Color32::from_rgb(104, 118, 138)),
+                                                (3, "Siege Rain", egui::Color32::from_rgb(108, 162, 224), egui::Color32::from_rgb(44, 72, 114)),
+                                                (4, "Thunderstorm", egui::Color32::from_rgb(148, 178, 246), egui::Color32::from_rgb(38, 44, 72)),
+                                                (5, "Highland Snow", egui::Color32::from_rgb(234, 244, 255), egui::Color32::from_rgb(132, 176, 222)),
+                                            ];
+                                            for row in weathers.chunks(2) {
+                                                ui.columns(2, |cols| {
+                                                    for (ci, &(wm, lbl, ca, cb)) in row.iter().enumerate() {
+                                                        if ui_theme_chip(&mut cols[ci], self.weather_mode == wm, lbl, ca, cb) {
+                                                            self.weather_mode = wm;
+                                                            self.flush_settings_if_dirty(false);
+                                                        }
+                                                    }
+                                                });
+                                                ui.add_space(4.0);
+                                            }
+                                        });
+
                                         ui_settings_card(ui, card_w, "3D REALM THEME  [T]", |ui| {
                                             let realm_cols = [
                                                 (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74)),
@@ -6692,6 +6936,13 @@ impl ChivalryApp {
                                                 "Tactile Haptics",
                                                 "Android vibration feedback on moves & checks",
                                             );
+                                            ui.add_space(6.0);
+                                            ui_modern_toggle(
+                                                ui,
+                                                &mut self.sound.weather_audio_enabled,
+                                                "Weather Ambience",
+                                                "Rain patter, alpine wind & distant thunder",
+                                            );
                                             ui.add_space(8.0);
                                             ui.add(
                                                 egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
@@ -6712,6 +6963,7 @@ impl ChivalryApp {
                                                 ("X / Y", "Cycle HD-2D / Move style"),
                                                 ("C / F", "Camera angle / Flip board"),
                                                 ("T / V / Z", "Theme / Heatmap / Zen UI"),
+                                                ("W", "Cycle battlefield weather"),
                                             ];
                                             for (k, desc) in keys {
                                                 ui.horizontal(|ui| {
@@ -7433,7 +7685,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.4 — Glinting Steel, Animated Warhorses & Spatial UI")
+            .with_title("Chivalry Chess v8.5 — Dynamic Battlefield Weather & 120Hz 3D")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -7744,6 +7996,19 @@ impl ApplicationHandler for ChivalryApp {
                                 self.theme_idx = (self.theme_idx + 1) % THEMES.len();
                                 self.show_toast(format!("Theme: {}", THEMES[self.theme_idx].name));
                             }
+                        }
+                        KeyCode::KeyW => {
+                            self.weather_mode = (self.weather_mode + 1) % 6;
+                            let w_lbl = match self.weather_mode {
+                                0 => "Dynamic Battle (Auto)",
+                                1 => "Sunlit Clear",
+                                2 => "Overcast Mist",
+                                3 => "Siege Rain",
+                                4 => "Thunderstorm",
+                                _ => "Highland Snowfall",
+                            };
+                            self.flush_settings_if_dirty(false);
+                            self.show_toast(format!("Weather: {w_lbl}"));
                         }
                         KeyCode::KeyV => {
                             self.show_heatmap = !self.show_heatmap;

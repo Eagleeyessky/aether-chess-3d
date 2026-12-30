@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.4.0
+      - name: Publish GitHub Release v8.5.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.4.0"
+          TAG="v8.5.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — SETTINGS UI FIX, GPU-ANIMATED HORSE TAILS & GLINTING ARMOR/WEAPONS!" \
-              --notes "CHIVALRY CHESS ${TAG} — SETTINGS UI LAYOUT & CONTRAST FIX, GPU-ANIMATED FLOWING WARHORSE TAILS & GLINTING FORGED ARMOR/WEAPONS (100% Pure Native Rust + wgpu 120Hz)! (1) Fixed Settings UI Bugs: Eliminated horizontal off-screen overflow with strictly width-clamped 2-column custom-painted theme chips & option pills, and fixed active pill contrast (crisp dark ink on champagne-gold active Settings/Lobby/Ledger tabs); (2) GPU-Animated Flowing Warhorse Tails (BONE_TAIL = 8): Upgraded Agatha Destrier & Mason Cossack horse tails to a lush 4-segment tapered horsehair arc with real-time S-wave idle swishing & heroic gallop wind streaming (in both 3D & cast shadows, 0 extra draw calls!); (3) Glinting Forged Armor, Gold Trim & Weapon Blades: Added live traveling sun-glint sweeps and razor-sharp secondary metallic star-glint peaks across polished steel breastplates, helms, crowns, greatswords, halberds, kilij sabers & lances!"
+              --title "CHIVALRY CHESS ${TAG} — DYNAMIC BATTLEFIELD WEATHER SYSTEM (RAIN, STORM, SNOW, MIST & WIND)!" \
+              --notes "CHIVALRY CHESS ${TAG} — DYNAMIC BATTLEFIELD WEATHER SYSTEM FOR 3D & HD-2D (100% Pure Native Rust + wgpu 120Hz)! (1) 5 Weather Presets + Dynamic Battle Auto Mode ([W] or Settings -> Display): Sunlit Clear, Overcast Mist, Siege Rain, Thunderstorm, Highland Snowfall, plus Dynamic Battle (opens in bright Sunlit Clear -> mist gathers in midgame -> Siege Rain when armies clash -> Thunderstorm during Checks/Endgames -> clears on Checkmate!); (2) Unified GPU Wind Coupling: Storm winds drive Agatha & Mason cloaks, banners, GPU-animated warhorse tails, clouds, windmill sails & precipitation in sync; (3) Realistic Wetness, Puddle Ripples, Snow Frost & Lightning: Rain slicks marble tiles & forged armor with live animated puddle ripples while boosting corner fire braziers, Snow dusts battlements, flagstones & pines with sunlit winter frost, and Thunderstorms trigger sheet-lightning sky/scene flashes with delayed procedural thunder; (4) Procedural 48kHz Weather Audio: Built-in zero-asset rain patter, alpine wind & rolling distant thunder synthesized on both PC & Android AAudio (with independent Weather Ambience toggle in Settings -> Audio & Keys)!"
           fi

@@ -11,6 +11,8 @@ pub struct SavedSettings {
     pub theme_idx: usize,
     pub lichess_palette_idx: usize,
     pub graphics_quality: u8, // 0 = 120Hz Esports, 1 = Balanced, 2 = Ultra Crisp
+    pub weather_mode: u8,     // 0 = Dynamic Battle, 1 = Clear, 2 = Mist, 3 = Rain, 4 = Storm, 5 = Snow
+    pub weather_audio: bool,
     pub ai_depth: u8,
     pub hd2d_pixel_scale: f32,
     pub board2d_zoom: f32,
@@ -40,6 +42,8 @@ impl Default for SavedSettings {
             theme_idx: 0,
             lichess_palette_idx: 0,
             graphics_quality: 1,
+            weather_mode: 0,
+            weather_audio: true,
             ai_depth: 3,
             hd2d_pixel_scale: 3.4,
             board2d_zoom: 1.0,

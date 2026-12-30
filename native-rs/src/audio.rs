@@ -23,6 +23,9 @@ pub enum SoundCue {
     Defeat,
     LowClock,
     Premove,
+    Thunder,
+    RainBed,
+    WindBed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +53,9 @@ struct SoundBank {
     defeat: Arc<Vec<f32>>,
     low_clock: Arc<Vec<f32>>,
     premove: Arc<Vec<f32>>,
+    thunder: Arc<Vec<f32>>,
+    rain_bed: Arc<Vec<f32>>,
+    wind_bed: Arc<Vec<f32>>,
 }
 
 impl SoundBank {
@@ -67,6 +73,9 @@ impl SoundBank {
             defeat: Arc::new(synth_defeat_drum()),
             low_clock: Arc::new(synth_clock_tick()),
             premove: Arc::new(synth_premove_lock()),
+            thunder: Arc::new(synth_distant_thunder()),
+            rain_bed: Arc::new(synth_rain_patter()),
+            wind_bed: Arc::new(synth_wind_gust()),
         }
     }
 
@@ -84,6 +93,9 @@ impl SoundBank {
             SoundCue::Defeat => &self.defeat,
             SoundCue::LowClock => &self.low_clock,
             SoundCue::Premove => &self.premove,
+            SoundCue::Thunder => &self.thunder,
+            SoundCue::RainBed => &self.rain_bed,
+            SoundCue::WindBed => &self.wind_bed,
         }
     }
 }
@@ -359,6 +371,76 @@ fn synth_premove_lock() -> Vec<f32> {
     out
 }
 
+fn synth_distant_thunder() -> Vec<f32> {
+    // Deep cinematic distant thunderstorm roll (sharp initial crack -> deep 42-88Hz rolling valley rumble!)
+    let dur = 2.15;
+    let len = (SAMPLE_RATE as f32 * dur) as usize;
+    let mut out = Vec::with_capacity(len);
+    let mut rng = 0x7468_756Eu32;
+    let mut lp1 = 0.0f32;
+    let mut lp2 = 0.0f32;
+    let mut p_sub = 0.0f32;
+    for i in 0..len {
+        let t = i as f32 / len as f32;
+        let n = lcg_noise(&mut rng);
+        lp1 += 0.028 * (n - lp1);
+        lp2 += 0.012 * (lp1 - lp2);
+        let crack = n * (1.0 - (t * 8.5).min(1.0)).powf(3.0) * 0.22;
+        let roll_mod = 0.62 + 0.38 * (t * 11.5).sin() * (t * 5.2 + 0.7).cos();
+        let env = (t * 12.0).min(1.0) * (1.0 - t).powf(1.55);
+        p_sub += TAU * (56.0 - 18.0 * t) / SAMPLE_RATE as f32;
+        let s = (lp2 * 2.8 * roll_mod + p_sub.sin() * 0.16 + crack) * env * 0.72;
+        out.push(s.tanh().clamp(-0.92, 0.92));
+    }
+    out
+}
+
+fn synth_rain_patter() -> Vec<f32> {
+    // Seamless 2.6s soft medieval rain patter bed (filtered pink-ish noise + gentle crossfade edges for click-free overlap!)
+    let dur = 2.6;
+    let len = (SAMPLE_RATE as f32 * dur) as usize;
+    let mut out = Vec::with_capacity(len);
+    let mut rng = 0x5241_494Eu32;
+    let mut b0 = 0.0f32;
+    let mut b1 = 0.0f32;
+    let mut b2 = 0.0f32;
+    for i in 0..len {
+        let t = i as f32 / len as f32;
+        let fade = (t * 6.5).min(1.0) * ((1.0 - t) * 6.5).min(1.0);
+        let w = lcg_noise(&mut rng);
+        b0 = 0.97 * b0 + w * 0.05;
+        b1 = 0.86 * b1 + w * 0.14;
+        b2 = 0.52 * b2 + w * 0.22;
+        // Occasional crisp droplet sparkle
+        let drop_hit = if (rng & 0x3FF) == 0 { w * 0.35 } else { 0.0 };
+        let s = (b0 * 0.45 + b1 * 0.35 + (b2 - b1) * 0.30 + drop_hit) * fade * 0.24;
+        out.push(s.clamp(-0.65, 0.65));
+    }
+    out
+}
+
+fn synth_wind_gust() -> Vec<f32> {
+    // Seamless 2.6s gentle alpine breeze / winter highland wind swell
+    let dur = 2.6;
+    let len = (SAMPLE_RATE as f32 * dur) as usize;
+    let mut out = Vec::with_capacity(len);
+    let mut rng = 0x5749_4E44u32;
+    let mut lp = 0.0f32;
+    let mut bp = 0.0f32;
+    for i in 0..len {
+        let t = i as f32 / len as f32;
+        let fade = (t * 5.0).min(1.0) * ((1.0 - t) * 5.0).min(1.0);
+        let swell = 0.55 + 0.45 * (t * TAU * 0.5).sin();
+        let w = lcg_noise(&mut rng);
+        let cutoff = 0.035 + 0.025 * swell;
+        lp += cutoff * (w - lp);
+        bp += 0.015 * (lp - bp);
+        let s = (lp - bp * 0.65) * swell * fade * 0.36;
+        out.push(s.clamp(-0.65, 0.65));
+    }
+    out
+}
+
 // ==================== ANDROID NDK AAUDIO (API 26+) + JNI HAPTICS BACKEND ====================
 
 #[cfg(target_os = "android")]
@@ -630,6 +712,7 @@ pub struct SoundEngine {
     pub muted: bool,
     pub volume: f32,
     pub haptics_enabled: bool,
+    pub weather_audio_enabled: bool,
     bank: SoundBank,
     step_flip: std::sync::atomic::AtomicBool,
     #[cfg(not(target_os = "android"))]
@@ -652,6 +735,7 @@ impl SoundEngine {
                     muted: false,
                     volume: 0.85,
                     haptics_enabled: true,
+                    weather_audio_enabled: true,
                     bank,
                     step_flip: std::sync::atomic::AtomicBool::new(false),
                     _stream: Some(stream),
@@ -661,6 +745,7 @@ impl SoundEngine {
                     muted: false,
                     volume: 0.85,
                     haptics_enabled: true,
+                    weather_audio_enabled: true,
                     bank,
                     step_flip: std::sync::atomic::AtomicBool::new(false),
                     _stream: None,
@@ -674,6 +759,7 @@ impl SoundEngine {
                 muted: false,
                 volume: 0.85,
                 haptics_enabled: true,
+                weather_audio_enabled: true,
                 bank,
                 step_flip: std::sync::atomic::AtomicBool::new(false),
                 android_mixer: android_backend::AndroidAudioMixer::start(),
@@ -778,5 +864,27 @@ impl SoundEngine {
 
     pub fn play_premove(&self) {
         self.play_cue(SoundCue::Premove, Some(HapticPattern::Select));
+    }
+
+    pub fn play_weather_scaled(&self, cue: SoundCue, scale: f32) {
+        if self.muted || !self.weather_audio_enabled || self.volume <= 0.01 || scale <= 0.02 {
+            return;
+        }
+        let gain = (self.volume * scale).clamp(0.0, 1.0);
+        let samples = self.bank.samples(cue);
+
+        #[cfg(not(target_os = "android"))]
+        if let Some(handle) = &self.handle {
+            let scaled: Vec<f32> = samples.iter().map(|&s| (s * gain).clamp(-0.95, 0.95)).collect();
+            let buf = rodio::buffer::SamplesBuffer::new(1, SAMPLE_RATE, scaled);
+            let _ = handle.play_raw(buf);
+        }
+
+        #[cfg(target_os = "android")]
+        self.android_mixer.push_voice(Arc::clone(samples), gain);
+    }
+
+    pub fn play_thunder(&self) {
+        self.play_weather_scaled(SoundCue::Thunder, 0.78);
     }
 }

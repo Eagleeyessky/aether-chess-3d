@@ -31,6 +31,7 @@ pub struct CameraUniform {
     pub fog_col: [f32; 4],
     pub params: [f32; 4],   // x=time, y=mode(0=3D,1=HD2D,2=Lichess), z=aspect, w=theme_id
     pub occ_mask: [u32; 4], // x=lo32 squares, y=hi32 squares (64-bit real-time board contact AO mask!)
+    pub weather: [f32; 4],  // x=rain(0..1), y=snow(0..1), z=wind_strength(0.4..2.4), w=lightning_flash(0..1)
 }
 
 #[repr(C)]
@@ -295,6 +296,7 @@ impl GpuRenderer {
             fog_col: [0.34, 0.45, 0.62, 0.0082],
             params: [0.0, 0.0, 1.6, 0.0],
             occ_mask: [0, 0, 0, 0],
+            weather: [0.0, 0.0, 1.0, 0.0],
         };
         let cam_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cam_uniform"),
@@ -1030,10 +1032,10 @@ impl GpuRenderer {
         let windmill_sail_mesh = GpuMesh::upload(&device, &build_windmill_sail_mesh(), "windmill_sails");
         let waterwheel_mesh = GpuMesh::upload(&device, &build_waterwheel_mesh(), "waterwheel");
 
-        // Pre-allocated dynamic instance buffers (zero reallocations per frame!)
+        // Pre-allocated dynamic instance buffers (zero reallocations per frame — sized for full weather precipitation + sparks!)
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dynamic_instances"),
-            size: (std::mem::size_of::<InstanceRaw>() * 1024) as u64,
+            size: (std::mem::size_of::<InstanceRaw>() * 1536) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1100,7 +1102,7 @@ impl GpuRenderer {
             waterwheel_mesh,
             inst_buf,
             glass_inst_buf,
-            all_inst_scratch: Vec::with_capacity(512),
+            all_inst_scratch: Vec::with_capacity(768),
             all_sprites_scratch: Vec::with_capacity(256),
             egui_renderer,
             shadow_initialized: false,
@@ -1408,7 +1410,7 @@ impl GpuRenderer {
         let cnt_wheels = lists.waterwheels.len() as u32;
 
         if !self.all_inst_scratch.is_empty() {
-            let cap_count = self.all_inst_scratch.len().min(1024);
+            let cap_count = self.all_inst_scratch.len().min(1536);
             self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&self.all_inst_scratch[..cap_count]));
         }
 

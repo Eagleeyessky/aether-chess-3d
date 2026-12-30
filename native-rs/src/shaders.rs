@@ -20,6 +20,7 @@ struct CameraUniform {
     fog_col: vec4<f32>, // xyz = color, w = density
     params: vec4<f32>,  // x = time, y = mode (0=3D,1=HD2D,2=Lichess), z = aspect, w = theme_id
     occ_mask: vec4<u32>,
+    weather: vec4<f32>, // x = rain, y = snow, z = wind, w = lightning_flash
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -160,10 +161,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let dir = normalize(far_p.xyz / max(0.0001, far_p.w) - u.cam_pos.xyz);
     let h = clamp(dir.y, -0.35, 1.0);
 
-    // Rich 3-stop Golden-Hour Cerulean -> Sunlit Horizon -> Warm Valley Glow (linear-calibrated)
-    let zenith = pow(max(u.sky_top.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
-    let horizon = pow(max(u.sky_mid.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
-    let lower = pow(max(u.fog_col.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
+    let rain = u.weather.x;
+    let snow = u.weather.y;
+    let wind = max(u.weather.z, 0.35);
+    let flash = u.weather.w;
+
+    // Rich 3-stop Golden-Hour Cerulean -> Sunlit Horizon -> Warm Valley Glow (dynamically shifts with storm & snow!)
+    var zenith = pow(max(u.sky_top.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
+    var horizon = pow(max(u.sky_mid.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
+    var lower = pow(max(u.fog_col.rgb, vec3<f32>(0.001)), vec3<f32>(1.8));
+
+    zenith = mix(zenith, vec3<f32>(0.04, 0.06, 0.11), rain * 0.78);
+    horizon = mix(horizon, vec3<f32>(0.14, 0.17, 0.23), rain * 0.76);
+    lower = mix(lower, vec3<f32>(0.11, 0.14, 0.19), rain * 0.72);
+    zenith = mix(zenith, vec3<f32>(0.24, 0.36, 0.52), snow * 0.58);
+    horizon = mix(horizon, vec3<f32>(0.68, 0.76, 0.86), snow * 0.58);
 
     var col: vec3<f32>;
     if (h >= 0.0) {
@@ -172,31 +184,38 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col = mix(horizon, lower, clamp(-h * 2.6, 0.0, 1.0));
     }
 
-    // Radiant Sun Disc, Layered Halo & Volumetric Diagonal God-Rays!
+    // Radiant Sun Disc, Layered Halo & Volumetric Diagonal God-Rays (softens organically during rain & storms!)
+    let sun_vis = clamp(1.0 - rain * 0.86 - snow * 0.35, 0.08, 1.0);
     let sun_d = normalize(vec3<f32>(0.18, 0.32, -0.93));
     let sdot = max(dot(dir, sun_d), 0.0);
     let sun_core = smoothstep(0.9960, 0.9988, sdot);
     let sun_halo = pow(sdot, 16.0) * 0.65 + pow(sdot, 4.0) * 0.28;
-    let sun_tint = vec3<f32>(1.0, 0.80, 0.44);
-    col += sun_tint * (sun_core * 2.0 + sun_halo);
+    let sun_tint = mix(vec3<f32>(1.0, 0.80, 0.44), vec3<f32>(0.88, 0.94, 1.0), snow * 0.65);
+    col += sun_tint * (sun_core * 2.0 + sun_halo) * sun_vis;
 
     let ray_ang = atan2(dir.x, max(0.01, -dir.z));
     let rays = pow(max(0.0, sin(ray_ang * 14.0 + dir.y * 5.0 + u.params.x * 0.14)), 4.0)
              * pow(sdot, 3.6) * smoothstep(-0.05, 0.35, dir.y);
-    col += sun_tint * rays * 0.24;
+    col += sun_tint * rays * 0.24 * sun_vis;
 
-    // Dual-Layer Drifting Golden-Hour Cumulus Sky Clouds!
+    // Dual-Layer Drifting Cumulus / Storm Clouds (wind-driven drift + brooding storm canopy + sheet-lightning!)
     if (dir.y > 0.015) {
-        let cuv = dir.xz / (dir.y + 0.20) * 1.40 + vec2<f32>(u.params.x * 0.013, u.params.x * 0.005);
+        let cuv = dir.xz / (dir.y + 0.20) * 1.40 + vec2<f32>(u.params.x * 0.013 * wind, u.params.x * 0.005 * wind);
         let n = noise2(cuv) * 0.56 + noise2(cuv * 2.4 + 4.1) * 0.30 + noise2(cuv * 5.4 - 1.7) * 0.14;
-        let cloud = smoothstep(0.50, 0.80, n) * smoothstep(0.015, 0.20, dir.y) * smoothstep(0.92, 0.34, dir.y);
-        let cloud_lit = mix(vec3<f32>(0.82, 0.87, 0.98), vec3<f32>(1.0, 0.80, 0.50), pow(sdot, 1.8));
-        let cloud_shadow = mix(vec3<f32>(0.36, 0.42, 0.56), cloud_lit, smoothstep(0.45, 0.78, n));
-        col = mix(col, cloud_shadow, cloud * 0.60);
+        let cloud_lo = mix(0.50, 0.22, clamp(rain * 0.95 + snow * 0.45, 0.0, 1.0));
+        let cloud = smoothstep(cloud_lo, 0.80, n) * smoothstep(0.015, 0.20, dir.y) * smoothstep(0.92, 0.34, dir.y);
+        var cloud_lit = mix(vec3<f32>(0.82, 0.87, 0.98), vec3<f32>(1.0, 0.80, 0.50), pow(sdot, 1.8) * sun_vis);
+        cloud_lit = mix(cloud_lit, vec3<f32>(0.22, 0.26, 0.34), rain * 0.82);
+        cloud_lit = mix(cloud_lit, vec3<f32>(0.84, 0.90, 0.96), snow * 0.52);
+        var cloud_shadow = mix(vec3<f32>(0.36, 0.42, 0.56), cloud_lit, smoothstep(0.45, 0.78, n));
+        cloud_shadow = mix(cloud_shadow, vec3<f32>(0.09, 0.11, 0.16), rain * 0.72);
+        cloud_shadow += vec3<f32>(0.68, 0.82, 1.0) * flash * (0.45 + 0.55 * n);
+        col = mix(col, cloud_shadow, cloud * mix(0.60, 0.88, rain));
     }
-    // Warm Painterly Golden-Hour Alpine Horizon Mist Band softening distant mountain peaks into the sunlit sky!
-    let hor_mist = exp(-abs(dir.y - 0.03) * 16.0) * (0.20 + 0.24 * pow(sdot, 2.0));
-    col += mix(horizon, sun_tint, 0.45) * hor_mist;
+    // Warm Painterly Golden-Hour Alpine Horizon Mist Band + Distant Storm Sheet-Lightning Glow!
+    let hor_mist = exp(-abs(dir.y - 0.03) * 16.0) * (0.20 + 0.24 * pow(sdot, 2.0) * sun_vis);
+    col += mix(horizon, sun_tint, 0.45 * sun_vis) * hor_mist;
+    col += vec3<f32>(0.65, 0.80, 1.0) * flash * (0.28 + 0.48 * smoothstep(-0.05, 0.55, dir.y));
 
     return vec4<f32>(col, 1.0);
 }
@@ -214,6 +233,7 @@ struct CameraUniform {
     fog_col: vec4<f32>,
     params: vec4<f32>,
     occ_mask: vec4<u32>,
+    weather: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -330,6 +350,7 @@ struct CameraUniform {
     fog_col: vec4<f32>,
     params: vec4<f32>, // x = time, y = mode (0=3D,1=HD2D,2=Lichess), z = aspect, w = theme_id
     occ_mask: vec4<u32>,
+    weather: vec4<f32>, // x = rain, y = snow, z = wind, w = lightning_flash
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -472,15 +493,16 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
             }
             couple_torso = true;
         } else if (bid == 8.0) {
-            // Flowing GPU-animated warhorse tail: organic S-wave horsehair swish at idle & heroic streaming whip during gallop!
+            // Flowing GPU-animated warhorse tail coupled to battlefield weather wind + gallop stream!
+            let wind = max(u.weather.z, 0.45);
             let tail_t = clamp((piv.y - local_pos.y) / 0.40, 0.0, 1.0);
-            rx = -0.07 - sin(idle_t * 1.9) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
-            ry = sin(idle_t * 2.3) * 0.22 + sin(idle_t * 4.8 - tail_t * 3.2) * 0.14 * tail_t + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
-            rz = cos(idle_t * 2.3 - tail_t * 2.0) * 0.10 * tail_t;
-            // Subtle trailing S-curve lateral horsehair flex toward the tip
-            let whip = sin(idle_t * 4.6 - tail_t * 4.2) * 0.030 * tail_t * tail_t * (1.0 + stride_amp * 1.45);
+            rx = -0.07 * wind - sin(idle_t * 1.9 * wind) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
+            ry = (sin(idle_t * 2.3 * wind) * 0.22 + sin(idle_t * 4.8 * wind - tail_t * 3.2) * 0.14 * tail_t) * clamp(wind, 0.6, 1.8)
+               + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
+            rz = cos(idle_t * 2.3 - tail_t * 2.0) * 0.10 * tail_t * wind;
+            let whip = sin(idle_t * 4.6 * wind - tail_t * 4.2) * 0.030 * tail_t * tail_t * (wind + stride_amp * 1.45);
             local_pos.x += whip;
-            local_pos.z -= 0.045 * stride_amp * tail_t * tail_t;
+            local_pos.z -= (0.045 * stride_amp + 0.025 * max(wind - 1.0, 0.0)) * tail_t * tail_t;
         }
 
         // Apply local joint rotation around bone pivot
@@ -508,15 +530,16 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
         }
     }
 
-    // 2. REAL-TIME MULTI-OCTAVE GPU WIND CLOTH PHYSICS FOR AGATHA & MASON CLOAKS & BANNERS (boosted by stride charge & cleave!)
+    // 2. REAL-TIME MULTI-OCTAVE GPU WIND CLOTH PHYSICS FOR AGATHA & MASON CLOAKS & BANNERS (coupled to weather wind + charge!)
     if (mat_kind == 1.0 || mat_kind == 2.0) {
         let hang = pow(clamp(1.0 - v.uv.y, 0.0, 1.0), 1.30);
         let origin = (model * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
         let phase = origin.x * 1.45 + origin.z * 1.85;
-        let charge_boost = 1.0 + inst.anim.y * 0.95 + inst.anim.z * 0.65;
-        let gust = (0.78 + 0.42 * sin(t * 1.45 + origin.x * 0.42 + origin.z * 0.36)) * charge_boost;
-        let w1 = sin(t * 4.8 - hang * 5.4 + phase) * 0.14;
-        let w2 = sin(t * 8.6 - hang * 9.2 + local_pos.x * 10.5 + phase * 1.7) * 0.05;
+        let wind = clamp(u.weather.z, 0.45, 2.35);
+        let charge_boost = (1.0 + inst.anim.y * 0.95 + inst.anim.z * 0.65) * wind;
+        let gust = (0.78 + 0.42 * sin(t * (1.45 * wind) + origin.x * 0.42 + origin.z * 0.36)) * charge_boost;
+        let w1 = sin(t * (4.8 * (0.7 + 0.3 * wind)) - hang * 5.4 + phase) * 0.14;
+        let w2 = sin(t * (8.6 * (0.7 + 0.3 * wind)) - hang * 9.2 + local_pos.x * 10.5 + phase * 1.7) * 0.05;
         let sway_x = cos(t * 3.2 - hang * 4.0 + phase * 1.3) * 0.07;
         local_pos.z -= (0.048 * gust + (w1 + w2) * gust) * hang;
         local_pos.x += sway_x * gust * hang;
@@ -916,6 +939,41 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         emissive += vec3<f32>(0.64, 0.72, 0.84) * fres * 0.24 + vec3<f32>(1.0, 0.98, 0.90) * blade_flash * 0.88;
     }
 
+    // Dynamic Weather Surface Physics (Rain Wetness, Puddle Ripples, Highland Snow Frost & Storm Lightning!)
+    let w_rain = u.weather.x;
+    let w_snow = u.weather.y;
+    let w_flash = u.weather.w;
+    if (w_rain > 0.02) {
+        // Glossy wet marble, damp stone & rain-slicked armor + animated concentric raindrop puddle ripples!
+        albedo *= (1.0 - w_rain * 0.14);
+        roughness *= mix(1.0, 0.46, w_rain);
+        if ((mat_kind == 6.0 || mat_kind == 7.0 || mat_kind == 8.0) && dist_sq < 320.0) {
+            let rp = in.world_pos.xz * 2.35;
+            let cell = floor(rp);
+            let fuv = fract(rp) - vec2<f32>(0.5);
+            let h_seed = fract(sin(dot(cell, vec2<f32>(127.1, 311.7))) * 43758.5453);
+            let r_t = fract(t * 1.15 + h_seed);
+            let r_d = length(fuv);
+            let ring_diff = r_d - r_t * 0.46;
+            let rip_amp = exp(-(ring_diff * ring_diff) * 180.0) * (1.0 - r_t) * w_rain;
+            let rdir = fuv / max(r_d, 0.01);
+            N = perturb_normal(N, vec3<f32>(rdir.x * rip_amp, 0.0, rdir.y * rip_amp), 0.72);
+        }
+    }
+    if (w_snow > 0.02) {
+        let up_frost = smoothstep(0.46, 0.88, N.y) * w_snow;
+        if (mat_kind >= 8.0 && mat_kind <= 13.0) {
+            albedo = mix(albedo, vec3<f32>(0.76, 0.84, 0.94), up_frost * 0.56);
+            roughness = mix(roughness, 0.62, up_frost * 0.45);
+        } else if (mat_kind == 6.0 || mat_kind == 7.0) {
+            // Subtle sparkling frost near tile edges only — keeps chess squares 100% readable!
+            let uvt = fract(in.uv);
+            let edge = min(min(uvt.x, 1.0 - uvt.x), min(uvt.y, 1.0 - uvt.y));
+            let rim_frost = (1.0 - smoothstep(0.0, 0.14, edge)) * w_snow * 0.34;
+            albedo = mix(albedo, vec3<f32>(0.80, 0.88, 0.98), rim_frost);
+        }
+    }
+
     // Apply Geometric Specular Anti-Aliasing (silky shimmer-free crowns, blades & filigree!)
     let roughness_aa = sqrt(clamp(roughness * roughness + spec_aa_var, 0.015, 0.96));
 
@@ -925,15 +983,20 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ndotl = max(dot(N, L), 0.0);
     let ndoth = max(dot(N, H), 0.0);
     let ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-    let shadow = mix(0.32, 1.0, sample_shadow(in.light_pos));
+    let shadow = mix(mix(0.32, 0.58, w_rain), 1.0, sample_shadow(in.light_pos));
 
     let on_board = step(abs(in.world_pos.x), 4.2) * step(abs(in.world_pos.z), 4.2);
     let piece_base_ao = mix(1.0, mix(0.66, 1.0, smoothstep(0.03, 0.34, in.world_pos.y)), on_board * step(0.035, in.world_pos.y));
     let total_ao = clamp(baked_ao * extra_ao * piece_base_ao, 0.22, 1.0);
 
-    // Bright Crisp Sunlit Golden-Daylight Siege Sun + Luminous Azure Sky Fill + Warm Sandstone Bounce!
-    let sun_col = vec3<f32>(1.0, 0.92, 0.78) * 2.28;
-    let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.54;
+    // Bright Crisp Sunlit Daylight Siege Sun (dynamically adapts to Rain, Snow & Sheet Lightning!)
+    var sun_col = vec3<f32>(1.0, 0.92, 0.78) * mix(2.28, 1.18, w_rain);
+    sun_col = mix(sun_col, vec3<f32>(0.90, 0.95, 1.0) * 1.98, w_snow * 0.65);
+    sun_col += vec3<f32>(0.72, 0.86, 1.0) * w_flash * 2.8;
+    var hemi_sky = srgb_to_lin(u.sky_mid.rgb) * mix(0.54, 0.42, w_rain);
+    hemi_sky = mix(hemi_sky, vec3<f32>(0.24, 0.30, 0.40), w_rain * 0.55);
+    hemi_sky = mix(hemi_sky, vec3<f32>(0.48, 0.58, 0.72), w_snow * 0.48);
+    hemi_sky += vec3<f32>(0.45, 0.56, 0.78) * w_flash * 0.85;
     let hemi_gnd = vec3<f32>(0.20, 0.18, 0.14) * 0.52;
     let hemi = mix(hemi_gnd, hemi_sky, N.y * 0.5 + 0.5);
 
@@ -972,7 +1035,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let d_nw = length(in.world_pos.xz - vec2<f32>(-4.68, -4.68));
         let d_ne = length(in.world_pos.xz - vec2<f32>( 4.68, -4.68));
         let fire_glow = (exp(-d_sw * 0.62) + exp(-d_se * 0.62) + exp(-d_nw * 0.62) + exp(-d_ne * 0.62)) * flk;
-        brazier_light = diff_albedo * vec3<f32>(1.0, 0.54, 0.22) * fire_glow * 0.30;
+        brazier_light = diff_albedo * vec3<f32>(1.0, 0.54, 0.22) * fire_glow * (0.30 + w_rain * 0.34);
     }
 
     var color = amb_light + sun_light + brazier_light + spec + emissive;
@@ -1210,6 +1273,7 @@ struct CameraUniform {
     fog_col: vec4<f32>,
     params: vec4<f32>,
     occ_mask: vec4<u32>,
+    weather: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: CameraUniform;
 @group(0) @binding(1) var sprite_tex: texture_2d<f32>;
@@ -1304,7 +1368,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         col += vec3<f32>(0.42, 0.88, 0.82) * is_water * shimmer * 0.48;
     }
 
-    // Subtle rich filmic vibrance boost for crisp HD-2D color clarity
+    // Subtle rich filmic vibrance boost + HD-2D Dynamic Weather Atmosphere (Rain Storm Mood, Snow Frost & Lightning Flash!)
+    let w_rain = u.weather.x;
+    let w_snow = u.weather.y;
+    let w_flash = u.weather.w;
+    col = mix(col, col * vec3<f32>(0.80, 0.88, 1.04), w_rain * 0.55);
+    col = mix(col, col * vec3<f32>(0.94, 0.99, 1.08) + vec3<f32>(0.04, 0.06, 0.09), w_snow * 0.45);
+    col += col * vec3<f32>(0.36, 0.20, 0.05) * torch * w_rain * 0.55;
+    col += vec3<f32>(0.55, 0.68, 0.90) * w_flash * 0.58;
+
     let luma = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
     col = max(mix(vec3<f32>(luma), col, 1.10), vec3<f32>(0.0));
 
@@ -1333,6 +1405,7 @@ struct CameraUniform {
     fog_col: vec4<f32>,
     params: vec4<f32>,
     occ_mask: vec4<u32>,
+    weather: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: CameraUniform;
 
