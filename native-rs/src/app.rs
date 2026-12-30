@@ -613,7 +613,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v6.3 — Grand Citadel Sovereign Edition (120Hz)".to_string(),
+            toast_msg: "Chivalry Chess v6.4 — Grand Citadel Sovereign Edition (120Hz)".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -1079,6 +1079,66 @@ impl ChivalryApp {
             captured_pos: cap_pos,
         });
 
+        // Synchronized Castling Rook Animation + Royal Fortress Shockwave (ZERO teleporting rook!)
+        if mv.is_castle_k || mv.is_castle_q {
+            let rank = sq_rank(mv.from);
+            let (r_from, r_to) = if mv.is_castle_k {
+                (make_sq(7, rank), make_sq(5, rank))
+            } else {
+                (make_sq(0, rank), make_sq(3, rank))
+            };
+            let rf_pos = sq_to_world(r_from);
+            let rt_pos = sq_to_world(r_to);
+            let r_wps = self.build_step_waypoints(r_from, r_to, PieceKind::Rook);
+            self.move_anims.push(ActiveMoveAnim {
+                kind: PieceKind::Rook,
+                color: piece.color,
+                dest_sq: r_to,
+                from: rf_pos,
+                to: rt_pos,
+                style: if style == MoveStyle::ArcaneBlink { MoveStyle::ArcaneBlink } else { MoveStyle::HeroicVault },
+                waypoints: r_wps,
+                last_step_idx: 0,
+                elapsed: 0.0,
+                duration: (duration * 1.08).max(0.32),
+                is_capture: false,
+                impact_fired: true,
+                captured_kind: None,
+                captured_color: piece.color.opp(),
+                captured_sq: r_to,
+                captured_pos: rt_pos,
+            });
+            self.shockwaves.push(ShockwaveVfx {
+                pos: to_pos,
+                color: if piece.color == Color::White { [0.38, 0.84, 1.0] } else { [1.0, 0.42, 0.22] },
+                max_scale: 1.05,
+                elapsed: 0.0,
+                duration: 0.55,
+            });
+        }
+
+        // Radiant Golden Coronation Burst on Pawn Promotion!
+        if mv.promotion.is_some() {
+            self.shockwaves.push(ShockwaveVfx {
+                pos: to_pos,
+                color: [1.0, 0.84, 0.30],
+                max_scale: 1.45,
+                elapsed: 0.0,
+                duration: 0.68,
+            });
+            for k in 0..16u32 {
+                let a = (k as f32 / 16.0) * std::f32::consts::TAU;
+                self.sparks.push(SparkVfx {
+                    pos: to_pos + Vec3::Y * 0.25,
+                    vel: Vec3::new(a.cos() * 2.2, 2.4 + (k % 3) as f32 * 0.8, a.sin() * 2.2),
+                    color: [1.0, 0.86, 0.34],
+                    scale: 0.34,
+                    elapsed: 0.0,
+                    duration: 0.78,
+                });
+            }
+        }
+
         self.last_move = Some((mv.from, mv.to));
         self.selected_sq = None;
         self.legal_for_selected.clear();
@@ -1096,6 +1156,34 @@ impl ChivalryApp {
         match self.board.status() {
             GameStatus::Checkmate(winner) => {
                 self.sound.play_victory();
+                // Celebratory Golden & Faction Victory Shockwaves + Fireworks!
+                let w_col = if winner == Color::White { [0.34, 0.82, 1.0] } else { [1.0, 0.26, 0.24] };
+                self.shockwaves.push(ShockwaveVfx {
+                    pos: to_pos,
+                    color: [1.0, 0.84, 0.30],
+                    max_scale: 2.1,
+                    elapsed: 0.0,
+                    duration: 0.95,
+                });
+                self.shockwaves.push(ShockwaveVfx {
+                    pos: to_pos,
+                    color: w_col,
+                    max_scale: 1.65,
+                    elapsed: 0.0,
+                    duration: 0.82,
+                });
+                for k in 0..24u32 {
+                    let a = (k as f32 / 24.0) * std::f32::consts::TAU;
+                    let spd = 2.0 + (k % 4) as f32 * 0.75;
+                    self.sparks.push(SparkVfx {
+                        pos: to_pos + Vec3::Y * 0.35,
+                        vel: Vec3::new(a.cos() * spd, 2.8 + (k % 3) as f32 * 1.0, a.sin() * spd),
+                        color: if k % 2 == 0 { [1.0, 0.86, 0.32] } else { w_col },
+                        scale: 0.40,
+                        elapsed: 0.0,
+                        duration: 1.15,
+                    });
+                }
                 self.trigger_callout(
                     if winner == Color::White { "CHECKMATE — AGATHA WINS!" } else { "CHECKMATE — MASON WINS!" },
                     egui::Color32::from_rgb(255, 224, 112),
@@ -2764,12 +2852,22 @@ impl ChivalryApp {
                     }
                 }
             }
-            // Highlight drop target while dragging piece in 3D/HD-2D!
+            // Highlight drop target + pulsing golden landing ring while dragging piece in 3D/HD-2D!
             if self.dragging_sq.is_some() {
                 if let Some(hsq) = world_to_sq(self.drag_world_pos) {
+                    let hp = sq_to_world(hsq);
                     lists.vfx_squares.push(InstanceRaw::from_mat4(
-                        Mat4::from_translation(sq_to_world(hsq) + Vec3::Y * 0.025),
+                        Mat4::from_translation(hp + Vec3::Y * 0.025),
                         [1.0, 0.92, 0.42, 0.52],
+                    ));
+                    let ds = 1.04 + (elapsed * 7.0).sin() * 0.07;
+                    lists.vfx_rings.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::new(ds, 1.0, ds),
+                            Quat::from_rotation_y(elapsed * 2.6),
+                            hp + Vec3::Y * 0.035,
+                        ),
+                        [1.0, 0.86, 0.34, 0.92],
                     ));
                 }
             }
@@ -4248,25 +4346,48 @@ impl ChivalryApp {
                                 self.orientation = self.orientation.opp();
                                 self.apply_cam_preset(self.cam_preset_idx);
                             }
-                            // 5 Tactile Circular Realm Theme Swatches (instant visual color switch!)
-                            let swatches: &[(egui::Color32, egui::Color32, &str)] = &[
-                                (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74), "Agatha vs Mason"),
-                                (egui::Color32::from_rgb(68, 194, 152), egui::Color32::from_rgb(245, 202, 92), "Songs of Conquest"),
-                                (egui::Color32::from_rgb(44, 212, 245), egui::Color32::from_rgb(120, 96, 255), "Cyber Holodeck"),
-                                (egui::Color32::from_rgb(186, 108, 245), egui::Color32::from_rgb(246, 120, 140), "Arcane Sanctum"),
-                                (egui::Color32::from_rgb(218, 168, 108), egui::Color32::from_rgb(132, 82, 46), "Grandmaster Walnut"),
-                            ];
-                            for (si, &(c_a, c_b, name)) in swatches.iter().enumerate() {
-                                let (sr, sresp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
-                                let sp = ui.painter();
-                                sp.circle_filled(sr.center(), 7.5, c_a);
-                                sp.circle_filled(sr.center() + egui::vec2(2.0, 2.0), 3.4, c_b);
-                                if self.theme_idx == si {
-                                    sp.circle_stroke(sr.center(), 8.8, egui::Stroke::new(1.8, egui::Color32::from_rgb(248, 214, 112)));
+                            // 5 Tactile Circular Theme Swatches (Lichess 2D Board Palettes in Lichess mode; 3D Realms otherwise!)
+                            if self.visual_mode == VisualMode::LichessFlat {
+                                let l_swatches: &[(egui::Color32, egui::Color32, &str)] = &[
+                                    (egui::Color32::from_rgb(238, 228, 206), egui::Color32::from_rgb(76, 114, 126), "Agatha Slate"),
+                                    (egui::Color32::from_rgb(242, 220, 184), egui::Color32::from_rgb(176, 130, 92), "Tournament Walnut"),
+                                    (egui::Color32::from_rgb(232, 238, 226), egui::Color32::from_rgb(84, 136, 98), "Championship Emerald"),
+                                    (egui::Color32::from_rgb(226, 232, 240), egui::Color32::from_rgb(104, 126, 158), "Lichess Blue-Steel"),
+                                    (egui::Color32::from_rgb(234, 226, 210), egui::Color32::from_rgb(86, 82, 92), "Royal Obsidian-Gold"),
+                                ];
+                                for (si, &(c_a, c_b, name)) in l_swatches.iter().enumerate() {
+                                    let (sr, sresp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                                    let sp = ui.painter();
+                                    sp.circle_filled(sr.center(), 7.5, c_a);
+                                    sp.circle_filled(sr.center() + egui::vec2(2.0, 2.0), 3.6, c_b);
+                                    if self.lichess_palette_idx == si {
+                                        sp.circle_stroke(sr.center(), 8.8, egui::Stroke::new(1.8, egui::Color32::from_rgb(248, 214, 112)));
+                                    }
+                                    if sresp.on_hover_text(name).clicked() {
+                                        self.lichess_palette_idx = si;
+                                        self.show_toast(format!("Lichess Board: {name}"));
+                                    }
                                 }
-                                if sresp.on_hover_text(name).clicked() {
-                                    self.theme_idx = si;
-                                    self.show_toast(format!("Realm: {name}"));
+                            } else {
+                                let swatches: &[(egui::Color32, egui::Color32, &str)] = &[
+                                    (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74), "Agatha vs Mason"),
+                                    (egui::Color32::from_rgb(68, 194, 152), egui::Color32::from_rgb(245, 202, 92), "Songs of Conquest"),
+                                    (egui::Color32::from_rgb(44, 212, 245), egui::Color32::from_rgb(120, 96, 255), "Cyber Holodeck"),
+                                    (egui::Color32::from_rgb(186, 108, 245), egui::Color32::from_rgb(246, 120, 140), "Arcane Sanctum"),
+                                    (egui::Color32::from_rgb(218, 168, 108), egui::Color32::from_rgb(132, 82, 46), "Grandmaster Walnut"),
+                                ];
+                                for (si, &(c_a, c_b, name)) in swatches.iter().enumerate() {
+                                    let (sr, sresp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                                    let sp = ui.painter();
+                                    sp.circle_filled(sr.center(), 7.5, c_a);
+                                    sp.circle_filled(sr.center() + egui::vec2(2.0, 2.0), 3.4, c_b);
+                                    if self.theme_idx == si {
+                                        sp.circle_stroke(sr.center(), 8.8, egui::Stroke::new(1.8, egui::Color32::from_rgb(248, 214, 112)));
+                                    }
+                                    if sresp.on_hover_text(name).clicked() {
+                                        self.theme_idx = si;
+                                        self.show_toast(format!("Realm: {name}"));
+                                    }
                                 }
                             }
                             if ui
@@ -5149,7 +5270,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v6.3 — Grand Citadel Sovereign Edition")
+            .with_title("Chivalry Chess v6.4 — Grand Citadel Sovereign Edition")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
