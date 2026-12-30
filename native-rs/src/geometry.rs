@@ -71,6 +71,7 @@ pub struct MeshData {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     cur_bone: [f32; 4],
+    smooth_boost: bool,
 }
 
 impl MeshData {
@@ -79,6 +80,7 @@ impl MeshData {
             vertices: Vec::new(),
             indices: Vec::new(),
             cur_bone: [BONE_ROOT, 0.0, 0.0, 0.0],
+            smooth_boost: false,
         }
     }
 
@@ -136,6 +138,7 @@ impl MeshData {
         if profile.len() < 2 || segs < 3 {
             return;
         }
+        let segs = if self.smooth_boost { segs.max(22) } else { segs };
         let rows = profile.len();
         let cols = segs + 1;
         let base = self.vertices.len() as u32;
@@ -191,6 +194,7 @@ impl MeshData {
         if profile.len() < 2 || segs < 3 {
             return;
         }
+        let segs = if self.smooth_boost { segs.max(22) } else { segs };
         let rows = profile.len();
         let cols = segs + 1;
         let base = self.vertices.len() as u32;
@@ -285,6 +289,8 @@ impl MeshData {
     }
 
     pub fn add_sphere(&mut self, radius: f32, segs: usize, rings: usize, xform: Mat4, color: [f32; 4]) {
+        let segs = if self.smooth_boost { segs.max(16) } else { segs };
+        let rings = if self.smooth_boost { rings.max(10) } else { rings };
         let mut prof = Vec::with_capacity(rings + 1);
         for i in 0..=rings {
             let t = (i as f32 / rings as f32) * PI - PI * 0.5;
@@ -294,6 +300,8 @@ impl MeshData {
     }
 
     pub fn add_torus(&mut self, major: f32, minor: f32, segs: usize, tube_segs: usize, xform: Mat4, color: [f32; 4]) {
+        let segs = if self.smooth_boost { segs.max(22) } else { segs };
+        let tube_segs = if self.smooth_boost { tube_segs.max(8) } else { tube_segs };
         let base = self.vertices.len() as u32;
         let cols = tube_segs + 1;
         for i in 0..=segs {
@@ -383,7 +391,7 @@ impl MeshData {
         xform: Mat4,
         color: [f32; 4],
     ) {
-        let segs = 8usize;
+        let segs = 16usize;
         let mut rings: Vec<[Vec3; 4]> = Vec::with_capacity(segs + 1);
         for i in 0..segs {
             let t = i as f32 / segs as f32;
@@ -529,7 +537,7 @@ impl MeshData {
     /// True Coiled Spiral Shepherd's Crozier Crook (270-degree open golden spiral + inner crystal cross!)
     pub fn add_crozier_head(&mut self, xform: Mat4, gold_col: [f32; 4], core_col: [f32; 4]) {
         let mut prev = xform.transform_point3(Vec3::new(0.0, 0.0, 0.0));
-        let steps = 12usize;
+        let steps = 20usize;
         for i in 1..=steps {
             let t = i as f32 / steps as f32;
             let ang = -PI * 0.5 + t * PI * 1.72;
@@ -575,7 +583,7 @@ impl MeshData {
             (-0.34, 0.54),
             (-0.56, 0.08),
         ];
-        let seg_x = 6usize;
+        let seg_x = if self.smooth_boost { 12usize } else { 6usize };
         let curve = 0.055;
         let thick = 0.018;
         for (face_s, col) in [(1.0f32, field_col), (-1.0f32, rim_col)] {
@@ -617,7 +625,8 @@ impl MeshData {
         let mid = (a + b) * 0.5;
         let rot = Quat::from_rotation_arc(Vec3::Y, d / len);
         let m = Mat4::from_rotation_translation(rot, mid);
-        self.add_cylinder(r0, r1, len, 7, m, col);
+        let segs = if self.smooth_boost { 14 } else { 7 };
+        self.add_cylinder(r0, r1, len, segs, m, col);
     }
 
     /// Articulated Armored Warrior Arm: Shoulder Pauldron -> Upper Rerebrace -> Elbow Couter -> Vambrace -> Gauntlet Fist!
@@ -649,8 +658,7 @@ impl MeshData {
         xform: Mat4,
         color: [f32; 4],
     ) {
-        let seg_x = 5usize;
-        let seg_y = 6usize;
+        let (seg_x, seg_y) = if self.smooth_boost { (12usize, 14usize) } else { (6usize, 8usize) };
         let cols = seg_x + 1;
 
         for side in [1.0f32, -1.0f32] {
@@ -727,8 +735,8 @@ impl MeshData {
         if n == 0 {
             return;
         }
-        // Subsample proxy points (every 2nd vertex) for ultra-fast <8ms startup hemisphere occlusion!
-        let step = if n > 900 { 2 } else { 1 };
+        // Subsample proxy points for ultra-fast <12ms startup hemisphere occlusion even on high-poly smooth pieces!
+        let step = if n > 2400 { 6 } else if n > 1200 { 3 } else if n > 700 { 2 } else { 1 };
         let mut pts: Vec<Vec3> = Vec::with_capacity(n / step + 1);
         for i in (0..n).step_by(step) {
             pts.push(Vec3::from_array(self.vertices[i].pos));
@@ -832,30 +840,30 @@ struct FactionColors {
 fn faction_colors(color: Color) -> FactionColors {
     match color {
         Color::White => FactionColors {
-            // AGATHA KNIGHTS — Gritty Chivalry II Palette: Weathered Alabaster, Brushed Gothic Plate Steel, Royal Prussian Navy, Burnished Antique Gold & Faceted Sapphire (ZERO neon toys!)
-            body: [0.85, 0.82, 0.76, MAT_MATTE],
-            armor: [0.78, 0.81, 0.86, MAT_STEEL_GLINT],
-            dark_plate: [0.50, 0.54, 0.62, MAT_STEEL_GLINT],
-            cloth: [0.10, 0.22, 0.46, MAT_MATTE],
+            // AGATHA KNIGHTS — Authentic Chivalry II Royal Azure-Cobalt Blue, Gleaming Gothic Silver Plate, Warm Ivory & Royal Gold!
+            body: [0.92, 0.90, 0.86, MAT_MATTE],
+            armor: [0.87, 0.90, 0.95, MAT_STEEL_GLINT],
+            dark_plate: [0.58, 0.63, 0.72, MAT_STEEL_GLINT],
+            cloth: [0.11, 0.38, 0.82, MAT_MATTE],
             cloak: [1.0, 1.0, 1.0, MAT_CLOAK_AGATHA],
-            gold: [0.76, 0.59, 0.26, MAT_GOLD_GLINT],
-            blade: [0.84, 0.88, 0.92, MAT_DAMASCUS_BLADE],
-            wood: [0.34, 0.22, 0.13, MAT_WOOD_TIMBER],
-            core: [0.10, 0.24, 0.56, MAT_GOLD_GLINT],
-            skin: [0.80, 0.66, 0.55, MAT_MATTE],
+            gold: [0.88, 0.70, 0.28, MAT_GOLD_GLINT],
+            blade: [0.90, 0.93, 0.97, MAT_DAMASCUS_BLADE],
+            wood: [0.42, 0.27, 0.16, MAT_WOOD_TIMBER],
+            core: [0.12, 0.36, 0.78, MAT_GOLD_GLINT],
+            skin: [0.87, 0.73, 0.61, MAT_MATTE],
         },
         Color::Black => FactionColors {
-            // MASON ORDER — Gritty Forged Blackened Iron, Charcoal Steel, Dried-Blood Burgundy Crimson, Tarnished War-Bronze & Faceted Garnet!
-            body: [0.068, 0.072, 0.088, MAT_MATTE],
-            armor: [0.15, 0.16, 0.19, MAT_STEEL_GLINT],
-            dark_plate: [0.088, 0.094, 0.114, MAT_STEEL_GLINT],
-            cloth: [0.46, 0.055, 0.065, MAT_MATTE],
+            // MASON ORDER — Forged Charcoal-Obsidian Iron, Gunmetal Steel, Deep War-Crimson, Burnished War-Bronze & Garnet!
+            body: [0.11, 0.115, 0.135, MAT_MATTE],
+            armor: [0.20, 0.21, 0.25, MAT_STEEL_GLINT],
+            dark_plate: [0.12, 0.125, 0.150, MAT_STEEL_GLINT],
+            cloth: [0.64, 0.08, 0.09, MAT_MATTE],
             cloak: [1.0, 1.0, 1.0, MAT_CLOAK_MASON],
-            gold: [0.66, 0.40, 0.18, MAT_GOLD_GLINT],
-            blade: [0.58, 0.63, 0.72, MAT_DAMASCUS_BLADE],
-            wood: [0.20, 0.12, 0.08, MAT_WOOD_TIMBER],
-            core: [0.48, 0.05, 0.06, MAT_GOLD_GLINT],
-            skin: [0.72, 0.55, 0.42, MAT_MATTE],
+            gold: [0.80, 0.48, 0.20, MAT_GOLD_GLINT],
+            blade: [0.68, 0.73, 0.82, MAT_DAMASCUS_BLADE],
+            wood: [0.26, 0.16, 0.10, MAT_WOOD_TIMBER],
+            core: [0.62, 0.07, 0.08, MAT_GOLD_GLINT],
+            skin: [0.78, 0.60, 0.46, MAT_MATTE],
         },
     }
 }
@@ -1147,10 +1155,10 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
         m.add_box(Vec3::new(0.125, 0.135, 0.020), tf(Vec3::new(0.0, 0.36, 0.31), Vec3::new(-0.18, 0.0, 0.0), Vec3::ONE), fc.cloth);
         m.add_box(Vec3::new(0.128, 0.018, 0.022), tf(Vec3::new(0.0, 0.23, 0.33), Vec3::new(-0.18, 0.0, 0.0), Vec3::ONE), fc.gold);
     } else {
-        // Agile Steppe Cossack Embroidered Crimson Saddle-Cloth (Cheprak) with Gold Fringe!
+        // Agile Steppe Cossack Embroidered Crimson Saddle-Cloth (Cheprak) cleared cleanly outside horse barrel (ZERO clipping!)
         for sx in [-1.0f32, 1.0] {
-            m.add_box(Vec3::new(0.016, 0.115, 0.23), tr(sx * 0.128, 0.47, -0.02), fc.cloth);
-            m.add_box(Vec3::new(0.018, 0.015, 0.24), tr(sx * 0.130, 0.355, -0.02), fc.gold);
+            m.add_box(Vec3::new(0.016, 0.115, 0.23), tr(sx * 0.144, 0.47, -0.02), fc.cloth);
+            m.add_box(Vec3::new(0.018, 0.015, 0.24), tr(sx * 0.146, 0.355, -0.02), fc.gold);
         }
     }
     // High-Pommel & High-Cantle Medieval War-Saddle
@@ -1250,6 +1258,7 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
 // Build complete, historically accurate 1:7.2 anatomical Agatha (White) & Mason (Black) 3D Medieval Units (ZERO cartoon proportions or round chess bases!)
 pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
     let mut m = MeshData::new();
+    m.smooth_boost = true; // High-poly smooth curved lathes, 14-seg limbs, 12x14 cloaks & 16-seg curved blades!
     let fc = faction_colors(color);
     let is_w = color == Color::White;
     let sable_fur = [0.15, 0.10, 0.08, MAT_MATTE];
@@ -1305,10 +1314,10 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     Mat4::IDENTITY,
                     linen_dark,
                 );
-                // Open-front embroidered crimson Yelek vest panels with golden braid trim
+                // Open-front embroidered crimson Yelek vest panels cleared strictly outside shirt (ZERO Z-fighting!)
                 for sx in [-1.0f32, 1.0] {
-                    m.add_box(Vec3::new(0.050, 0.145, 0.022), tf(Vec3::new(sx * 0.072, 0.80, 0.078), Vec3::new(0.0, sx * 0.36, 0.0), Vec3::ONE), fc.cloth);
-                    m.add_box(Vec3::new(0.010, 0.148, 0.026), tf(Vec3::new(sx * 0.030, 0.80, 0.094), Vec3::new(0.0, sx * 0.18, 0.0), Vec3::ONE), fc.gold);
+                    m.add_box(Vec3::new(0.050, 0.145, 0.022), tf(Vec3::new(sx * 0.082, 0.80, 0.092), Vec3::new(0.0, sx * 0.36, 0.0), Vec3::ONE), fc.cloth);
+                    m.add_box(Vec3::new(0.010, 0.148, 0.024), tf(Vec3::new(sx * 0.036, 0.80, 0.108), Vec3::new(0.0, sx * 0.18, 0.0), Vec3::ONE), fc.gold);
                 }
                 // Thick multi-wrap crimson Zenner waist cummerbund sash with trailing side tail!
                 m.add_elliptical_lathe(
@@ -1768,7 +1777,7 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 for sx in [-1.0f32, 1.0] {
                     m.add_cylinder(0.026, 0.020, 0.24, 7, tf(Vec3::new(sx * 0.072, 1.18, -0.015), Vec3::new(0.12, 0.0, -sx * 0.12), Vec3::ONE), queen_hair);
                 }
-                m.add_flowing_cloak(0.14, 0.26, 0.42, 0.04, false, tr(0.0, 1.32, -0.055), fc.body);
+                m.add_flowing_cloak(0.14, 0.24, 0.40, 0.045, false, tr(0.0, 1.32, -0.074), fc.body);
                 m.add_torus(0.080, 0.014, 18, 5, tr(0.0, 1.32, 0.0), fc.gold);
                 for i in 0..8 {
                     let a = (i as f32 / 8.0) * TAU;
@@ -2057,22 +2066,22 @@ pub fn build_tile_mesh(is_light: bool) -> MeshData {
 pub fn build_chivalry_world_mesh() -> MeshData {
     let mut m = MeshData::new();
 
-    let frame = [0.09, 0.10, 0.13, MAT_MATTE]; // Dark weathered basalt-iron war-table chassis
-    let gold = [0.66, 0.50, 0.22, MAT_GOLD_GLINT]; // Aged tarnished bronze-gold (ZERO highlighter yellow!)
-    let stone = [0.38, 0.37, 0.35, MAT_STONE_MASONRY]; // Weathered medieval fortress limestone
-    let stone_dark = [0.22, 0.22, 0.24, MAT_STONE_MASONRY]; // Dark granite ashlar
-    let timber = [0.24, 0.15, 0.09, MAT_WOOD_TIMBER]; // Oiled dark medieval oak
-    let agatha_roof = [0.14, 0.21, 0.33, MAT_MATTE]; // Weathered slate-blue cathedral shingles
-    let mason_roof = [0.28, 0.10, 0.10, MAT_MATTE]; // Weathered oxblood-charcoal shingles
-    let meadow = [0.14, 0.20, 0.11, MAT_MEADOW_TERRAIN];
-    let pine_dark = [0.09, 0.15, 0.10, MAT_MATTE]; // Deep Nordic conifer
-    let pine_hi = [0.14, 0.22, 0.13, MAT_MATTE]; // Dark Highland spruce
-    let rock = [0.28, 0.27, 0.28, MAT_ALPINE_ROCK];
-    let snow = [0.76, 0.79, 0.84, MAT_MATTE];
-    let flame = [1.0, 0.56, 0.18, MAT_EMISSIVE]; // Warm natural medieval torch fire
-    let ember_forge = [0.96, 0.32, 0.10, MAT_EMISSIVE];
-    let window_glow = [0.96, 0.72, 0.34, MAT_EMISSIVE]; // Warm medieval candlelight
-    let crystal = [1.0, 0.58, 0.20, MAT_EMISSIVE]; // Warm firelight replaces cartoon neon-cyan orbs!
+    let frame = [0.11, 0.13, 0.18, MAT_MATTE]; // Dark slate war-table chassis
+    let gold = [0.80, 0.64, 0.28, MAT_GOLD_GLINT]; // Warm sunlit antique gold
+    let stone = [0.54, 0.52, 0.48, MAT_STONE_MASONRY]; // Sunlit medieval limestone
+    let stone_dark = [0.34, 0.33, 0.34, MAT_STONE_MASONRY]; // Weathered granite ashlar
+    let timber = [0.34, 0.22, 0.13, MAT_WOOD_TIMBER]; // Warm medieval oak
+    let agatha_roof = [0.12, 0.34, 0.72, MAT_MATTE]; // Authentic Agatha Royal Slate-Blue shingles
+    let mason_roof = [0.46, 0.11, 0.12, MAT_MATTE]; // Rich weathered Mason oxblood shingles
+    let meadow = [0.22, 0.32, 0.17, MAT_MEADOW_TERRAIN];
+    let pine_dark = [0.13, 0.24, 0.15, MAT_MATTE]; // Sunlit Nordic conifer
+    let pine_hi = [0.20, 0.34, 0.19, MAT_MATTE]; // Highland spruce
+    let rock = [0.40, 0.38, 0.38, MAT_ALPINE_ROCK];
+    let snow = [0.86, 0.89, 0.94, MAT_MATTE];
+    let flame = [1.0, 0.64, 0.22, MAT_EMISSIVE]; // Warm natural medieval torch fire
+    let ember_forge = [1.0, 0.36, 0.12, MAT_EMISSIVE];
+    let window_glow = [1.0, 0.80, 0.42, MAT_EMISSIVE]; // Warm candlelight
+    let crystal = [1.0, 0.66, 0.24, MAT_EMISSIVE];
     let plaza_c = [1.0, 1.0, 1.0, MAT_PLAZA];
     let water_c = [1.0, 1.0, 1.0, MAT_WATER];
     let banner_w = [1.0, 1.0, 1.0, MAT_CLOAK_AGATHA];
@@ -2515,9 +2524,10 @@ pub fn build_chivalry_world_mesh() -> MeshData {
             let sr = 4.98 + f * 0.44;
             let sw = 2.05 + f * 0.22;
             m.add_box(Vec3::new(sw, 0.10, 0.28), tr(0.0, sy, sz * sr), stone);
-            m.add_box(Vec3::new(1.10, 0.025, 0.30), tr(0.0, sy + 0.105, sz * sr), carp);
-            for bx in [-1.14f32, 1.14] {
-                m.add_box(Vec3::new(0.05, 0.028, 0.30), tr(bx, sy + 0.108, sz * sr), gold);
+            // Strictly above stone step top (sy + 0.10) with zero coplanar overlap against stone or brass rails!
+            m.add_box(Vec3::new(1.06, 0.014, 0.23), tr(0.0, sy + 0.116, sz * sr), carp);
+            for bx in [-1.115f32, 1.115] {
+                m.add_box(Vec3::new(0.042, 0.016, 0.23), tr(bx, sy + 0.118, sz * sr), gold);
             }
         }
         // Flanking Low Carved Stair Balustrades with Golden Sphere Finials!

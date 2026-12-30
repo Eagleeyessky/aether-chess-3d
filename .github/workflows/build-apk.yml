@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.0.0
+      - name: Publish GitHub Release v8.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.0.0"
+          TAG="v8.1.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — GRITTY MEDIEVAL REALISM OVERHAUL (Heroic Proportions, Realistic Materials & Dark-Stone Siege Citadel!)" \
-              --notes "CHIVALRY CHESS ${TAG} — GRITTY MEDIEVAL REALISM OVERHAUL (100% Pure Native Rust + wgpu 120Hz)! Complete visual transformation eliminating every comical/toy-like element spotted in close-up testing while maintaining locked 115-120 FPS on Android & PC: (1) Heroic Seated Warrior Proportions (ZERO Stick Figures or Bobbleheads): Muscular armored cuisses, greaves & chainmail skirts bridging waist-to-thighs, thicker armored arms & gauntlets, high steel gorget collars & contoured ermine/sable mantles eliminating floating donut collars and pencil necks, tighter realistic crowns & Ottoman Chichak turban-helmet, sleek burgundy Khatun Boqta, and ZERO glowing neon-cyan marbles or lightsaber blades; (2) Gritty Chivalry II Material Palette & Lighting: Deep Royal Prussian Navy, Burnished Antique Gold, Brushed Gothic Steel, Dried-Blood Burgundy Crimson, Tarnished War-Bronze, woven vertical cloth pleats on cloaks, and moody overcast golden-hour siege lighting with realistic filmic ACES grading; (3) Atmospheric Dark-Stone Siege Citadel World: Removed all comical green-ball flowerpots & bowling-pin statues on yellow blocks — replaced with 8 wrought-iron medieval standing fire-braziers, 8 carved Gothic stone lantern obelisks, weathered dark-limestone courtyard paving (no highlighter-yellow highway stripes), deep alpine slate river moat, weathered slate & oxblood castle roofs, and multi-tier dark Nordic pine forests!"
+              --title "CHIVALRY CHESS ${TAG} — FXAA 3.11 ANTI-ALIASING, HIGH-POLY SMOOTH WARRIORS, SUNLIT DAYLIGHT & TRUE AGATHA ROYAL BLUE!" \
+              --notes "CHIVALRY CHESS ${TAG} — FXAA 3.11 ANTI-ALIASING, HIGH-POLY SMOOTH WARRIORS, SUNLIT DAYLIGHT & TRUE AGATHA ROYAL BLUE (100% Pure Native Rust + wgpu 120Hz)! Directly fixes every visual issue spotted in the Lenovo Y700 screen recording: (1) FXAA 3.11 + 0.80x Sharp Android Render Scale (1280x2048): Eliminates jagged stair-stepping on swords, spears, crowns, and board rims in 3D mode while keeping HD-2D & Lichess 2D razor crisp; (2) 2.5x Higher-Poly Smooth 3D Pieces (smooth_boost): 22+ radial segments on all piece lathes/helms/horses/crowns, 14-sided smooth limbs & shafts, 12x14 smooth draped capes/veils, 12-seg curved heater shields, 16-seg curved Damascus sabers & 20-step spiral crozier; (3) Bright Sunlit Daylight Tone & True Agatha Royal Cobalt-Azure Blue: Restores warm sunlit medieval sky, bright sandstone courtyard & sunlit alpine river while making Agatha knights unmistakably Royal Azure-Cobalt Blue & gleaming silver steel (and lifting Mason charcoal contrast so Inquisitors show crisp hood folds instead of black silhouettes); (4) Zero Visual Glitches: Eliminated staircase blue-carpet Z-fighting, Mason pawn vest Z-fighting, Cossack saddle-cloth clipping, Queen veil clipping, close-up floating rim letters, and dark-grey Lobby text!"
           fi

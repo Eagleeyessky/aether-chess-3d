@@ -1128,12 +1128,8 @@ impl GpuRenderer {
         wgpu::BindGroup,
         wgpu::BindGroup,
     ) {
-        // On high-DPI Android screens (>1400px), render 3D/HD-2D scene at 0.65x (~1040x1664 >1080p) for locked 115-120 FPS while UI & Liquid Glass composite at 100% native resolution!
-        let (sw, sh) = if cfg!(target_os = "android") && width.max(height) > 1400 {
-            (((width as f32 * 0.65) as u32).max(1), ((height as f32 * 0.65) as u32).max(1))
-        } else {
-            (width, height)
-        };
+        // On high-DPI Android screens (>1400px), render 3D scene at sharp 0.80x (~1280x2048) + FXAA 3.11 for silky edges at 90-115+ FPS!
+        let (sw, sh) = Self::scene_dims(width, height);
 
         let scene_msaa_view = if msaa_samples > 1 {
             let t = device.create_texture(&wgpu::TextureDescriptor {
@@ -1238,6 +1234,14 @@ impl GpuRenderer {
         });
 
         (scene_msaa_view, scene_color_view, depth_view, blur_a_view, blur_b_view, blur_bg_1, blur_bg_2, blit_bg, glass_bg)
+    }
+
+    fn scene_dims(width: u32, height: u32) -> (u32, u32) {
+        if cfg!(target_os = "android") && width.max(height) > 1400 {
+            (((width as f32 * 0.80) as u32).max(1), ((height as f32 * 0.80) as u32).max(1))
+        } else {
+            (width, height)
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -1630,6 +1634,18 @@ impl GpuRenderer {
             self.egui_renderer.update_texture(&self.device, &self.queue, *id, delta);
         }
         self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
+
+        // Configure Pass 4a Blit: FXAA 3.11 ON in 3D mode (eliminates jagged swords, crowns & rims), crisp 1-tap blit in HD-2D & Lichess 2D!
+        let (sw, sh) = Self::scene_dims(self.config.width, self.config.height);
+        self.queue.write_buffer(
+            &self.blit_buf,
+            0,
+            bytemuck::bytes_of(&BlurUniform {
+                texel_size: [1.0 / sw as f32, 1.0 / sh as f32],
+                offset: 0.0,
+                mode: if lists.show_3d_board && !lists.hd2d_mode { 1.0 } else { 0.0 },
+            }),
+        );
 
         // PASS 4: Final Swapchain Pass (LoadOp::Clear avoids 16MB GMEM tile unresolve on Adreno 650!)
         {

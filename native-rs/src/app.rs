@@ -145,11 +145,11 @@ struct ThemeSpec {
 const THEMES: &[ThemeSpec] = &[
     ThemeSpec {
         name: "Agatha vs Mason",
-        sky_top: [0.06, 0.11, 0.20, 1.0],
-        sky_mid: [0.58, 0.47, 0.36, 1.0],
-        fog: [0.26, 0.28, 0.33, 0.0096],
-        light_tint: [0.98, 0.96, 0.92],
-        dark_tint: [0.94, 0.98, 1.02],
+        sky_top: [0.11, 0.28, 0.58, 1.0],
+        sky_mid: [0.84, 0.75, 0.62, 1.0],
+        fog: [0.52, 0.56, 0.64, 0.0070],
+        light_tint: [1.00, 0.98, 0.94],
+        dark_tint: [0.95, 1.00, 1.04],
     },
     ThemeSpec {
         name: "Songs of Conquest",
@@ -610,16 +610,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.0 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.1 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.0 — Gritty Dark-Stone Citadel ({} Archived)",
+                "Chivalry Chess v8.1 — FXAA High-Poly Sunlit 3D ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.0 — Gritty Medieval Realism Overhaul (120Hz)".to_string()
+            "Chivalry Chess v8.1 — FXAA High-Poly Sunlit Agatha vs Mason (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -4112,8 +4112,12 @@ impl ChivalryApp {
                 );
             }
 
-            // Projected Golden a-h / 1-8 War-Table Rim Coordinates (3D ONLY — HD-2D already has engraved brass plaques!)
-            if self.show_coords_3d && self.visual_mode == VisualMode::Mode3D {
+            // Projected Golden a-h / 1-8 War-Table Rim Coordinates (hide when zoomed low/close so letters never float across warriors!)
+            if self.show_coords_3d
+                && self.visual_mode == VisualMode::Mode3D
+                && self.cam_pitch > 0.45
+                && self.cam_dist > 8.2
+            {
                 let files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
                 let z_edge = if self.orientation == Color::White { 4.30 } else { -4.30 };
                 let x_edge = if self.orientation == Color::White { -4.34 } else { 4.34 };
@@ -6417,7 +6421,11 @@ impl ChivalryApp {
                         ui.add_space(6.0);
                         ui.separator();
                         // B. OFFLINE MODES, LICHESS TV & PUZZLES
-                        ui.label(egui::RichText::new("Offline Time Control & Modes:").strong());
+                        ui.label(
+                            egui::RichText::new("Offline Time Control & Modes:")
+                                .strong()
+                                .color(egui::Color32::from_rgb(248, 214, 122)),
+                        );
                         ui.horizontal(|ui| {
                             for (base, inc, lbl) in [
                                 (0.0f32, 0.0f32, "Unlim"),
@@ -6880,7 +6888,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.0 — Gritty Medieval Realism & Skeletal 3D Warriors")
+            .with_title("Chivalry Chess v8.1 — FXAA High-Poly Sunlit 3D Warriors")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
