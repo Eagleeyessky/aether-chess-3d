@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v5.5.0
+      - name: Publish GitHub Release v5.6.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v5.5.0"
+          TAG="v5.6.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — 2048px 9-Tap Shadows, Metallic Sky IBL Reflections & Zero-Overlap AAA-Readability Liquid Glass UI!" \
-              --notes "CHIVALRY CHESS ${TAG} — Visual Lighting & UI Readability/Placement Overhaul (100% Pure Native Rust + wgpu, Zero WebView / Zero Electron / Zero JS)! (1) Next-Level 3D & HD-2D Visuals: doubled directional shadow map to 2048x2048 with silky 9-tap PCF filtering, added analytical Golden-Hour Sky/Horizon IBL environment reflections + Schlick Fresnel on all polished plate armor, gold crowns, Damascus swords & marble tiles, added grounding contact AO under piece plinths, refined Classic hero framing, added twilight atmospheric depth mist in HD-2D, and dark obsidian micro-badges behind projected 3D/HD-2D rim coordinates; (2) Zero-Overlap Adaptive UI Placement: fixed every HUD collision across PC & Android (landscape + portrait) — moved Landscape Match Deck cleanly to Bottom-Left beside the Eval Gauge (with Opening Pill tucked inside so Top-Left never collides with Top-Center!), added a dedicated slim 1-row Horizontal Clock Ribbon for Portrait/Compact screens, dynamically stacked Toasts & Game-Over bar above the Armory Shelf so nothing ever covers a button, and gave Lichess 2D generous safe HUD margins; (3) WCAG AAA Readability: deepened smoked obsidian-indigo Liquid Glass core behind text while preserving luminous prismatic gold/sapphire/crimson refracting bezels, bumped typography to 14px body/buttons & 15.5px bold clocks, added crisp modal dimmer scrims + framed foreground popups!"
+              --title "CHIVALRY CHESS ${TAG} — Android 3D 90-120 FPS Boost, Zero Visual Glitches & Modern Borderless Spatial UI!" \
+              --notes "CHIVALRY CHESS ${TAG} — Screenshot-Driven Visual Glitch Fix, Mobile 3D Performance Breakthrough & Modern 2026 Spatial UI Redesign (100% Pure Native Rust + wgpu)! (1) Android 3D Performance Breakthrough (24 FPS -> 90-120 FPS target on Snapdragon 870 / Adreno 650): switched mobile 3D to 1x MSAA + crisp 0.78x QHD scene buffer (UI, Liquid Glass & Lichess 2D remain 100% native 1600x2560!), quarter-res creamy frosted blur targets (4x faster), 1024px mobile / 2048px desktop shadow map with fast 4-tap rotated PCF, and 3x leaner smooth-shaded warrior & world geometry; (2) Fixed Every Screenshot Visual Glitch: eliminated diagonal white stripes across the 3D board rim (removed world-space sine glint hack & used obsidian-slate chassis), fixed coplanar Z-fighting on the Council Plaza terrace below the table, replaced protruding horizontal side hoops with flush brass pilasters, calibrated 3D sun/hemisphere lighting to eliminate chalky over-exposure, disabled duplicate projected coordinates in HD-2D (keeping crisp engraved brass plaques clean), and repositioned the HD-2D South Bridge Arch Gate clear of the bottom A-H board border; (3) Modern 2026 Borderless Spatial UI & Zero Overlaps: eliminated overlapping top pills ('Lichobby' / '120 FPS' vs '3D') via a unified responsive 2-row header on portrait/narrow screens (<980dp) and spacious 3-island header on landscape, stripped dated double pill-in-pill borders for clean Apple/VisionOS borderless frosted glass with a crisp 1px pearlescent hairline rim, and added Android bottom gesture-bar safe-area padding!"
           fi

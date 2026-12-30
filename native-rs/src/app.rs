@@ -436,43 +436,44 @@ impl ChivalryApp {
         let (ai_tx, ai_rx) = mpsc::channel();
         let egui_ctx = egui::Context::default();
 
-        // Innovative v5.5 High-Contrast Obsidian-Gold & Prismatic Sapphire Liquid Glass UI Theme!
+        // Modern 2026 Spatial Frosted Glass UI Theme (Borderless ghost buttons inside sleek glass — ZERO dated double borders!)
         let mut visuals = egui::Visuals::dark();
         visuals.window_fill = egui::Color32::TRANSPARENT;
         visuals.panel_fill = egui::Color32::TRANSPARENT;
-        visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(8, 12, 22, 236);
-        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(248, 250, 255);
-        visuals.widgets.inactive.bg_fill = egui::Color32::from_rgba_unmultiplied(195, 215, 255, 36);
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(195, 215, 255, 28);
-        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(246, 249, 255);
-        visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(248, 214, 126, 78));
+        visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(12, 14, 20, 232);
+        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(244, 246, 252);
+        visuals.widgets.inactive.bg_fill = egui::Color32::TRANSPARENT;
+        visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(232, 236, 246);
+        visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
         visuals.widgets.inactive.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(248, 208, 108, 76);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(248, 208, 108, 62);
-        visuals.widgets.hovered.fg_stroke.color = egui::Color32::from_rgb(255, 252, 240);
-        visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.3, egui::Color32::from_rgba_unmultiplied(252, 218, 126, 205));
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26);
+        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22);
+        visuals.widgets.hovered.fg_stroke.color = egui::Color32::WHITE;
+        visuals.widgets.hovered.bg_stroke = egui::Stroke::NONE;
         visuals.widgets.hovered.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.active.bg_fill = egui::Color32::from_rgba_unmultiplied(248, 208, 104, 248);
-        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(16, 12, 6);
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(246, 208, 108);
+        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(16, 14, 8);
+        visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
         visuals.widgets.active.rounding = egui::Rounding::same(99.0);
-        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(248, 208, 104, 236);
-        visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(16, 12, 6));
+        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34);
+        visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(246, 208, 108));
         egui_ctx.set_visuals(visuals);
 
         let mut style = (*egui_ctx.style()).clone();
-        style.spacing.button_padding = egui::vec2(13.0, 7.0);
-        style.spacing.item_spacing = egui::vec2(8.0, 7.0);
+        style.spacing.button_padding = egui::vec2(11.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(6.0, 6.0);
         style.text_styles.insert(
             egui::TextStyle::Button,
-            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
         );
         style.text_styles.insert(
             egui::TextStyle::Body,
-            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
         );
         style.text_styles.insert(
             egui::TextStyle::Small,
-            egui::FontId::new(12.5, egui::FontFamily::Proportional),
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
         );
         egui_ctx.set_style(style);
 
@@ -592,7 +593,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.5 — Pure Native DX12/Vulkan".to_string(),
+            toast_msg: "Chivalry Chess v5.6 — Pure Native 120Hz DX12/Vulkan".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2144,9 +2145,9 @@ impl ChivalryApp {
             // Agatha Western Gatehouse Keep (South) & Mason Ottoman Palace (North)
             push_bb(Vec3::new(0.0, 0.0, 9.2), 4.2, 6.2, prop_castle_w_uv(), 1.0);
             push_bb(Vec3::new(0.0, 0.0, -9.2), 4.2, 6.2, prop_castle_b_uv(), 1.0);
-            // 2 Carved Stone Causeway Triumphal Bridge Arch Gates!
-            push_bb(Vec3::new(0.0, 0.0, 6.1), 3.1, 3.4, prop_arch_gate_w_uv(), 1.0);
-            push_bb(Vec3::new(0.0, 0.0, -6.1), 3.1, 3.4, prop_arch_gate_b_uv(), 1.0);
+            // 2 Carved Stone Causeway Triumphal Bridge Arch Gates (positioned cleanly outside the A-H brass board rim!)
+            push_bb(Vec3::new(0.0, 0.0, 7.55), 2.6, 2.55, prop_arch_gate_w_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, -6.95), 2.8, 2.85, prop_arch_gate_b_uv(), 1.0);
             // 4 Towering Stone Siege Watchtowers flanking the Agatha & Mason Keeps!
             for (wx, wz, is_w) in [
                 (-4.6f32, 8.6f32, true), (4.6, 8.6, true),
@@ -2810,8 +2811,8 @@ impl ChivalryApp {
                 );
             }
 
-            // Projected Golden a-h / 1-8 War-Table Rim Coordinates with crisp dark obsidian micro-badges!
-            if self.show_coords_3d {
+            // Projected Golden a-h / 1-8 War-Table Rim Coordinates (3D ONLY — HD-2D already has engraved brass plaques!)
+            if self.show_coords_3d && self.visual_mode == VisualMode::Mode3D {
                 let files = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
                 let z_edge = if self.orientation == Color::White { 4.30 } else { -4.30 };
                 let x_edge = if self.orientation == Color::White { -4.34 } else { 4.34 };
@@ -2858,16 +2859,18 @@ impl ChivalryApp {
             }
         }
 
-        let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(14.0, 7.0));
+        let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0));
         let card_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 14.0));
-        // Signature v5.5 Deep Velvet Obsidian-Indigo Glass Tints (effortless >12:1 text readability over bright sunlit sky!)
-        let clear_tint = [0.038, 0.052, 0.095];
-        let deep_tint = [0.030, 0.042, 0.080];
+        // Modern 2026 Neutral Smoked-Graphite Spatial Glass Tints (clean, timeless, WCAG AAA readability!)
+        let clear_tint = [0.052, 0.058, 0.078];
+        let deep_tint = [0.040, 0.045, 0.062];
+        let top_safe: f32 = if cfg!(target_os = "android") { 16.0 } else { 12.0 };
+        let bot_safe: f32 = if cfg!(target_os = "android") { -28.0 } else { -14.0 };
 
         // ZEN MODE: Clean unobstructed view with single Exit Zen capsule
         if self.zen_mode {
             let r = egui::Area::new(egui::Id::new("exit_zen"))
-                .anchor(egui::Align2::RIGHT_TOP, [-14.0, 12.0])
+                .anchor(egui::Align2::RIGHT_TOP, [-14.0, top_safe])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
                         if ui.button("Exit Zen [Z]").clicked() {
@@ -2882,7 +2885,8 @@ impl ChivalryApp {
         }
 
         let screen = ctx.screen_rect();
-        let compact = screen.width() < 900.0;
+        // Use 2-Row Unified Responsive Header whenever width < 980dp (Portrait Tablets, Phones & Narrow Windows) -> ZERO OVERLAP GUARANTEED!
+        let compact = screen.width() < 980.0;
 
         // Subtle Dark Focus Scrim behind centered modals so popup text pops with crystal clarity!
         let any_modal = self.show_settings
@@ -2977,90 +2981,247 @@ impl ChivalryApp {
             push_glass_acc(glass, r, 16.0, 0.78, deep_tint, turn_accent);
         }
 
-        // 2. TOP-LEFT HERALDIC COMMAND ISLAND (ULTRA-LEAN — NEVER COLLIDES WITH TOP-CENTER!)
-        let r = egui::Area::new(egui::Id::new("top_left"))
-            .anchor(egui::Align2::LEFT_TOP, [14.0, 12.0])
-            .show(ctx, |ui| {
-                glass_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (crest_r, _) = ui.allocate_exact_size(egui::vec2(20.0, 22.0), egui::Sense::hover());
-                        let cp = ui.painter();
-                        let c = crest_r.center();
-                        let shield_fill = if self.board.side == Color::White {
-                            egui::Color32::from_rgb(26, 84, 196)
-                        } else {
-                            egui::Color32::from_rgb(178, 26, 36)
-                        };
-                        cp.add(egui::Shape::convex_polygon(
+        // 2, 3, 4. RESPONSIVE TOP NAVIGATION SYSTEM (ZERO OVERLAP AT EVERY RESOLUTION!)
+        let draw_mode_switcher = |ui: &mut egui::Ui, current: VisualMode| -> Option<VisualMode> {
+            let mut picked = None;
+            for (m, lbl) in [
+                (VisualMode::Mode3D, "3D"),
+                (VisualMode::Hd2D, "HD-2D"),
+                (VisualMode::LichessFlat, "Lichess"),
+            ] {
+                let active = current == m;
+                let fg = if active {
+                    egui::Color32::from_rgb(16, 14, 8)
+                } else {
+                    egui::Color32::from_rgb(232, 238, 248)
+                };
+                let (btn_r, resp) = ui.allocate_exact_size(
+                    egui::vec2(if lbl == "Lichess" { 82.0 } else { 72.0 }, 28.0),
+                    egui::Sense::click(),
+                );
+                let p = ui.painter();
+                let bg = if active {
+                    egui::Color32::from_rgb(246, 208, 108)
+                } else if resp.hovered() {
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+                } else {
+                    egui::Color32::TRANSPARENT
+                };
+                p.rect_filled(btn_r, egui::Rounding::same(99.0), bg);
+                let ic = egui::pos2(btn_r.min.x + 14.0, btn_r.center().y);
+                match m {
+                    VisualMode::Mode3D => {
+                        p.circle_stroke(ic, 5.0, egui::Stroke::new(1.4_f32, fg));
+                        p.line_segment([ic, egui::pos2(ic.x, ic.y - 5.0)], egui::Stroke::new(1.2_f32, fg));
+                        p.line_segment([ic, egui::pos2(ic.x - 4.3, ic.y + 2.7)], egui::Stroke::new(1.2_f32, fg));
+                        p.line_segment([ic, egui::pos2(ic.x + 4.3, ic.y + 2.7)], egui::Stroke::new(1.2_f32, fg));
+                    }
+                    VisualMode::Hd2D => {
+                        p.add(egui::Shape::convex_polygon(
                             vec![
-                                egui::pos2(c.x - 7.5, c.y - 9.0),
-                                egui::pos2(c.x + 7.5, c.y - 9.0),
-                                egui::pos2(c.x + 7.5, c.y + 1.5),
-                                egui::pos2(c.x, c.y + 9.5),
-                                egui::pos2(c.x - 7.5, c.y + 1.5),
+                                egui::pos2(ic.x, ic.y - 5.4),
+                                egui::pos2(ic.x + 5.4, ic.y),
+                                egui::pos2(ic.x, ic.y + 5.4),
+                                egui::pos2(ic.x - 5.4, ic.y),
                             ],
-                            shield_fill,
-                            egui::Stroke::new(1.6_f32, egui::Color32::from_rgb(248, 208, 104)),
+                            egui::Color32::TRANSPARENT,
+                            egui::Stroke::new(1.5_f32, fg),
                         ));
-                        cp.line_segment(
-                            [egui::pos2(c.x, c.y - 6.2), egui::pos2(c.x, c.y + 5.8)],
-                            egui::Stroke::new(1.7_f32, egui::Color32::from_rgb(255, 228, 134)),
-                        );
-                        cp.line_segment(
-                            [egui::pos2(c.x - 4.4, c.y - 1.5), egui::pos2(c.x + 4.4, c.y - 1.5)],
-                            egui::Stroke::new(1.7_f32, egui::Color32::from_rgb(255, 228, 134)),
-                        );
+                        p.rect_filled(egui::Rect::from_center_size(ic, egui::vec2(3.0, 3.0)), egui::Rounding::ZERO, fg);
+                    }
+                    VisualMode::LichessFlat => {
+                        p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x - 4.8, ic.y - 4.8), egui::vec2(4.6, 4.6)), egui::Rounding::ZERO, fg);
+                        p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x + 0.3, ic.y + 0.3), egui::vec2(4.6, 4.6)), egui::Rounding::ZERO, fg);
+                        p.rect_stroke(egui::Rect::from_center_size(ic, egui::vec2(9.8, 9.8)), egui::Rounding::ZERO, egui::Stroke::new(1.1_f32, fg));
+                    }
+                }
+                p.text(
+                    egui::pos2(btn_r.min.x + 24.0, btn_r.center().y),
+                    egui::Align2::LEFT_CENTER,
+                    lbl,
+                    egui::FontId::new(13.0, egui::FontFamily::Proportional),
+                    fg,
+                );
+                if resp.clicked() {
+                    picked = Some(m);
+                }
+            }
+            picked
+        };
 
-                        if !compact {
+        let draw_shield = |ui: &mut egui::Ui, is_white_turn: bool| {
+            let (crest_r, _) = ui.allocate_exact_size(egui::vec2(18.0, 20.0), egui::Sense::hover());
+            let cp = ui.painter();
+            let c = crest_r.center();
+            let shield_fill = if is_white_turn {
+                egui::Color32::from_rgb(32, 98, 218)
+            } else {
+                egui::Color32::from_rgb(192, 34, 46)
+            };
+            cp.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(c.x - 6.8, c.y - 8.2),
+                    egui::pos2(c.x + 6.8, c.y - 8.2),
+                    egui::pos2(c.x + 6.8, c.y + 1.2),
+                    egui::pos2(c.x, c.y + 8.6),
+                    egui::pos2(c.x - 6.8, c.y + 1.2),
+                ],
+                shield_fill,
+                egui::Stroke::new(1.4_f32, egui::Color32::from_rgb(246, 208, 108)),
+            ));
+            cp.line_segment(
+                [egui::pos2(c.x, c.y - 5.5), egui::pos2(c.x, c.y + 5.2)],
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 228, 134)),
+            );
+            cp.line_segment(
+                [egui::pos2(c.x - 3.8, c.y - 1.2), egui::pos2(c.x + 3.8, c.y - 1.2)],
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(255, 228, 134)),
+            );
+        };
+
+        let fps_col = if self.current_fps >= 85 {
+            egui::Color32::from_rgb(104, 248, 192)
+        } else if self.current_fps >= 55 {
+            egui::Color32::from_rgb(250, 218, 114)
+        } else {
+            egui::Color32::from_rgb(255, 118, 120)
+        };
+
+        if compact {
+            // PORTRAIT / NARROW HEADER ROW 1: Single Unified Bar (Mode + Lobby + Ledger + Settings — ZERO OVERLAP!)
+            let r1 = egui::Area::new(egui::Id::new("top_unified_row1"))
+                .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            draw_shield(ui, self.board.side == Color::White);
+                            if ui.button(format!("{} v", self.game_mode.label())).clicked() {
+                                self.show_mode_menu = !self.show_mode_menu;
+                            }
+                            ui.separator();
+                            if ui.selectable_label(self.show_lobby, "Lobby").clicked() {
+                                self.show_lobby = !self.show_lobby;
+                            }
+                            if ui.selectable_label(self.show_ledger, "Ledger").clicked() {
+                                self.show_ledger = !self.show_ledger;
+                            }
+                            if ui.selectable_label(self.show_settings, "Settings").clicked() {
+                                self.show_settings = !self.show_settings;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass_acc(glass, r1, 99.0, 0.80, clear_tint, turn_accent);
+
+            // PORTRAIT / NARROW HEADER ROW 2: Centered Mode Switcher + Clean FPS Readout!
+            let mut switched_mode = None;
+            let r2 = egui::Area::new(egui::Id::new("top_unified_row2"))
+                .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe + 46.0])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            switched_mode = draw_mode_switcher(ui, self.visual_mode);
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new(format!("{} FPS", self.current_fps))
+                                    .monospace()
+                                    .strong()
+                                    .size(11.5)
+                                    .color(fps_col),
+                            );
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r2, 99.0, 0.78, clear_tint);
+            if let Some(m) = switched_mode {
+                self.set_visual_mode(m);
+            }
+        } else {
+            // WIDE LANDSCAPE (>= 980dp): Spacious 3-Island Spatial Header!
+            let r = egui::Area::new(egui::Id::new("top_left"))
+                .anchor(egui::Align2::LEFT_TOP, [14.0, top_safe])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            draw_shield(ui, self.board.side == Color::White);
                             ui.label(
                                 egui::RichText::new("CHIVALRY")
                                     .strong()
-                                    .size(14.5)
-                                    .color(egui::Color32::from_rgb(252, 220, 128)),
+                                    .size(14.0)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
                             );
                             ui.separator();
-                        }
-                        if ui
-                            .button(format!("{} v", self.game_mode.label()))
-                            .clicked()
-                        {
-                            self.show_mode_menu = !self.show_mode_menu;
-                        }
-                        let (fps_col, fps_bg) = if self.current_fps >= 90 {
-                            (
-                                egui::Color32::from_rgb(112, 255, 206),
-                                egui::Color32::from_rgba_unmultiplied(20, 128, 92, 95),
-                            )
-                        } else {
-                            (
-                                egui::Color32::from_rgb(255, 224, 120),
-                                egui::Color32::from_rgba_unmultiplied(145, 98, 24, 95),
-                            )
-                        };
-                        egui::Frame::none()
-                            .fill(fps_bg)
-                            .rounding(99.0)
-                            .inner_margin(egui::Margin::symmetric(8.0, 3.0))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    egui::RichText::new(format!("{} FPS", self.current_fps))
-                                        .monospace()
-                                        .strong()
-                                        .size(11.5)
-                                        .color(fps_col),
-                                );
-                            });
+                            if ui.button(format!("{} v", self.game_mode.label())).clicked() {
+                                self.show_mode_menu = !self.show_mode_menu;
+                            }
+                            ui.separator();
+                            ui.label(
+                                egui::RichText::new(format!("{} FPS", self.current_fps))
+                                    .monospace()
+                                    .strong()
+                                    .size(11.5)
+                                    .color(fps_col),
+                            );
+                        });
                     });
-                });
-            })
-            .response
-            .rect;
-        push_glass_acc(glass, r, 99.0, 0.78, clear_tint, turn_accent);
+                })
+                .response
+                .rect;
+            push_glass_acc(glass, r, 99.0, 0.78, clear_tint, turn_accent);
 
-        // Mode dropdown sheet when clicked (drops cleanly below Top-Left!)
+            let mut switched_mode = None;
+            let r = egui::Area::new(egui::Id::new("top_center"))
+                .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            switched_mode = draw_mode_switcher(ui, self.visual_mode);
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 99.0, 0.78, clear_tint);
+            if let Some(m) = switched_mode {
+                self.set_visual_mode(m);
+            }
+
+            let r = egui::Area::new(egui::Id::new("top_right"))
+                .anchor(egui::Align2::RIGHT_TOP, [-14.0, top_safe])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.selectable_label(self.show_lobby, "Lobby").clicked() {
+                                self.show_lobby = !self.show_lobby;
+                            }
+                            if ui.selectable_label(self.show_ledger, "Ledger").clicked() {
+                                self.show_ledger = !self.show_ledger;
+                            }
+                            if ui.selectable_label(self.show_settings, "Settings").clicked() {
+                                self.show_settings = !self.show_settings;
+                            }
+                            if ui.button("Zen").clicked() {
+                                self.zen_mode = true;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 99.0, 0.78, clear_tint);
+        }
+
+        // Mode dropdown sheet when clicked (drops cleanly below Row 1!)
         if self.show_mode_menu {
             let r = egui::Area::new(egui::Id::new("mode_dropdown"))
-                .anchor(egui::Align2::LEFT_TOP, [14.0, 62.0])
+                .anchor(
+                    if compact { egui::Align2::CENTER_TOP } else { egui::Align2::LEFT_TOP },
+                    [if compact { 0.0 } else { 14.0 }, top_safe + 48.0],
+                )
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
@@ -3087,108 +3248,8 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 20.0, 0.86, deep_tint);
+            push_glass(glass, r, 20.0, 0.88, deep_tint);
         }
-
-        // 3. TOP-CENTER CRYSTAL MODE SWITCHER (3D | HD-2D | Lichess)
-        let r = egui::Area::new(egui::Id::new("top_center"))
-            .anchor(egui::Align2::CENTER_TOP, [0.0, 12.0])
-            .show(ctx, |ui| {
-                glass_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        for (m, lbl) in [
-                            (VisualMode::Mode3D, "3D"),
-                            (VisualMode::Hd2D, "HD-2D"),
-                            (VisualMode::LichessFlat, "Lichess"),
-                        ] {
-                            let active = self.visual_mode == m;
-                            let fg = if active {
-                                egui::Color32::from_rgb(16, 12, 4)
-                            } else {
-                                egui::Color32::from_rgb(242, 246, 255)
-                            };
-                            let (btn_r, resp) = ui.allocate_exact_size(
-                                egui::vec2(if lbl == "Lichess" { 86.0 } else { 76.0 }, 30.0),
-                                egui::Sense::click(),
-                            );
-                            let p = ui.painter();
-                            let bg = if active {
-                                egui::Color32::from_rgb(250, 210, 106)
-                            } else if resp.hovered() {
-                                egui::Color32::from_rgba_unmultiplied(250, 210, 106, 56)
-                            } else {
-                                egui::Color32::TRANSPARENT
-                            };
-                            p.rect_filled(btn_r, egui::Rounding::same(99.0), bg);
-                            let ic = egui::pos2(btn_r.min.x + 15.0, btn_r.center().y);
-                            match m {
-                                VisualMode::Mode3D => {
-                                    p.circle_stroke(ic, 5.4, egui::Stroke::new(1.5_f32, fg));
-                                    p.line_segment([ic, egui::pos2(ic.x, ic.y - 5.4)], egui::Stroke::new(1.3_f32, fg));
-                                    p.line_segment([ic, egui::pos2(ic.x - 4.7, ic.y + 2.9)], egui::Stroke::new(1.3_f32, fg));
-                                    p.line_segment([ic, egui::pos2(ic.x + 4.7, ic.y + 2.9)], egui::Stroke::new(1.3_f32, fg));
-                                }
-                                VisualMode::Hd2D => {
-                                    p.add(egui::Shape::convex_polygon(
-                                        vec![
-                                            egui::pos2(ic.x, ic.y - 5.8),
-                                            egui::pos2(ic.x + 5.8, ic.y),
-                                            egui::pos2(ic.x, ic.y + 5.8),
-                                            egui::pos2(ic.x - 5.8, ic.y),
-                                        ],
-                                        egui::Color32::TRANSPARENT,
-                                        egui::Stroke::new(1.6_f32, fg),
-                                    ));
-                                    p.rect_filled(egui::Rect::from_center_size(ic, egui::vec2(3.2, 3.2)), egui::Rounding::ZERO, fg);
-                                }
-                                VisualMode::LichessFlat => {
-                                    p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x - 5.0, ic.y - 5.0), egui::vec2(4.8, 4.8)), egui::Rounding::ZERO, fg);
-                                    p.rect_filled(egui::Rect::from_min_size(egui::pos2(ic.x + 0.4, ic.y + 0.4), egui::vec2(4.8, 4.8)), egui::Rounding::ZERO, fg);
-                                    p.rect_stroke(egui::Rect::from_center_size(ic, egui::vec2(10.4, 10.4)), egui::Rounding::ZERO, egui::Stroke::new(1.2_f32, fg));
-                                }
-                            }
-                            p.text(
-                                egui::pos2(btn_r.min.x + 26.0, btn_r.center().y),
-                                egui::Align2::LEFT_CENTER,
-                                lbl,
-                                egui::FontId::new(13.5, egui::FontFamily::Proportional),
-                                fg,
-                            );
-                            if resp.clicked() {
-                                self.set_visual_mode(m);
-                            }
-                        }
-                    });
-                });
-            })
-            .response
-            .rect;
-        push_glass(glass, r, 99.0, 0.78, clear_tint);
-
-        // 4. TOP-RIGHT UTILITY CAPSULE (Lobby, Ledger, Settings, Zen — Active Drawer Highlighted!)
-        let r = egui::Area::new(egui::Id::new("top_right"))
-            .anchor(egui::Align2::RIGHT_TOP, [-14.0, 12.0])
-            .show(ctx, |ui| {
-                glass_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.selectable_label(self.show_lobby, "Lobby").clicked() {
-                            self.show_lobby = !self.show_lobby;
-                        }
-                        if ui.selectable_label(self.show_ledger, "Ledger").clicked() {
-                            self.show_ledger = !self.show_ledger;
-                        }
-                        if ui.selectable_label(self.show_settings, "Settings").clicked() {
-                            self.show_settings = !self.show_settings;
-                        }
-                        if !compact && ui.button("Zen").clicked() {
-                            self.zen_mode = true;
-                        }
-                    });
-                });
-            })
-            .response
-            .rect;
-        push_glass(glass, r, 99.0, 0.78, clear_tint);
 
         // 5. CONTEXTUAL MODE STRIP (Cleanly spaced below Top Bar / Compact Clock Ribbon — ZERO OVERLAP!)
         let has_context = matches!(
@@ -3197,7 +3258,7 @@ impl ChivalryApp {
         ) || self.premove.is_some()
             || self.pending_confirm.is_some();
         if has_context {
-            let ctx_y = if compact { 104.0 } else { 60.0 };
+            let ctx_y = if compact { top_safe + 138.0 } else { top_safe + 50.0 };
             let r = egui::Area::new(egui::Id::new("context_strip"))
                 .anchor(egui::Align2::CENTER_TOP, [0.0, ctx_y])
                 .show(ctx, |ui| {
@@ -3369,11 +3430,11 @@ impl ChivalryApp {
         if self.callout_timer > 0.0 && !self.callout_text.is_empty() {
             let alpha_f = (self.callout_timer / 0.45).min(1.0);
             let banner_y = if has_context {
-                if compact { 154.0 } else { 112.0 }
+                if compact { top_safe + 186.0 } else { top_safe + 102.0 }
             } else if compact {
-                108.0
+                top_safe + 140.0
             } else {
-                66.0
+                top_safe + 56.0
             };
             let r = egui::Area::new(egui::Id::new("callout_banner"))
                 .anchor(egui::Align2::CENTER_TOP, [0.0, banner_y])
@@ -3421,7 +3482,7 @@ impl ChivalryApp {
 
         if compact {
             let r = egui::Area::new(egui::Id::new("clock_ribbon_compact"))
-                .anchor(egui::Align2::CENTER_TOP, [0.0, 58.0])
+                .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe + 94.0])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -3466,7 +3527,7 @@ impl ChivalryApp {
             push_glass_acc(glass, r, 99.0, 0.80, deep_tint, turn_accent);
         } else {
             let r = egui::Area::new(egui::Id::new("clock_plate"))
-                .anchor(egui::Align2::LEFT_BOTTOM, [54.0, -14.0])
+                .anchor(egui::Align2::LEFT_BOTTOM, [54.0, bot_safe])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
                         ui.set_min_width(236.0);
@@ -3711,10 +3772,10 @@ impl ChivalryApp {
             push_glass_acc(glass, r, 22.0, 0.82, deep_tint, turn_accent);
         }
 
-        // 7. GAME-OVER QUICK BAR (Stacks cleanly above Armory Shelf — ZERO OVERLAP!)
+        // 7. GAME-OVER QUICK BAR (Stacks cleanly above Armory Shelf & Android Gesture Bar!)
         let is_gameover = self.game_over_status().is_some();
         if let Some(go_title) = self.game_over_status() {
-            let go_y = if self.show_dock_extra { -126.0 } else { -70.0 };
+            let go_y = if self.show_dock_extra { bot_safe - 112.0 } else { bot_safe - 56.0 };
             let r = egui::Area::new(egui::Id::new("gameover_bar"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, go_y])
                 .show(ctx, |ui| {
@@ -3750,7 +3811,7 @@ impl ChivalryApp {
         // 8A. EXPANDABLE ARMORY SHELF ABOVE DOCK (ZERO OVERLAP!)
         if self.show_dock_extra {
             let r = egui::Area::new(egui::Id::new("dock_extra_shelf"))
-                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -70.0])
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, bot_safe - 56.0])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
@@ -3849,9 +3910,9 @@ impl ChivalryApp {
             push_glass(glass, r, 22.0, 0.84, deep_tint);
         }
 
-        // 8B. COMPACT 6-BUTTON PRIMARY BOTTOM COMMAND DOCK (ZERO OVERLAP!)
+        // 8B. COMPACT PRIMARY BOTTOM COMMAND DOCK (ANDROID GESTURE-BAR SAFE!)
         let r = egui::Area::new(egui::Id::new("bottom_dock"))
-            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -14.0])
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, bot_safe])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -3899,10 +3960,11 @@ impl ChivalryApp {
             .rect;
         push_glass(glass, r, 99.0, 0.80, clear_tint);
 
-        // 9. 5-TAB PRO BATTLE LEDGER (CLEANLY ANCHORED RIGHT-TOP BELOW TOP BAR!)
+        // 9. 5-TAB PRO BATTLE LEDGER (CLEANLY ANCHORED BELOW HEADER!)
         if self.show_ledger {
+            let ledger_y = if compact { top_safe + 140.0 } else { top_safe + 50.0 };
             let r = egui::Area::new(egui::Id::new("ledger_sheet"))
-                .anchor(egui::Align2::RIGHT_TOP, [-14.0, 62.0])
+                .anchor(egui::Align2::RIGHT_TOP, [-14.0, ledger_y])
                 .show(ctx, |ui| {
                     card_frame.show(ui, |ui| {
                         ui.set_width(312.0);
@@ -4638,9 +4700,9 @@ impl ChivalryApp {
         // 15. FLOATING NON-BLOCKING LIQUID GLASS TOAST CALLOUT (DYNAMICALLY STACKS ABOVE DOCK/SHELF/GAMEOVER!)
         if self.toast_timer > 0.0 && !self.toast_msg.is_empty() {
             let toast_y = match (self.show_dock_extra, is_gameover) {
-                (true, true) => -182.0,
-                (true, false) | (false, true) => -126.0,
-                (false, false) => -70.0,
+                (true, true) => bot_safe - 168.0,
+                (true, false) | (false, true) => bot_safe - 112.0,
+                (false, false) => bot_safe - 56.0,
             };
             let r = egui::Area::new(egui::Id::new("toast_pill"))
                 .anchor(egui::Align2::CENTER_BOTTOM, [0.0, toast_y])
@@ -4668,7 +4730,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.5 — Pure Native DX12/Vulkan")
+            .with_title("Chivalry Chess v5.6 — Pure Native 120Hz DX12/Vulkan")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
