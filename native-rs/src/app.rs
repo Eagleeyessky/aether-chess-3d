@@ -145,11 +145,11 @@ struct ThemeSpec {
 const THEMES: &[ThemeSpec] = &[
     ThemeSpec {
         name: "Agatha vs Mason",
-        sky_top: [0.09, 0.26, 0.60, 1.0],
-        sky_mid: [0.84, 0.73, 0.58, 1.0],
-        fog: [0.48, 0.54, 0.66, 0.0072],
-        light_tint: [1.01, 0.98, 0.93],
-        dark_tint: [0.96, 1.02, 1.04],
+        sky_top: [0.06, 0.11, 0.20, 1.0],
+        sky_mid: [0.58, 0.47, 0.36, 1.0],
+        fog: [0.26, 0.28, 0.33, 0.0096],
+        light_tint: [0.98, 0.96, 0.92],
+        dark_tint: [0.94, 0.98, 1.02],
     },
     ThemeSpec {
         name: "Songs of Conquest",
@@ -610,16 +610,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v7.5 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.0 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v7.5 — Articulated 3D Warriors ({} Archived)",
+                "Chivalry Chess v8.0 — Gritty Dark-Stone Citadel ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v7.5 — Hardware GPU Skeletal 3D Warriors (120Hz)".to_string()
+            "Chivalry Chess v8.0 — Gritty Medieval Realism Overhaul (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -6880,7 +6880,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v7.5 — Hardware GPU Skeletal 3D Warriors")
+            .with_title("Chivalry Chess v8.0 — Gritty Medieval Realism & Skeletal 3D Warriors")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

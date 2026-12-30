@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v7.5.0
+      - name: Publish GitHub Release v8.0.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v7.5.0"
+          TAG="v8.0.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — HARDWARE GPU 8-BONE SKELETAL 3D WARRIORS (Articulated Limbs, Cleave Strikes, Warhorse Gallop & Spinning Chariot Wheels!)" \
-              --notes "CHIVALRY CHESS ${TAG} — HARDWARE GPU 8-BONE SKELETAL 3D WARRIORS (100% Pure Native Rust + wgpu 120Hz)! Every Agatha & Mason 3D unit now runs a true 8-bone hardware vertex-skinned rig directly in WGSL (both PBR and Shadow passes) with ZERO extra draw calls so Android 120Hz & PC DX12 stay buttery smooth: (1) 8-Bone Articulated Skeleton (Root, Torso, Head, Left Leg, Right Leg, Left Shield Arm, Right Weapon Arm, Chariot Wheels): Each vertex encodes its bone ID and exact 3D joint pivot in local space, with hierarchical torso follow-through so shoulders, arms & heads stay locked to cuirasses during lunges; (2) Living Battlefield Idle & Interactive States: Asynchronous chest breathing, alert battlefield head-scanning, heroic weapon-salute flourish when selected/picked up, frantic shield-guard panic when a King is in Check, and triumphant army-wide weapon salute on Checkmate; (3) Articulated Movement & Combat Choreography: Alternating armored warrior strides synchronized to Square-by-Square and March animations, true diagonal equine gallop legs + bobbing neck/head on Destrier & Cossack Warhorses, physically accurate spinning 8-spoked bronze wheels & axle scythes on the Mason War-Chariot, defensive shield-wall brace by targeted defenders, and a full-body overhead wind-up -> downward torso-twisting Chivalry cleave timed to the exact capture impact frame + charge-boosted GPU cloth wind!"
+              --title "CHIVALRY CHESS ${TAG} — GRITTY MEDIEVAL REALISM OVERHAUL (Heroic Proportions, Realistic Materials & Dark-Stone Siege Citadel!)" \
+              --notes "CHIVALRY CHESS ${TAG} — GRITTY MEDIEVAL REALISM OVERHAUL (100% Pure Native Rust + wgpu 120Hz)! Complete visual transformation eliminating every comical/toy-like element spotted in close-up testing while maintaining locked 115-120 FPS on Android & PC: (1) Heroic Seated Warrior Proportions (ZERO Stick Figures or Bobbleheads): Muscular armored cuisses, greaves & chainmail skirts bridging waist-to-thighs, thicker armored arms & gauntlets, high steel gorget collars & contoured ermine/sable mantles eliminating floating donut collars and pencil necks, tighter realistic crowns & Ottoman Chichak turban-helmet, sleek burgundy Khatun Boqta, and ZERO glowing neon-cyan marbles or lightsaber blades; (2) Gritty Chivalry II Material Palette & Lighting: Deep Royal Prussian Navy, Burnished Antique Gold, Brushed Gothic Steel, Dried-Blood Burgundy Crimson, Tarnished War-Bronze, woven vertical cloth pleats on cloaks, and moody overcast golden-hour siege lighting with realistic filmic ACES grading; (3) Atmospheric Dark-Stone Siege Citadel World: Removed all comical green-ball flowerpots & bowling-pin statues on yellow blocks — replaced with 8 wrought-iron medieval standing fire-braziers, 8 carved Gothic stone lantern obelisks, weathered dark-limestone courtyard paving (no highlighter-yellow highway stripes), deep alpine slate river moat, weathered slate & oxblood castle roofs, and multi-tier dark Nordic pine forests!"
           fi
