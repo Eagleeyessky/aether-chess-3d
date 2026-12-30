@@ -1569,6 +1569,28 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         for mx in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
             m.add_box(Vec3::new(0.30, 0.32, 0.34), tr(mx, 2.80, gz), stone);
         }
+        // Monumental Faction Heraldic Shield & Twin GPU-Wind Gatehouse Banners facing the Chessboard!
+        let is_ag = sz > 0.0;
+        let face_yaw = if is_ag { PI } else { 0.0 };
+        m.add_heater_shield(
+            0.78,
+            1.45,
+            tf(Vec3::new(0.0, 2.02, gz - sz * 1.02), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
+            if is_ag { agatha_roof } else { mason_roof },
+            gold,
+            if is_ag { crystal } else { ember_forge },
+        );
+        for sx in [-3.45f32, 3.45] {
+            m.add_flowing_cloak(
+                0.76,
+                0.56,
+                1.85,
+                0.04,
+                !is_ag,
+                tf(Vec3::new(sx, 2.15, gz - sz * 1.08), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
+                if is_ag { banner_w } else { banner_b },
+            );
+        }
     }
     // Medieval Timber Watermill House & Stone Dock along the East River Moat (Wheel spins live as animated PBR prop!)
     m.add_box(Vec3::new(2.2, 1.8, 1.8), tr(21.2, -1.3, 9.6), stone);

@@ -891,6 +891,8 @@ fn draw_white_king(p: &mut RgbaImage, pal: &Pal, f: usize) {
     p.cyl_bar(cx - 9, 17 + bob, 18, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
     p.rect(cx - 2, 3 + bob, 4, 14, pal.gold_hi);
     p.rect(cx - 6, 6 + bob, 12, 4, pal.gold_hi);
+    p.hline(cx - 5, 6 + bob, 10, pal.spec);
+    p.vline(cx - 1, 3 + bob, 12, pal.gold_s);
     draw_gem(p, cx, 7 + bob, 1, pal, f & 1);
 
     let sw_x = if is_m { cx + 15 + stride } else { cx };
@@ -936,10 +938,12 @@ fn draw_black_king(p: &mut RgbaImage, pal: &Pal, f: usize) {
         if y == 19 + bob || y == 23 + bob { p.hline(cx - hw + 2, y, hw * 2 - 4, pal.cloth_h); }
     }
     p.rect(cx - 5, 10 + bob, 10, 4, pal.cloth_h);
+    p.hline(cx - 4, 10 + bob, 8, pal.gold_s); // Gleaming Ottoman Sultan crown band!
     draw_gem(p, cx, 17 + bob, 3, pal, f & 1);
     let pf = if f == 1 || f == 3 { 2 } else if f == 2 { -1 } else { 0 };
     p.rect(cx - 1 + pf, 2 + bob, 4, 8, pal.spec);
     p.rect(cx + 1 + pf, 4 + bob, 3, 6, pal.gold_s);
+    p.px(cx + pf, 1 + bob, pal.spec);
 
     let sw_lift = if is_m { if stride > 0 { -5 } else { -2 } } else { 0 };
     for i in 0..33i32 {

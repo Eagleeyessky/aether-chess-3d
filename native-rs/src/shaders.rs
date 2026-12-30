@@ -69,18 +69,26 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         var center_c = vec3<f32>(0.056, 0.072, 0.108);
         var edge_c   = vec3<f32>(0.014, 0.019, 0.032);
         var accent_c = vec3<f32>(0.98, 0.78, 0.38);
-        if (tid == 1.0 || tid == 4.0) {
-            center_c = vec3<f32>(0.082, 0.062, 0.044);
-            edge_c   = vec3<f32>(0.022, 0.016, 0.012);
+        if (tid == 1.0) {
+            // Tournament Walnut — Warm Mahogany Grandmaster Study
+            center_c = vec3<f32>(0.088, 0.062, 0.042);
+            edge_c   = vec3<f32>(0.024, 0.016, 0.011);
             accent_c = vec3<f32>(1.0, 0.80, 0.42);
         } else if (tid == 2.0) {
-            center_c = vec3<f32>(0.038, 0.076, 0.064);
-            edge_c   = vec3<f32>(0.010, 0.024, 0.022);
-            accent_c = vec3<f32>(0.34, 0.90, 0.72);
+            // Championship Emerald — Deep Forest-Emerald Study
+            center_c = vec3<f32>(0.034, 0.078, 0.058);
+            edge_c   = vec3<f32>(0.009, 0.024, 0.019);
+            accent_c = vec3<f32>(0.38, 0.92, 0.68);
         } else if (tid == 3.0) {
-            center_c = vec3<f32>(0.068, 0.048, 0.092);
-            edge_c   = vec3<f32>(0.018, 0.012, 0.028);
-            accent_c = vec3<f32>(0.82, 0.56, 1.0);
+            // Lichess Blue-Steel — Crisp Nordic Slate-Blue Broadcast Hall
+            center_c = vec3<f32>(0.046, 0.066, 0.104);
+            edge_c   = vec3<f32>(0.012, 0.018, 0.034);
+            accent_c = vec3<f32>(0.54, 0.78, 1.0);
+        } else if (tid == 4.0) {
+            // Royal Obsidian-Gold — Velvet Charcoal & Burnished Champagne
+            center_c = vec3<f32>(0.058, 0.052, 0.064);
+            edge_c   = vec3<f32>(0.014, 0.012, 0.018);
+            accent_c = vec3<f32>(0.98, 0.78, 0.34);
         }
         var bg = mix(center_c, edge_c, clamp(r * 0.86, 0.0, 1.0));
         // Fine brushed architectural study-desk grain + subtle concentric heraldic compass watermark!
@@ -126,6 +134,26 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             let tw = 0.55 + 0.45 * sin(t * 3.2 + sh * 90.0);
             bg += vec3<f32>(0.95, 0.92, 0.75) * tw * 0.65;
         }
+        // Painterly Pixel-Stepped Twilight Crescent Moon & Soft Halo in upper-right sky!
+        let m_uv = vec2<f32>(in.ndc.x * u.params.z, in.ndc.y);
+        let moon_c = vec2<f32>(0.58 * u.params.z, 0.70);
+        let md = length(m_uv - moon_c);
+        let moon_cut = length(m_uv - (moon_c + vec2<f32>(0.034, 0.022)));
+        let moon_halo = exp(-md * 7.5) * 0.16;
+        bg += vec3<f32>(0.76, 0.88, 0.95) * moon_halo;
+        if (md < 0.068 && moon_cut > 0.056) {
+            bg = mix(bg, vec3<f32>(0.98, 0.95, 0.80), 0.92);
+        }
+        // Layered Pixel-Stepped Distant Mountain & Pine-Ridge Silhouette backlit by Golden Dusk!
+        let rx = floor(in.ndc.x * 96.0) / 96.0;
+        let ridge_far = 0.56 + sin(rx * 5.2 + 0.6) * 0.045 + cos(rx * 11.4) * 0.022;
+        let ridge_near = 0.51 + sin(rx * 8.4 - 1.2) * 0.032 + abs(sin(rx * 28.0)) * 0.014;
+        if (y < ridge_far && y > 0.42) {
+            bg = mix(bg, vec3<f32>(0.036, 0.088, 0.095), 0.58);
+        }
+        if (y < ridge_near && y > 0.36) {
+            bg = mix(bg, vec3<f32>(0.020, 0.052, 0.054), 0.74);
+        }
         return vec4<f32>(bg, 1.0);
     }
     let far_p = u.inv_view_proj * vec4<f32>(in.ndc, 0.95, 1.0);
@@ -166,6 +194,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let cloud_shadow = mix(vec3<f32>(0.36, 0.42, 0.56), cloud_lit, smoothstep(0.45, 0.78, n));
         col = mix(col, cloud_shadow, cloud * 0.60);
     }
+    // Warm Painterly Golden-Hour Alpine Horizon Mist Band softening distant mountain peaks into the sunlit sky!
+    let hor_mist = exp(-abs(dir.y - 0.03) * 16.0) * (0.20 + 0.24 * pow(sdot, 2.0));
+    col += mix(horizon, sun_tint, 0.45) * hor_mist;
 
     return vec4<f32>(col, 1.0);
 }
@@ -585,10 +616,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let piece_base_ao = mix(1.0, mix(0.66, 1.0, smoothstep(0.03, 0.32, in.world_pos.y)), on_board * step(0.035, in.world_pos.y));
     let total_ao = clamp(baked_ao * extra_ao * piece_base_ao, 0.18, 1.0);
 
-    // Rich Warm Golden-Hour Key Sun + Cool Cerulean Sky Fill + Warm Bounce Ground Fill!
+    // Rich Warm Golden-Hour Key Sun + Cool Cerulean Sky Fill + Warm Sunlit Sandstone Plaza Bounce Fill!
     let sun_col = vec3<f32>(1.0, 0.90, 0.72) * 1.94;
     let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.44;
-    let hemi_gnd = vec3<f32>(0.12, 0.13, 0.09) * 0.42;
+    let hemi_gnd = vec3<f32>(0.18, 0.15, 0.10) * 0.44;
     let hemi = mix(hemi_gnd, hemi_sky, N.y * 0.5 + 0.5);
 
     let rim_l = normalize(vec3<f32>(-0.68, 0.56, -0.70));
@@ -896,7 +927,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let s0 = exp(-length(in.world_pos.xz - vec2<f32>(-9.6, -0.2)) * 0.44);
     let s1 = exp(-length(in.world_pos.xz - vec2<f32>( 9.6,  0.2)) * 0.44);
     let shrine_glow = clamp(s0 + s1, 0.0, 1.0) * (0.82 + 0.18 * sin(t * 3.6));
-    col += col * vec3<f32>(0.38, 0.21, 0.06) * torch + col * vec3<f32>(0.10, 0.42, 0.46) * shrine_glow;
+    let l_ns = exp(-length(abs(in.world_pos.xz) - vec2<f32>(1.65, 5.85)) * 0.65);
+    let l_ew = exp(-length(abs(in.world_pos.xz) - vec2<f32>(5.65, 0.95)) * 0.65);
+    let lantern_glow = clamp(l_ns + l_ew, 0.0, 0.85) * flicker;
+    col += col * vec3<f32>(0.38, 0.21, 0.06) * (torch + lantern_glow * 0.42) + col * vec3<f32>(0.10, 0.42, 0.46) * shrine_glow;
 
     // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient + grounded base-contact AO + subtle twilight depth mist!
     if (in.is_ground < 0.5) {

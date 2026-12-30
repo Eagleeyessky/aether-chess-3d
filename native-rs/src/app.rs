@@ -613,7 +613,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v6.2 — Grand Citadel Masterpiece (120Hz)".to_string(),
+            toast_msg: "Chivalry Chess v6.3 — Grand Citadel Sovereign Edition (120Hz)".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -1621,6 +1621,23 @@ impl ChivalryApp {
         let base_yaw = if a.color == Color::White { PI } else { 0.0 };
         let dir = (a.to - a.from).normalize_or_zero();
         let travel_yaw = dir.x.atan2(dir.z);
+        // Smooth shortest-arc yaw turn into travel direction & crisp settle back into combat stance!
+        let blend_yaw = |from_y: f32, to_y: f32, w: f32| -> f32 {
+            let mut d = (to_y - from_y) % (PI * 2.0);
+            if d > PI { d -= PI * 2.0; }
+            if d < -PI { d += PI * 2.0; }
+            from_y + d * w.clamp(0.0, 1.0)
+        };
+        let smooth_turn_w = (t / 0.16).min(1.0) * ((1.0 - t) / 0.20).min(1.0);
+        let smooth_yaw = blend_yaw(base_yaw, travel_yaw, smooth_turn_w);
+        // Subtle landing weight settle squash-and-stretch on touchdown (t = 0.88..1.0)!
+        let land_s = if t > 0.86 {
+            let lt = (t - 0.86) / 0.14;
+            let dip = (lt * PI).sin() * 0.075;
+            Vec3::new(1.0 + dip * 0.65, 1.0 - dip, 1.0 + dip * 0.65)
+        } else {
+            Vec3::ONE
+        };
         match a.style {
             MoveStyle::ArcaneBlink => {
                 if t < 0.45 {
@@ -1666,13 +1683,13 @@ impl ChivalryApp {
                 let mut p = wp_a.pos.lerp(wp_b.pos, eu);
                 p.y += (u * PI).sin() * hop;
                 let sd = wp_b.pos - wp_a.pos;
-                let syaw = sd.x.atan2(sd.z);
+                let syaw = blend_yaw(base_yaw, sd.x.atan2(sd.z), ((1.0 - t) / 0.16).min(1.0));
                 let lean = (u * PI).sin() * 0.16;
                 let roll = (u * PI * 2.0).sin() * 0.06;
                 (
                     p,
                     Quat::from_euler(glam::EulerRot::YXZ, syaw, lean, roll),
-                    Vec3::ONE,
+                    land_s,
                 )
             }
             MoveStyle::HeroicVault => {
@@ -1686,8 +1703,8 @@ impl ChivalryApp {
                 let pitch = (t * PI).cos() * 0.28;
                 (
                     p,
-                    Quat::from_euler(glam::EulerRot::YXZ, travel_yaw, pitch, 0.0),
-                    Vec3::ONE,
+                    Quat::from_euler(glam::EulerRot::YXZ, smooth_yaw, pitch, 0.0),
+                    land_s,
                 )
             }
             MoveStyle::RoyalGlide => {
@@ -1695,11 +1712,11 @@ impl ChivalryApp {
                 (
                     a.from.lerp(a.to, e),
                     Quat::from_rotation_y(base_yaw),
-                    Vec3::ONE,
+                    land_s,
                 )
             }
             _ => {
-                // Chivalry March (articulated bounding stride / cavalry gallop + strike lunge!)
+                // Chivalry March (articulated bounding stride / cavalry gallop + heroic capture strike lunge!)
                 let e = if t < 0.5 {
                     4.0 * t * t * t
                 } else {
@@ -1709,15 +1726,21 @@ impl ChivalryApp {
                 let hop = if a.kind == PieceKind::Knight {
                     (t * PI).sin() * 1.42
                 } else {
-                    (t * 6.0 * PI).sin().abs() * 0.12 * (t * PI).sin()
+                    (t * 6.0 * PI).sin().abs() * 0.13 * (t * PI).sin()
                 };
                 p.y += hop;
-                let pitch = (t * PI).sin() * if a.is_capture { 0.30 } else { 0.15 };
-                let roll = (t * 6.0 * PI).sin() * 0.07 * (t * PI).sin();
+                // Dramatic forward combat strike lunge right at impact (t = 0.60..0.84) when capturing!
+                let strike_pitch = if a.is_capture && t > 0.58 && t < 0.88 {
+                    (((t - 0.58) / 0.30) * PI).sin() * 0.26
+                } else {
+                    0.0
+                };
+                let pitch = (t * PI).sin() * if a.is_capture { 0.22 } else { 0.15 } + strike_pitch;
+                let roll = (t * 6.0 * PI).sin() * 0.075 * (t * PI).sin();
                 (
                     p,
-                    Quat::from_euler(glam::EulerRot::YXZ, travel_yaw, pitch, roll),
-                    Vec3::ONE,
+                    Quat::from_euler(glam::EulerRot::YXZ, smooth_yaw, pitch, roll),
+                    land_s,
                 )
             }
         }
@@ -2078,6 +2101,11 @@ impl ChivalryApp {
             }
         }
 
+        let theme_param = if self.visual_mode == VisualMode::LichessFlat {
+            self.lichess_palette_idx as f32
+        } else {
+            self.theme_idx as f32
+        };
         let cam_u = CameraUniform {
             view_proj: vp.to_cols_array_2d(),
             inv_view_proj: inv_vp.to_cols_array_2d(),
@@ -2087,7 +2115,7 @@ impl ChivalryApp {
             sky_top: theme.sky_top,
             sky_mid: theme.sky_mid,
             fog_col: theme.fog,
-            params: [elapsed, mode_f, aspect, self.theme_idx as f32],
+            params: [elapsed, mode_f, aspect, theme_param],
             occ_mask: [occ_lo, occ_hi, 0, 0],
         };
 
@@ -2514,7 +2542,12 @@ impl ChivalryApp {
                 }
             }
 
-            // 2. Standing Pieces (with subtle living idle breathing & combat-ready sway on bipeds/horses!)
+            // 2. Standing Pieces (living idle breathing, proud warhorse prance & subtle tremor if King is in Check!)
+            let in_check_king_sq = if disp_board.in_check(disp_board.side) {
+                disp_board.king_square(disp_board.side)
+            } else {
+                None
+            };
             for sq in 0..64u8 {
                 let Some(p) = disp_board.squares[sq as usize] else { continue };
                 if !self.is_reviewing() && self.move_anims.iter().any(|a| a.dest_sq == sq) {
@@ -2528,15 +2561,22 @@ impl ChivalryApp {
                 } else if is_sel {
                     pos.y += 0.22 + (elapsed * 5.2).sin() * 0.045;
                 }
+                if in_check_king_sq == Some(sq) && !is_drag {
+                    pos.x += (elapsed * 34.0).sin() * 0.018;
+                    pos.z += (elapsed * 29.0).cos() * 0.014;
+                }
                 let base_yaw = if p.color == Color::White { PI } else { 0.0 };
                 let is_static_stone = p.kind == PieceKind::Rook && p.color == Color::White;
                 let (idle_scale, idle_yaw) = if is_static_stone || is_drag {
                     (Vec3::ONE, base_yaw)
                 } else {
                     let phase = sq as f32 * 1.67 + if p.color == Color::White { 0.0 } else { 2.1 };
-                    let breath = (elapsed * 2.1 + phase).sin() * 0.013;
-                    let sway_amp = if p.kind == PieceKind::Knight { 0.036 } else { 0.022 };
+                    let breath = (elapsed * 2.1 + phase).sin() * 0.014;
+                    let sway_amp = if p.kind == PieceKind::Knight { 0.044 } else { 0.022 };
                     let sway = (elapsed * 1.35 + phase * 1.3).sin() * sway_amp;
+                    if p.kind == PieceKind::Knight && !is_sel {
+                        pos.y += ((elapsed * 2.7 + phase).sin().max(0.0)).powi(2) * 0.024;
+                    }
                     (Vec3::new(1.0 - breath * 0.25, 1.0 + breath, 1.0 - breath * 0.25), base_yaw + sway)
                 };
                 let mat = Mat4::from_scale_rotation_translation(
@@ -2691,6 +2731,22 @@ impl ChivalryApp {
                     ),
                     [0.42, 0.86, 1.0, 0.72],
                 ));
+                // 4 Orbiting Rising Faction Energy Motes spiraling around the selected warrior!
+                let sel_is_w = disp_board.squares[sel as usize].map(|p| p.color == Color::White).unwrap_or(true);
+                for k in 0..4u32 {
+                    let tk = (elapsed * 0.85 + k as f32 * 0.25) % 1.0;
+                    let ka = elapsed * 3.2 + k as f32 * (PI * 0.5);
+                    let mp = sp + Vec3::new(ka.cos() * 0.42, 0.14 + tk * 1.15, ka.sin() * 0.42);
+                    let mc = if sel_is_w {
+                        [0.36, 0.86, 1.0, (1.0 - tk) * 0.82]
+                    } else {
+                        [1.0, 0.42, 0.18, (1.0 - tk) * 0.86]
+                    };
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(Vec3::splat(0.24 * (1.0 - tk * 0.45)), Quat::IDENTITY, mp),
+                        mc,
+                    ));
+                }
                 for mv in &self.legal_for_selected {
                     let tp = sq_to_world(mv.to);
                     if mv.captured.is_some() || mv.is_en_passant {
@@ -2729,6 +2785,16 @@ impl ChivalryApp {
                         ),
                         [1.0, 0.14, 0.22, 0.96],
                     ));
+                    // 4 Dramatic Rising Crimson Check Embers around the threatened King!
+                    for k in 0..4u32 {
+                        let tc = (elapsed * 1.1 + k as f32 * 0.25) % 1.0;
+                        let ca = -elapsed * 4.0 + k as f32 * (PI * 0.5);
+                        let ep = kp + Vec3::new(ca.cos() * 0.44, 0.12 + tc * 1.55, ca.sin() * 0.44);
+                        lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                            Mat4::from_scale_rotation_translation(Vec3::splat(0.28 * (1.0 - tc * 0.5)), Quat::IDENTITY, ep),
+                            [1.0, 0.18, 0.22, (1.0 - tc) * 0.90],
+                        ));
+                    }
                 }
             }
             for sw in &self.shockwaves {
@@ -5083,7 +5149,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v6.2 — Grand Citadel Masterpiece")
+            .with_title("Chivalry Chess v6.3 — Grand Citadel Sovereign Edition")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
