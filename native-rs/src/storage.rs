@@ -1,0 +1,161 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedSettings {
+    pub visual_mode: u8, // 0 = 3D, 1 = HD-2D, 2 = Lichess 2D
+    pub move_style: u8,  // 0..4
+    pub theme_idx: usize,
+    pub lichess_palette_idx: usize,
+    pub ai_depth: u8,
+    pub hd2d_pixel_scale: f32,
+    pub board2d_zoom: f32,
+    pub confirm_moves: bool,
+    pub show_coords_3d: bool,
+    pub show_pv_arrows: bool,
+    pub muted: bool,
+    pub clock_base_sec: f32,
+    pub clock_inc_sec: f32,
+    pub online_seek_rated: bool,
+    pub online_seek_mins: u32,
+    pub online_seek_inc: u32,
+    pub online_seek_color: String,
+    pub lichess_token: String,
+    pub puzzle_streak: u32,
+    pub puzzle_best_streak: u32,
+    pub vision_best: u32,
+}
+
+impl Default for SavedSettings {
+    fn default() -> Self {
+        Self {
+            visual_mode: 0,
+            move_style: 0,
+            theme_idx: 0,
+            lichess_palette_idx: 0,
+            ai_depth: 3,
+            hd2d_pixel_scale: 3.4,
+            board2d_zoom: 1.0,
+            confirm_moves: false,
+            show_coords_3d: true,
+            show_pv_arrows: true,
+            muted: false,
+            clock_base_sec: 600.0,
+            clock_inc_sec: 0.0,
+            online_seek_rated: true,
+            online_seek_mins: 10,
+            online_seek_inc: 0,
+            online_seek_color: "random".to_string(),
+            lichess_token: String::new(),
+            puzzle_streak: 0,
+            puzzle_best_streak: 0,
+            vision_best: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArchivedGame {
+    pub id: u64,
+    pub date_label: String,
+    pub mode: String,
+    pub white: String,
+    pub black: String,
+    pub result: String, // "1-0", "0-1", "1/2-1/2", "*"
+    pub reason: String,
+    pub opening: String,
+    pub plies: usize,
+    pub pgn: String,
+}
+
+/// Resolve the OS-appropriate persistent app data directory on Desktop (Windows %APPDATA%, Linux/macOS ~/.local/share).
+pub fn desktop_data_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            return PathBuf::from(appdata).join("ChivalryChess");
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join(".local").join("share").join("ChivalryChess");
+        }
+    }
+    PathBuf::from("chivalry_chess_data")
+}
+
+fn atomic_write(path: &Path, contents: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, contents).is_ok() {
+        if fs::rename(&tmp, path).is_err() {
+            let _ = fs::write(path, contents);
+            let _ = fs::remove_file(&tmp);
+        }
+    } else {
+        let _ = fs::write(path, contents);
+    }
+}
+
+pub fn load_settings(dir: &Path) -> SavedSettings {
+    let path = dir.join("settings.json");
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<SavedSettings>(&text).unwrap_or_default(),
+        Err(_) => SavedSettings::default(),
+    }
+}
+
+pub fn save_settings(dir: &Path, settings: &SavedSettings) {
+    if let Ok(json) = serde_json::to_string_pretty(settings) {
+        atomic_write(&dir.join("settings.json"), &json);
+    }
+}
+
+pub fn load_archive(dir: &Path) -> Vec<ArchivedGame> {
+    let path = dir.join("games_archive.json");
+    match fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<Vec<ArchivedGame>>(&text).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+pub fn save_archive(dir: &Path, games: &[ArchivedGame]) {
+    if let Ok(json) = serde_json::to_string_pretty(games) {
+        atomic_write(&dir.join("games_archive.json"), &json);
+    }
+}
+
+pub fn unix_timestamp_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Pure-Rust UTC date-time formatter ("YYYY-MM-DD HH:MM UTC") using Howard Hinnant's civil-from-days algorithm (zero external crates!).
+pub fn format_utc_timestamp(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hh = rem / 3_600;
+    let mm = (rem % 3_600) / 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    if m <= 2 {
+        y += 1;
+    }
+    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
+}

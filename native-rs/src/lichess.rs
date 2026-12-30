@@ -213,6 +213,18 @@ impl LichessClient {
             .send(LichessEvent::SeekStatus(false, "Seek cancelled".to_string()));
     }
 
+    pub fn sign_out(&mut self) {
+        self.event_stop.store(true, Ordering::Relaxed);
+        self.game_stop.store(true, Ordering::Relaxed);
+        self.seek_stop.store(true, Ordering::Relaxed);
+        self.token.clear();
+        self.user_id = None;
+        self.username = None;
+        self.rapid_elo = 0;
+        self.blitz_elo = 0;
+        self.classical_elo = 0;
+    }
+
     pub fn start_tv_stream(&mut self, channel: &str) {
         self.tv_stop.store(true, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));

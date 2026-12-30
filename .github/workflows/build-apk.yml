@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v7.1.0
+      - name: Publish GitHub Release v7.2.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v7.1.0"
+          TAG="v7.2.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — LICHESS LIVE ONLINE PLAY (Full Board API Matchmaking, Live Clocks, Premoves & Opponent Chat!)" \
-              --notes "CHIVALRY CHESS ${TAG} — LICHESS LIVE ONLINE PLAY (100% Pure Native Rust + wgpu 120Hz)! Full real-time Lichess Board API multiplayer directly inside 3D Siege Valley, Songs-of-Conquest HD-2D, and Pro Lichess 2D: (1) Live Online Matchmaking Seeks (POST /api/board/seek): Seek Rapid (10+0, 10+5, 15+10) and Classical (30+0) matches — Rated or Casual, Random/White/Black — with instant Seek Cancel; (2) Persistent Event & Game NDJSON Streams (/api/stream/event & /api/board/game/stream/{id}): Auto-joins matched games, syncs millisecond-accurate clocks, animates opponent moves with full 3D/HD-2D/2D animations & capture VFX, and auto-fires queued premoves on your turn; (3) Ongoing Games & Friend Challenges (/api/account/playing & /api/challenge/{user}): 1-tap Resume any ongoing Lichess game, challenge any friend by username, Accept/Decline incoming challenges, and play Lichess Stockfish Levels 1-8 live right inside the app; (4) In-Game Online Controls & Fair-Play Guard: Real Abort, Offer/Accept/Decline Draw, Resign, live Opponent Chat tab in Battle Ledger (with glhf/gg/wp quick buttons), and automatic Fair-Play engine/hint lockout during active online matches (unlocking full post-game analysis as soon as the match ends)!"
+              --title "CHIVALRY CHESS ${TAG} — PERSISTENT SETTINGS, SAVED LICHESS LOGIN & LOCAL GAME ARCHIVE!" \
+              --notes "CHIVALRY CHESS ${TAG} — PERSISTENT SETTINGS, SAVED LICHESS LOGIN & LOCAL GAME ARCHIVE (100% Pure Native Rust + wgpu 120Hz)! Everything you configure and play now persists automatically across restarts on both Android 13+ (zero-permission private app data) and Windows/Linux (%APPDATA% / ~/.local/share): (1) Atomic Persistent Settings (settings.json): Automatically saves and restores Visual Mode (3D / HD-2D / Lichess 2D), Move Animation Style, Realm Theme, Lichess 2D Board Palette, AI Depth, HD-2D Pixel Scale, Lichess 2D Zoom, Move Confirmation, Rim Coordinates, Multi-PV Arrows, Audio Mute, Offline Clock Controls, and Online Seek Preferences with dirty-diff auto-save every 1.5s plus forced flush on app exit/Android suspend; (2) Saved Lichess Auto-Login & Sign Out: Automatically reconnects your linked Lichess Board API token on launch (including live event stream & ongoing games) with a clean 1-tap Sign Out button in Lobby that clears stored credentials; (3) Persistent Records: Saves Puzzle Streak, All-Time Best Puzzle Streak, and Vision Blitz Best Score across sessions; (4) Automatic Local Game Archive (games_archive.json, up to 100 games): Auto-archives every completed AI, Local 2P, and Lichess Online match with date, players, result, opening, and PGN, plus a new Archive tab in the Battle Ledger with 1-tap Save Current, Review (loads straight into interactive playback/analysis), and Delete!"
           fi

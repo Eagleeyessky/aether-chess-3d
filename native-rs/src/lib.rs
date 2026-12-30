@@ -8,14 +8,16 @@ pub mod lichess_sprites;
 pub mod pixel_art;
 pub mod renderer;
 pub mod shaders;
+pub mod storage;
 
 use app::ChivalryApp;
 
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() {
     let _ = env_logger::try_init();
+    let data_dir = storage::desktop_data_dir();
     let event_loop = winit::event_loop::EventLoop::new().expect("create event loop");
-    let mut app = ChivalryApp::new();
+    let mut app = ChivalryApp::new(data_dir);
     let _ = event_loop.run_app(&mut app);
 }
 
@@ -30,10 +32,13 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
             .with_max_level(log::LevelFilter::Info)
             .with_tag("ChivalryChess"),
     );
+    let data_dir = android_app
+        .internal_data_path()
+        .unwrap_or_else(|| std::path::PathBuf::from("/data/data/com.crownbreaker.chess/files"));
     let event_loop = EventLoop::builder()
         .with_android_app(android_app)
         .build()
         .expect("create android event loop");
-    let mut app = ChivalryApp::new();
+    let mut app = ChivalryApp::new(data_dir);
     let _ = event_loop.run_app(&mut app);
 }
