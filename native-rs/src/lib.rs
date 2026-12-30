@@ -32,6 +32,8 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
             .with_max_level(log::LevelFilter::Info)
             .with_tag("ChivalryChess"),
     );
+    let vm_ptr = android_app.vm_as_ptr();
+    let act_ptr = android_app.activity_as_ptr();
     let data_dir = android_app
         .internal_data_path()
         .unwrap_or_else(|| std::path::PathBuf::from("/data/data/com.crownbreaker.chess/files"));
@@ -40,5 +42,6 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
         .build()
         .expect("create android event loop");
     let mut app = ChivalryApp::new(data_dir);
+    app.attach_android_haptics(vm_ptr, act_ptr);
     let _ = event_loop.run_app(&mut app);
 }

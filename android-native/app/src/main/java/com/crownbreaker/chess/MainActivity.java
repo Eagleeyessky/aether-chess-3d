@@ -3,8 +3,12 @@ package com.crownbreaker.chess;
 import android.app.GameManager;
 import android.app.GameState;
 import android.app.NativeActivity;
+import android.content.Context;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -113,6 +117,72 @@ public class MainActivity extends NativeActivity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 );
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    // Native Rust JNI entry point for crisp tactile medieval haptics on Android 8-15!
+    // pattern: 0=Select, 1=Move, 2=Step, 3=Capture, 4=Castle, 5=Check, 6=Victory/Promo, 7=LowClock
+    public void triggerHaptic(int pattern) {
+        try {
+            Vibrator vib = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    vib = vm.getDefaultVibrator();
+                }
+            } else {
+                vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vib == null || !vib.hasVibrator()) return;
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                VibrationEffect effect;
+                switch (pattern) {
+                    case 0: // Select / Pickup
+                        effect = VibrationEffect.createOneShot(10, 72);
+                        break;
+                    case 1: // Piece Move / Stone Thud
+                        effect = VibrationEffect.createOneShot(18, 125);
+                        break;
+                    case 2: // March Footstep
+                        effect = VibrationEffect.createOneShot(7, 48);
+                        break;
+                    case 3: // Steel Capture Clash (double-strike!)
+                        effect = VibrationEffect.createWaveform(
+                            new long[]{0, 24, 24, 34},
+                            new int[]{0, 235, 0, 180},
+                            -1
+                        );
+                        break;
+                    case 4: // Castle (twin stone rook slam)
+                        effect = VibrationEffect.createWaveform(
+                            new long[]{0, 18, 42, 22},
+                            new int[]{0, 155, 0, 195},
+                            -1
+                        );
+                        break;
+                    case 5: // Check Warning Horn
+                        effect = VibrationEffect.createWaveform(
+                            new long[]{0, 32, 48, 44},
+                            new int[]{0, 215, 0, 255},
+                            -1
+                        );
+                        break;
+                    case 6: // Victory / Promotion Fanfare
+                        effect = VibrationEffect.createWaveform(
+                            new long[]{0, 20, 36, 28, 44, 58},
+                            new int[]{0, 150, 0, 205, 0, 255},
+                            -1
+                        );
+                        break;
+                    default: // 7 = Low Clock Tick / Subtle Tap
+                        effect = VibrationEffect.createOneShot(9, 85);
+                        break;
+                }
+                vib.vibrate(effect);
+            } else {
+                vib.vibrate(pattern == 3 || pattern == 5 ? 36 : 14);
             }
         } catch (Throwable ignored) {}
     }

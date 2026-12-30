@@ -605,19 +605,21 @@ impl ChivalryApp {
         }
         let mut sound = SoundEngine::new();
         sound.muted = saved.muted;
+        sound.volume = saved.volume.clamp(0.0, 1.0);
+        sound.haptics_enabled = saved.haptics_enabled;
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v7.3 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v7.4 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v7.3 — Grandmaster Engine & Coach ({} Archived)",
+                "Chivalry Chess v7.4 — Medieval Audio & Haptics ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v7.3 — Grandmaster Engine & Blunder Coach (120Hz)".to_string()
+            "Chivalry Chess v7.4 — Cross-Platform Medieval Audio & Haptics (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -792,6 +794,15 @@ impl ChivalryApp {
         app
     }
 
+    #[cfg(target_os = "android")]
+    pub fn attach_android_haptics(
+        &mut self,
+        vm_ptr: *mut std::ffi::c_void,
+        activity_ptr: *mut std::ffi::c_void,
+    ) {
+        self.sound.attach_android_haptics(vm_ptr, activity_ptr);
+    }
+
     fn capture_settings(&self) -> SavedSettings {
         SavedSettings {
             visual_mode: match self.visual_mode {
@@ -815,6 +826,8 @@ impl ChivalryApp {
             show_coords_3d: self.show_coords_3d,
             show_pv_arrows: self.show_pv_arrows,
             muted: self.sound.muted,
+            volume: self.sound.volume,
+            haptics_enabled: self.sound.haptics_enabled,
             clock_base_sec: self.clock_base_sec,
             clock_inc_sec: self.clock_inc_sec,
             online_seek_rated: self.online_seek_rated,
@@ -1702,7 +1715,13 @@ impl ChivalryApp {
 
         match self.board.status() {
             GameStatus::Checkmate(winner) => {
-                self.sound.play_victory();
+                let player_lost = matches!(self.game_mode, GameMode::VsAi | GameMode::LichessOnline)
+                    && winner != self.player_color;
+                if player_lost {
+                    self.sound.play_defeat();
+                } else {
+                    self.sound.play_victory();
+                }
                 // Celebratory Golden & Faction Victory Shockwaves + Fireworks!
                 let w_col = if winner == Color::White { [0.34, 0.82, 1.0] } else { [1.0, 0.26, 0.24] };
                 self.shockwaves.push(ShockwaveVfx {
@@ -1742,10 +1761,12 @@ impl ChivalryApp {
                 });
             }
             GameStatus::Stalemate => {
+                self.sound.play_defeat();
                 self.trigger_callout("STALEMATE", egui::Color32::from_rgb(210, 220, 240));
                 self.show_toast("STALEMATE — DRAW");
             }
             GameStatus::DrawFiftyMove | GameStatus::DrawInsufficient => {
+                self.sound.play_defeat();
                 self.trigger_callout("DRAW", egui::Color32::from_rgb(210, 220, 240));
                 self.show_toast("DRAW");
             }
@@ -1755,10 +1776,10 @@ impl ChivalryApp {
                     self.trigger_callout("CHECK!", egui::Color32::from_rgb(255, 92, 102));
                     self.show_toast("CHECK!");
                 } else if mv.promotion.is_some() {
-                    self.sound.play_victory();
+                    self.sound.play_promote();
                     self.trigger_callout("PROMOTION!", egui::Color32::from_rgb(255, 226, 120));
                 } else if mv.is_castle_k || mv.is_castle_q {
-                    self.sound.play_move();
+                    self.sound.play_castle();
                     self.trigger_callout("CASTLED!", egui::Color32::from_rgb(132, 230, 255));
                 } else if captured.is_none() {
                     self.sound.play_move();
@@ -2219,6 +2240,7 @@ impl ChivalryApp {
             if let Some(sel) = self.selected_sq {
                 if sel != sq {
                     self.premove = Some((sel, sq));
+                    self.sound.play_premove();
                     self.selected_sq = None;
                     self.legal_for_selected.clear();
                     self.show_toast(format!("Premove queued: {} -> {}", sq_name(sel), sq_name(sq)));
@@ -2521,9 +2543,23 @@ impl ChivalryApp {
                 || (self.is_online_active() && self.history.len() >= 2))
         {
             if self.board.side == Color::White {
+                let prev = self.white_time;
                 self.white_time = (self.white_time - dt).max(0.0);
+                let is_human = self.game_mode == GameMode::Local2P || self.player_color == Color::White;
+                if is_human && self.white_time > 0.0 && self.white_time <= 30.0
+                    && (prev.ceil() as i32) != (self.white_time.ceil() as i32)
+                {
+                    self.sound.play_low_clock();
+                }
             } else {
+                let prev = self.black_time;
                 self.black_time = (self.black_time - dt).max(0.0);
+                let is_human = self.game_mode == GameMode::Local2P || self.player_color == Color::Black;
+                if is_human && self.black_time > 0.0 && self.black_time <= 30.0
+                    && (prev.ceil() as i32) != (self.black_time.ceil() as i32)
+                {
+                    self.sound.play_low_clock();
+                }
             }
         }
 
@@ -6076,7 +6112,19 @@ impl ChivalryApp {
                         ui.checkbox(&mut self.confirm_moves, "Require Move Confirmation (Prevent Misclicks)");
                         ui.checkbox(&mut self.show_coords_3d, "Show 3D / HD-2D Rim Coordinates");
                         ui.checkbox(&mut self.show_pv_arrows, "Show Multi-PV Candidate Arrows");
-                        ui.checkbox(&mut self.sound.muted, "Mute Synthesized Audio [M]");
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new("Medieval Audio & Tactile Haptics:").strong().color(egui::Color32::WHITE));
+                        ui.add(
+                            egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
+                                .text("Master Volume"),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.sound.muted, "Mute [M]");
+                            ui.checkbox(&mut self.sound.haptics_enabled, "Haptics");
+                            if ui.small_button("Test Clash").clicked() {
+                                self.sound.play_capture();
+                            }
+                        });
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new(
@@ -6770,11 +6818,12 @@ impl ChivalryApp {
 
 impl ApplicationHandler for ChivalryApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.sound.set_suspended(false);
         if self.window.is_some() {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v7.3 — Grandmaster Engine & Blunder Coach")
+            .with_title("Chivalry Chess v7.4 — Cross-Platform Medieval Audio & Haptics")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -6795,6 +6844,7 @@ impl ApplicationHandler for ChivalryApp {
 
     #[cfg(target_os = "android")]
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        self.sound.set_suspended(true);
         self.flush_settings_if_dirty(true);
         self.renderer = None;
         self.egui_state = None;
