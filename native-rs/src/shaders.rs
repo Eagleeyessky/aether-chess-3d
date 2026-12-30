@@ -436,7 +436,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let sq_idx = u32(sq_r * 8 + sq_f);
         let occ_word = select(u.occ_mask.y, u.occ_mask.x, sq_idx < 32u);
         let is_occ = ((occ_word >> (sq_idx & 31u)) & 1u) != 0u;
-        let piece_ao = select(1.0, mix(0.32, 1.0, smoothstep(0.20, 0.50, cdist)), is_occ);
+        let piece_ao = select(1.0, mix(0.40, 1.0, smoothstep(0.14, 0.48, cdist)), is_occ);
         let grout_ao = mix(0.76, 1.0, smoothstep(0.0, 0.052, e));
         let edge_rim = max(abs(in.world_pos.x), abs(in.world_pos.z));
         let frame_ao = mix(0.78, 1.0, smoothstep(4.02, 3.68, edge_rim));

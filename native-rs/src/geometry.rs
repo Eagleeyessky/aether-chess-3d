@@ -725,33 +725,50 @@ fn faction_colors(color: Color) -> FactionColors {
     }
 }
 
-fn add_sculpted_plinth(m: &mut MeshData, radius: f32, height: f32, fc: &FactionColors) {
-    m.add_lathe(
-        &[
-            (0.0, 0.0),
-            (radius, 0.0),
-            (radius + 0.015, height * 0.26),
-            (radius - 0.020, height * 0.54),
-            (radius - 0.016, height * 0.80),
-            (radius - 0.054, height),
-            (0.0, height + 0.004),
-        ],
-        14,
-        Mat4::IDENTITY,
-        fc.body,
-    );
-    // High-contrast Faction Base Collar (Bright Gold + Cobalt for White; Vivid Crimson + Burnished Bronze for Black!)
-    m.add_torus(radius - 0.004, 0.020, 14, 5, tr(0.0, 0.025, 0.0), fc.gold);
-    m.add_torus(radius - 0.028, 0.015, 14, 5, tr(0.0, height * 0.54, 0.0), fc.cloth);
-    m.add_torus(radius - 0.044, 0.014, 14, 5, tr(0.0, height * 0.84, 0.0), fc.gold);
-}
+/// True Grounded Biped Warrior Legs (Pelvis + Armored Cuisses + Poleyn Knee-Cops + Steel Greaves + Flat Sabaton Boots at y=0.0!)
+/// ZERO round chess plinth — warriors stand directly on the marble chessboard in a heroic combat stance!
+fn add_biped_legs(m: &mut MeshData, hip_y: f32, sep: f32, scale: f32, stance_z: f32, fc: &FactionColors) {
+    // Armored hip pelvis / fauld base connecting left & right thighs
+    m.add_box(Vec3::new(sep * 1.15, 0.055 * scale, 0.092 * scale), tr(0.0, hip_y, 0.0), fc.dark_plate);
+    m.add_box(Vec3::new(sep * 1.20, 0.024 * scale, 0.102 * scale), tr(0.0, hip_y + 0.04 * scale, 0.0), fc.gold);
 
-fn add_armored_legs(m: &mut MeshData, hip_y: f32, sep: f32, fc: &FactionColors) {
-    for sx in [-sep, sep] {
-        m.add_cylinder(0.046, 0.056, hip_y * 0.50, 8, tr(sx, hip_y * 0.74, 0.0), fc.cloth);
-        m.add_sphere(0.052, 8, 6, tr(sx, hip_y * 0.49, 0.020), fc.gold);
-        m.add_cylinder(0.040, 0.048, hip_y * 0.46, 8, tr(sx, hip_y * 0.27, 0.0), fc.armor);
-        m.add_box(Vec3::new(0.046, 0.028, 0.082), tr(sx, 0.135, 0.036), fc.armor);
+    let knee_y = hip_y * 0.52;
+    let ankle_y = 0.078 * scale;
+
+    for (idx, sx) in [-1.0f32, 1.0].iter().enumerate() {
+        // Heroic staggered warrior stance: left foot slightly forward (+Z), right foot braced slightly back (-Z)
+        let foot_z = if idx == 0 { stance_z } else { -stance_z * 0.85 };
+        let knee_z = foot_z * 0.65 + 0.035 * scale;
+        let hip = Vec3::new(sx * sep * 0.92, hip_y, 0.0);
+        let knee = Vec3::new(sx * sep * 1.04, knee_y, knee_z);
+        let ankle = Vec3::new(sx * sep * 1.08, ankle_y, foot_z);
+
+        // Armored Cuisse (Thigh) + Cloth Padding
+        m.add_limb_seg(hip, knee, 0.062 * scale, 0.050 * scale, fc.cloth);
+        m.add_limb_seg(
+            hip + Vec3::new(0.0, -0.02 * scale, 0.022 * scale),
+            knee + Vec3::new(0.0, 0.02 * scale, 0.018 * scale),
+            0.046 * scale,
+            0.038 * scale,
+            fc.armor,
+        );
+        // Sculpted Poleyn Knee-Cop + Gold Wing Guard
+        m.add_sphere(0.056 * scale, 8, 6, tr(knee.x, knee.y, knee.z + 0.018 * scale), fc.gold);
+        // Forged Steel Greave (Lower Leg / Shin)
+        m.add_limb_seg(knee, ankle, 0.048 * scale, 0.038 * scale, fc.armor);
+        m.add_torus(0.042 * scale, 0.010 * scale, 10, 5, tr(ankle.x, ankle_y + 0.018 * scale, ankle.z), fc.gold);
+        // Grounded Armored Sabaton Boot resting flat on y = 0.0!
+        let foot_yaw = sx * 0.16;
+        let boot_h = 0.034 * scale;
+        let boot_tf = tf(
+            Vec3::new(ankle.x, boot_h, ankle.z + 0.034 * scale),
+            Vec3::new(0.0, foot_yaw, 0.0),
+            Vec3::ONE,
+        );
+        m.add_box(Vec3::new(0.048 * scale, boot_h, 0.092 * scale), boot_tf, fc.armor);
+        // Armored Toe Cap + Gold Sole Rim
+        m.add_sphere(0.044 * scale, 8, 5, boot_tf * tr(0.0, -0.004 * scale, 0.075 * scale), fc.dark_plate);
+        m.add_box(Vec3::new(0.052 * scale, 0.010 * scale, 0.096 * scale), boot_tf * tr(0.0, -boot_h + 0.010 * scale, 0.0), fc.gold);
     }
 }
 
@@ -838,7 +855,7 @@ fn add_sculpted_head(m: &mut MeshData, y: f32, scale: f32, fc: &FactionColors) {
     m.add_cylinder(0.056 * scale, 0.072 * scale, 0.08 * scale, 8, tr(0.0, y - 0.042 * scale, 0.010 * scale), fc.skin);
 }
 
-// Build complete, museum-grade sculpted Agatha Knight (White) or Mason Order (Black) 3D Warrior!
+// Build complete, museum-grade GROUNDED BIPED Agatha Knight (White) or Mason Order (Black) 3D Warrior (ZERO round chess bases!)
 pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
     let mut m = MeshData::new();
     let fc = faction_colors(color);
@@ -846,51 +863,50 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
 
     match kind {
         PieceKind::Pawn => {
-            add_sculpted_plinth(&mut m, 0.34, 0.115, &fc);
-            add_armored_legs(&mut m, 0.34, 0.084, &fc);
-            add_gothic_cuirass(&mut m, 0.32, 0.96, is_w, &fc);
-            add_layered_pauldrons(&mut m, 0.67, 0.195, 0.95, !is_w, &fc);
+            // TRUE GROUNDED BIPED INFANTRYMAN / CORSAIR standing directly on the marble tile!
+            add_biped_legs(&mut m, 0.46, 0.112, 0.96, 0.055, &fc);
+            add_gothic_cuirass(&mut m, 0.44, 0.98, is_w, &fc);
+            add_layered_pauldrons(&mut m, 0.80, 0.200, 0.96, !is_w, &fc);
             // Flowing GPU-Wind Battle-Cloak pinned at shoulders!
-            m.add_flowing_cloak(0.24, 0.42, 0.50, 0.08, !is_w, tr(0.0, 0.72, -0.15), fc.cloak);
-            add_sculpted_head(&mut m, 0.83, 0.96, &fc);
+            m.add_flowing_cloak(0.24, 0.42, 0.56, 0.08, !is_w, tr(0.0, 0.85, -0.15), fc.cloak);
+            add_sculpted_head(&mut m, 0.96, 0.96, &fc);
 
             if is_w {
                 // AGATHA FOOTMAN: Sculpted Sallet / Morion Kettle Helm + Articulated Arms + Curved Heater Shield + True Halberd!
-                m.add_sphere(0.136, 16, 10, tr(0.0, 0.88, -0.005), fc.armor);
-                m.add_cylinder(0.238, 0.146, 0.048, 20, tr(0.0, 0.875, 0.0), fc.armor);
-                m.add_torus(0.148, 0.015, 20, 6, tr(0.0, 0.895, 0.0), fc.gold);
-                // Swept Morion helmet comb crest + chinstrap + cheek plates
-                m.add_box(Vec3::new(0.016, 0.075, 0.145), tr(0.0, 0.99, -0.005), fc.gold);
-                m.add_box(Vec3::new(0.072, 0.016, 0.022), tr(0.0, 0.85, 0.105), fc.core); // Visor slit
+                m.add_sphere(0.136, 14, 10, tr(0.0, 1.01, -0.005), fc.armor);
+                m.add_cylinder(0.238, 0.146, 0.048, 16, tr(0.0, 1.005, 0.0), fc.armor);
+                m.add_torus(0.148, 0.015, 16, 5, tr(0.0, 1.025, 0.0), fc.gold);
+                m.add_box(Vec3::new(0.016, 0.075, 0.145), tr(0.0, 1.12, -0.005), fc.gold);
+                m.add_box(Vec3::new(0.072, 0.016, 0.022), tr(0.0, 0.98, 0.105), fc.core); // Visor slit
                 // Left Arm firmly holding Curved Heater Shield
-                let sh_hand = Vec3::new(-0.18, 0.52, 0.16);
-                m.add_armored_arm(Vec3::new(-0.20, 0.65, 0.0), Vec3::new(-0.26, 0.54, 0.06), sh_hand, 0.92, fc.armor, fc.gold, fc.cloth);
-                let sh_tf = tf(Vec3::new(-0.17, 0.52, 0.22), Vec3::new(-0.08, -0.28, 0.06), Vec3::ONE);
+                let sh_hand = Vec3::new(-0.18, 0.65, 0.16);
+                m.add_armored_arm(Vec3::new(-0.20, 0.78, 0.0), Vec3::new(-0.26, 0.67, 0.06), sh_hand, 0.92, fc.armor, fc.gold, fc.cloth);
+                let sh_tf = tf(Vec3::new(-0.17, 0.65, 0.22), Vec3::new(-0.08, -0.28, 0.06), Vec3::ONE);
                 m.add_heater_shield(0.165, 0.39, sh_tf, fc.cloth, fc.gold, fc.core);
-                // Right Arm gripping Ashwood Halberd Polearm with True Crescent Axe Blade & Piercing Fluke!
-                let wp_hand = Vec3::new(0.24, 0.58, 0.11);
-                m.add_armored_arm(Vec3::new(0.20, 0.65, 0.0), Vec3::new(0.26, 0.56, 0.04), wp_hand, 0.92, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.019, 0.016, 1.18, 10, tr(0.24, 0.66, 0.11), fc.wood);
-                m.add_cone(0.024, 0.09, 6, tr(0.24, 0.05, 0.11), fc.gold); // Bottom butt-cap
-                m.add_halberd_head(tf(Vec3::new(0.24, 1.24, 0.11), Vec3::new(0.0, 0.62, 0.0), Vec3::ONE), fc.blade, fc.gold);
+                // Right Arm gripping Ashwood Halberd Polearm resting directly on marble tile (y = 0.0)!
+                let wp_hand = Vec3::new(0.24, 0.71, 0.11);
+                m.add_armored_arm(Vec3::new(0.20, 0.78, 0.0), Vec3::new(0.26, 0.69, 0.04), wp_hand, 0.92, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.019, 0.016, 1.32, 8, tr(0.24, 0.72, 0.11), fc.wood);
+                m.add_cone(0.024, 0.09, 6, tr(0.24, 0.045, 0.11), fc.gold); // Grounded brass butt-spike
+                m.add_halberd_head(tf(Vec3::new(0.24, 1.36, 0.11), Vec3::new(0.0, 0.62, 0.0), Vec3::ONE), fc.blade, fc.gold);
             } else {
                 // MASON RAIDER / CORSAIR: Swept Tricorne Skull Hat + Articulated Arms + Flintlock Pistol + Curved Cutlass!
-                m.add_sphere(0.126, 16, 10, tr(0.0, 0.91, 0.0), fc.body);
-                m.add_cylinder(0.230, 0.172, 0.066, 16, tr(0.0, 0.94, 0.01), fc.body);
-                m.add_torus(0.135, 0.016, 16, 6, tr(0.0, 0.935, 0.0), fc.gold);
-                m.add_sphere(0.036, 8, 6, tr(0.0, 0.995, 0.165), fc.skin); // Skull crest
-                m.add_cone(0.044, 0.26, 8, tf(Vec3::new(0.15, 1.10, -0.02), Vec3::new(-0.22, 0.0, -0.52), Vec3::ONE), fc.cloth);
+                m.add_sphere(0.126, 14, 10, tr(0.0, 1.04, 0.0), fc.body);
+                m.add_cylinder(0.230, 0.172, 0.066, 14, tr(0.0, 1.07, 0.01), fc.body);
+                m.add_torus(0.135, 0.016, 14, 5, tr(0.0, 1.065, 0.0), fc.gold);
+                m.add_sphere(0.036, 8, 6, tr(0.0, 1.125, 0.165), fc.skin); // Skull crest
+                m.add_cone(0.044, 0.26, 8, tf(Vec3::new(0.15, 1.23, -0.02), Vec3::new(-0.22, 0.0, -0.52), Vec3::ONE), fc.cloth);
                 // Left Arm aiming Sculpted Brass-Trimmed Flintlock Pistol
-                let l_hand = Vec3::new(-0.21, 0.57, 0.20);
-                m.add_armored_arm(Vec3::new(-0.20, 0.65, 0.0), Vec3::new(-0.25, 0.55, 0.08), l_hand, 0.92, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.014, 0.020, 0.30, 8, tf(Vec3::new(-0.21, 0.59, 0.31), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.blade);
-                m.add_torus(0.022, 0.006, 8, 5, tf(Vec3::new(-0.21, 0.59, 0.45), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold); // Flared brass muzzle
-                m.add_box(Vec3::new(0.018, 0.026, 0.13), tr(-0.21, 0.56, 0.26), fc.wood);
-                m.add_box(Vec3::new(0.014, 0.048, 0.022), tf(Vec3::new(-0.21, 0.62, 0.22), Vec3::new(-0.35, 0.0, 0.0), Vec3::ONE), fc.gold); // Flintlock hammer
-                m.add_sphere(0.026, 8, 6, tr(-0.21, 0.53, 0.16), fc.gold); // Pistol pommel cap
+                let l_hand = Vec3::new(-0.21, 0.70, 0.20);
+                m.add_armored_arm(Vec3::new(-0.20, 0.78, 0.0), Vec3::new(-0.25, 0.68, 0.08), l_hand, 0.92, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.014, 0.020, 0.30, 8, tf(Vec3::new(-0.21, 0.72, 0.31), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.blade);
+                m.add_torus(0.022, 0.006, 8, 5, tf(Vec3::new(-0.21, 0.72, 0.45), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+                m.add_box(Vec3::new(0.018, 0.026, 0.13), tr(-0.21, 0.69, 0.26), fc.wood);
+                m.add_box(Vec3::new(0.014, 0.048, 0.022), tf(Vec3::new(-0.21, 0.75, 0.22), Vec3::new(-0.35, 0.0, 0.0), Vec3::ONE), fc.gold);
+                m.add_sphere(0.026, 8, 6, tr(-0.21, 0.66, 0.16), fc.gold);
                 // Right Arm swinging True Backward-Curving D-Guard Corsair Cutlass!
-                let r_hand = Vec3::new(0.24, 0.60, 0.15);
-                m.add_armored_arm(Vec3::new(0.20, 0.65, 0.0), Vec3::new(0.26, 0.55, 0.05), r_hand, 0.92, fc.armor, fc.gold, fc.cloth);
+                let r_hand = Vec3::new(0.24, 0.73, 0.15);
+                m.add_armored_arm(Vec3::new(0.20, 0.78, 0.0), Vec3::new(0.26, 0.68, 0.05), r_hand, 0.92, fc.armor, fc.gold, fc.cloth);
                 let sw_tf = tf(r_hand, Vec3::new(0.20, 0.78, -0.26), Vec3::ONE);
                 m.add_cutlass_hilt(sw_tf, fc.cloth, fc.gold);
                 m.add_curved_saber_blade(0.60, 0.048, 0.16, 0.42, 0.015, sw_tf * tr(0.0, 0.04, 0.0), fc.blade);
@@ -899,168 +915,181 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
 
         PieceKind::Rook => {
             if is_w {
-                // AGATHA STONE FORTRESS TOWER: Radiant White Limestone Keep, 4 Corner Turrets, Portcullis Arch, Battlements & Agatha Pennant!
+                // AGATHA SQUARE STONE CITADEL KEEP: True Battered Ashlar Fortress Foundation + 4 Grounded Corner Turrets (ZERO round base!)
                 let keep_stone = [0.92, 0.91, 0.88, MAT_STONE_MASONRY];
-                m.add_lathe(
-                    &[(0.0, 0.0), (0.39, 0.0), (0.37, 0.10), (0.29, 0.22), (0.26, 0.82), (0.34, 0.95), (0.34, 1.09), (0.24, 1.09), (0.0, 0.98)],
-                    24,
-                    Mat4::IDENTITY,
-                    keep_stone,
-                );
-                m.add_torus(0.305, 0.022, 24, 8, tr(0.0, 0.89, 0.0), fc.gold);
-                m.add_torus(0.33, 0.022, 24, 8, tr(0.0, 0.21, 0.0), fc.gold);
+                // Grounded square battered castle base + keep body resting squarely on y = 0.0!
+                m.add_box(Vec3::new(0.32, 0.09, 0.32), tr(0.0, 0.09, 0.0), keep_stone);
+                m.add_box(Vec3::new(0.33, 0.022, 0.33), tr(0.0, 0.18, 0.0), fc.gold);
+                m.add_box(Vec3::new(0.245, 0.42, 0.245), tr(0.0, 0.54, 0.0), keep_stone);
+                m.add_box(Vec3::new(0.295, 0.095, 0.295), tr(0.0, 1.02, 0.0), keep_stone);
+                m.add_box(Vec3::new(0.305, 0.022, 0.305), tr(0.0, 0.93, 0.0), fc.gold);
                 // Iron Portcullis Gate Arch on front face
-                m.add_box(Vec3::new(0.11, 0.16, 0.04), tr(0.0, 0.26, 0.26), fc.dark_plate);
-                m.add_torus(0.11, 0.016, 14, 6, tf(Vec3::new(0.0, 0.38, 0.26), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+                m.add_box(Vec3::new(0.11, 0.17, 0.04), tr(0.0, 0.24, 0.24), fc.dark_plate);
+                m.add_torus(0.11, 0.016, 12, 5, tf(Vec3::new(0.0, 0.38, 0.24), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
                 for gx in [-0.06f32, -0.02, 0.02, 0.06] {
-                    m.add_cylinder(0.008, 0.008, 0.28, 6, tr(gx, 0.26, 0.285), fc.armor);
+                    m.add_cylinder(0.008, 0.008, 0.28, 6, tr(gx, 0.24, 0.265), fc.armor);
                 }
-                // 4 Corner Turrets with Royal Agatha Blue Conical Spires + Gold Finials
-                for i in 0..4 {
-                    let a = (i as f32 / 4.0) * TAU + PI * 0.25;
-                    let (tx, tz) = (a.cos() * 0.27, a.sin() * 0.27);
-                    m.add_cylinder(0.085, 0.074, 0.90, 12, tr(tx, 0.56, tz), keep_stone);
-                    m.add_torus(0.080, 0.012, 12, 6, tr(tx, 0.98, tz), fc.gold);
-                    m.add_cone(0.098, 0.26, 12, tr(tx, 1.14, tz), fc.cloth);
-                    m.add_sphere(0.028, 8, 6, tr(tx, 1.28, tz), fc.gold);
+                // 4 Grounded Corner Turrets rising straight from y = 0.0 with Royal Agatha Blue Conical Spires!
+                for (tx, tz) in [(-0.265f32, -0.265f32), (0.265, -0.265), (-0.265, 0.265), (0.265, 0.265)] {
+                    m.add_cylinder(0.095, 0.078, 1.02, 10, tr(tx, 0.51, tz), keep_stone);
+                    m.add_torus(0.094, 0.014, 10, 5, tr(tx, 0.03, tz), fc.gold);
+                    m.add_torus(0.082, 0.012, 10, 5, tr(tx, 1.00, tz), fc.gold);
+                    m.add_cone(0.104, 0.27, 10, tr(tx, 1.15, tz), fc.cloth);
+                    m.add_sphere(0.028, 7, 5, tr(tx, 1.29, tz), fc.gold);
                 }
-                // 8 Crenellated Merlons + Glowing Arrow Slits
-                for i in 0..8 {
-                    let a = (i as f32 / 8.0) * TAU;
-                    let mt = tf(Vec3::new(a.cos() * 0.295, 1.16, a.sin() * 0.295), Vec3::new(0.0, -a, 0.0), Vec3::ONE);
-                    m.add_box(Vec3::new(0.050, 0.085, 0.068), mt, keep_stone);
-                    m.add_box(Vec3::new(0.058, 0.018, 0.076), mt * tr(0.0, 0.09, 0.0), fc.gold);
+                // 8 Crenellated Battlement Merlons + Glowing Arrow Slits
+                for (mx, mz) in [
+                    (-0.14f32, 0.28f32), (0.14, 0.28), (-0.14, -0.28), (0.14, -0.28),
+                    (0.28, -0.14), (0.28, 0.14), (-0.28, -0.14), (-0.28, 0.14),
+                ] {
+                    m.add_box(Vec3::new(0.056, 0.085, 0.056), tr(mx, 1.18, mz), keep_stone);
+                    m.add_box(Vec3::new(0.062, 0.018, 0.062), tr(mx, 1.27, mz), fc.gold);
                 }
-                for i in 0..4 {
-                    let a = (i as f32 / 4.0) * TAU;
-                    let st = tf(Vec3::new(a.cos() * 0.265, 0.62, a.sin() * 0.265), Vec3::new(0.0, -a, 0.0), Vec3::ONE);
-                    m.add_box(Vec3::new(0.016, 0.12, 0.030), st, fc.core);
+                for (sx, sz) in [(0.0f32, 0.252f32), (0.0, -0.252), (0.252, 0.0), (-0.252, 0.0)] {
+                    m.add_box(Vec3::new(if sx == 0.0 { 0.020 } else { 0.012 }, 0.12, if sz == 0.0 { 0.020 } else { 0.012 }), tr(sx, 0.64, sz), fc.core);
                 }
                 // Central Spear Flagpole + GPU-Wind Billowing Agatha Pennant!
-                m.add_cylinder(0.016, 0.013, 0.60, 8, tr(0.0, 1.32, 0.0), fc.gold);
-                m.add_sword_blade(0.14, 0.026, 0.018, 0.012, tr(0.0, 1.60, 0.0), fc.blade);
-                m.add_flowing_cloak(0.18, 0.26, 0.36, 0.025, false, tf(Vec3::new(0.0, 1.54, -0.02), Vec3::new(0.15, 0.0, 0.0), Vec3::ONE), fc.cloak);
+                m.add_cylinder(0.016, 0.013, 0.62, 8, tr(0.0, 1.36, 0.0), fc.gold);
+                m.add_sword_blade(0.14, 0.026, 0.018, 0.012, tr(0.0, 1.64, 0.0), fc.blade);
+                m.add_flowing_cloak(0.18, 0.26, 0.36, 0.025, false, tf(Vec3::new(0.0, 1.58, -0.02), Vec3::new(0.15, 0.0, 0.0), Vec3::ONE), fc.cloak);
             } else {
-                // MASON IRON SCYTHED WAR-CHARIOT: Spiked Bronze Wheels, Curved Scythes, Armored Driver with Spear & Crimson Standards!
-                add_sculpted_plinth(&mut m, 0.38, 0.115, &fc);
-                m.add_cylinder(0.044, 0.044, 0.76, 12, tf(Vec3::new(0.0, 0.42, 0.0), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), fc.armor);
-                m.add_box(Vec3::new(0.24, 0.045, 0.29), tr(0.0, 0.46, 0.0), fc.wood);
+                // MASON IRON SCYTHED WAR-CHARIOT: Spoked Bronze Wheels rolling DIRECTLY on the marble tile at y=0.0 (ZERO round plinth!)
+                let axle_y = 0.335;
+                m.add_cylinder(0.044, 0.044, 0.78, 10, tf(Vec3::new(0.0, axle_y, 0.0), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), fc.armor);
+                m.add_box(Vec3::new(0.24, 0.045, 0.30), tr(0.0, axle_y + 0.04, 0.0), fc.wood);
+                // Forward Iron War-Chariot Ramming Pole & Grounded Support Strut
+                m.add_cylinder(0.022, 0.018, 0.42, 6, tf(Vec3::new(0.0, axle_y - 0.06, 0.32), Vec3::new(PI * 0.46, 0.0, 0.0), Vec3::ONE), fc.wood);
+                m.add_cone(0.036, 0.14, 5, tf(Vec3::new(0.0, axle_y - 0.08, 0.54), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.blade);
                 // Spiked Riveted Iron Chariot Breastwork Cab
-                m.add_cylinder(0.245, 0.262, 0.52, 18, tr(0.0, 0.72, 0.04), fc.dark_plate);
-                m.add_torus(0.264, 0.024, 18, 8, tr(0.0, 0.98, 0.04), fc.gold);
-                m.add_torus(0.252, 0.016, 18, 6, tr(0.0, 0.52, 0.04), fc.gold);
-                m.add_heater_shield(0.16, 0.32, tr(0.0, 0.73, 0.28), fc.cloth, fc.gold, fc.core);
-                // Spoked Bronze War-Wheels + Curved Scythe Blades
-                for sx in [-0.33f32, 0.33] {
-                    let wt = tf(Vec3::new(sx, 0.42, -0.02), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE);
-                    m.add_torus(0.28, 0.036, 20, 8, wt, fc.gold);
-                    m.add_cylinder(0.068, 0.068, 0.09, 10, wt, fc.armor);
+                m.add_cylinder(0.245, 0.262, 0.52, 14, tr(0.0, axle_y + 0.30, 0.04), fc.dark_plate);
+                m.add_torus(0.264, 0.024, 14, 6, tr(0.0, axle_y + 0.56, 0.04), fc.gold);
+                m.add_torus(0.252, 0.016, 14, 5, tr(0.0, axle_y + 0.10, 0.04), fc.gold);
+                m.add_heater_shield(0.16, 0.32, tr(0.0, axle_y + 0.31, 0.28), fc.cloth, fc.gold, fc.core);
+                // Spoked Bronze War-Wheels resting cleanly at y = 0.0 + Curved Wheel Scythes!
+                for sx in [-0.34f32, 0.34] {
+                    let wt = tf(Vec3::new(sx, axle_y, -0.02), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE);
+                    m.add_torus(0.30, 0.036, 18, 7, wt, fc.gold);
+                    m.add_cylinder(0.072, 0.072, 0.09, 10, wt, fc.armor);
                     for k in 0..6 {
                         let ang = (k as f32 / 6.0) * PI;
-                        m.add_cylinder(0.014, 0.014, 0.54, 6, tf(Vec3::new(sx, 0.42, -0.02), Vec3::new(ang, 0.0, 0.0), Vec3::ONE), fc.wood);
+                        m.add_cylinder(0.014, 0.014, 0.58, 6, tf(Vec3::new(sx, axle_y, -0.02), Vec3::new(ang, 0.0, 0.0), Vec3::ONE), fc.wood);
                     }
-                    let sc_tf = tf(Vec3::new(sx + sx.signum() * 0.06, 0.42, -0.02), Vec3::new(0.0, 0.0, -sx.signum() * PI * 0.5), Vec3::ONE);
+                    let sc_tf = tf(Vec3::new(sx + sx.signum() * 0.06, axle_y, -0.02), Vec3::new(0.0, 0.0, -sx.signum() * PI * 0.5), Vec3::ONE);
                     m.add_curved_saber_blade(0.28, 0.036, 0.08, 0.2, 0.012, sc_tf, fc.blade);
                 }
-                // Armored Mason Charioteer with Arms, Spiked Helm, Spear & Twin Standards!
-                m.add_cylinder(0.112, 0.125, 0.30, 12, tr(0.0, 0.99, -0.04), fc.armor);
-                add_layered_pauldrons(&mut m, 1.09, 0.145, 0.78, true, &fc);
-                m.add_sphere(0.096, 12, 8, tr(0.0, 1.21, -0.04), fc.dark_plate);
-                m.add_cone(0.036, 0.18, 6, tr(0.0, 1.36, -0.04), fc.gold);
-                m.add_armored_arm(Vec3::new(0.14, 1.08, -0.04), Vec3::new(0.20, 1.00, 0.04), Vec3::new(0.22, 1.08, 0.14), 0.78, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.016, 0.014, 0.78, 8, tf(Vec3::new(0.22, 1.12, 0.24), Vec3::new(0.45, 0.0, 0.0), Vec3::ONE), fc.wood);
-                m.add_sword_blade(0.24, 0.028, 0.018, 0.012, tf(Vec3::new(0.22, 1.46, 0.41), Vec3::new(0.45, 0.0, 0.0), Vec3::ONE), fc.blade);
-                m.add_flowing_cloak(0.24, 0.40, 0.46, 0.06, true, tr(0.0, 1.10, -0.15), fc.cloak);
+                // Armored Mason Charioteer standing inside the cab with Arms, Spiked Helm, Spear & Twin Standards!
+                m.add_cylinder(0.112, 0.125, 0.30, 10, tr(0.0, axle_y + 0.57, -0.04), fc.armor);
+                add_layered_pauldrons(&mut m, axle_y + 0.67, 0.145, 0.78, true, &fc);
+                m.add_sphere(0.096, 10, 8, tr(0.0, axle_y + 0.79, -0.04), fc.dark_plate);
+                m.add_cone(0.036, 0.18, 6, tr(0.0, axle_y + 0.94, -0.04), fc.gold);
+                m.add_armored_arm(Vec3::new(0.14, axle_y + 0.66, -0.04), Vec3::new(0.20, axle_y + 0.58, 0.04), Vec3::new(0.22, axle_y + 0.66, 0.14), 0.78, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.016, 0.014, 0.78, 8, tf(Vec3::new(0.22, axle_y + 0.70, 0.24), Vec3::new(0.45, 0.0, 0.0), Vec3::ONE), fc.wood);
+                m.add_sword_blade(0.24, 0.028, 0.018, 0.012, tf(Vec3::new(0.22, axle_y + 1.04, 0.41), Vec3::new(0.45, 0.0, 0.0), Vec3::ONE), fc.blade);
+                m.add_flowing_cloak(0.24, 0.40, 0.46, 0.06, true, tr(0.0, axle_y + 0.68, -0.15), fc.cloak);
                 for sx in [-0.22f32, 0.22] {
-                    m.add_cylinder(0.016, 0.014, 0.98, 8, tr(sx, 1.06, -0.18), fc.gold);
-                    m.add_sword_blade(0.18, 0.028, 0.018, 0.012, tr(sx, 1.54, -0.18), fc.blade);
-                    m.add_flowing_cloak(0.14, 0.19, 0.36, 0.02, true, tr(sx, 1.45, -0.20), fc.cloak);
+                    m.add_cylinder(0.016, 0.014, 0.98, 8, tr(sx, axle_y + 0.64, -0.18), fc.gold);
+                    m.add_sword_blade(0.18, 0.028, 0.018, 0.012, tr(sx, axle_y + 1.12, -0.18), fc.blade);
+                    m.add_flowing_cloak(0.14, 0.19, 0.36, 0.02, true, tr(sx, axle_y + 1.03, -0.20), fc.cloak);
                 }
             }
         }
 
         PieceKind::Knight => {
-            add_sculpted_plinth(&mut m, 0.37, 0.115, &fc);
-            // Sculpted Armored Warhorse (Radiant White Charger vs Jet-Black Obsidian Steed!)
+            // TRUE GROUNDED ARMORED WARHORSE standing directly on its 4 iron hooves at y = 0.0 (ZERO round plinth!)
             let horse_coat = if is_w { [0.96, 0.95, 0.92, MAT_MATTE] } else { [0.09, 0.08, 0.09, MAT_MATTE] };
-            m.add_cylinder(0.155, 0.160, 0.48, 16, tf(Vec3::new(0.0, 0.50, 0.0), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), horse_coat);
-            m.add_sphere(0.162, 14, 10, tr(0.0, 0.51, 0.22), fc.armor); // Armored chest peytral!
-            m.add_sphere(0.156, 14, 10, tr(0.0, 0.50, -0.23), horse_coat);
+            m.add_cylinder(0.155, 0.160, 0.50, 14, tf(Vec3::new(0.0, 0.46, 0.0), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), horse_coat);
+            m.add_sphere(0.164, 12, 8, tr(0.0, 0.47, 0.23), fc.armor); // Armored chest peytral!
+            m.add_sphere(0.158, 12, 8, tr(0.0, 0.46, -0.24), horse_coat);
             // Caparison / Heraldic Horse Barding Skirt + Gold Trim + Saddle Cantle
-            m.add_box(Vec3::new(0.176, 0.145, 0.27), tr(0.0, 0.47, 0.00), fc.cloth);
-            m.add_box(Vec3::new(0.182, 0.020, 0.28), tr(0.0, 0.33, 0.00), fc.gold);
-            m.add_box(Vec3::new(0.135, 0.055, 0.055), tr(0.0, 0.68, -0.14), fc.gold); // High medieval saddle cantle
-            m.add_box(Vec3::new(0.125, 0.045, 0.045), tr(0.0, 0.67, 0.13), fc.gold);  // Saddle pommel
+            m.add_box(Vec3::new(0.178, 0.145, 0.27), tr(0.0, 0.43, 0.00), fc.cloth);
+            m.add_box(Vec3::new(0.184, 0.020, 0.28), tr(0.0, 0.29, 0.00), fc.gold);
+            m.add_box(Vec3::new(0.135, 0.055, 0.055), tr(0.0, 0.64, -0.14), fc.gold);
+            m.add_box(Vec3::new(0.125, 0.045, 0.045), tr(0.0, 0.63, 0.13), fc.gold);
             // Flowing Horse Tail
-            m.add_cone(0.055, 0.34, 8, tf(Vec3::new(0.0, 0.36, -0.36), Vec3::new(-0.36, 0.0, 0.0), Vec3::ONE), fc.dark_plate);
-            // 4 Sculpted Warhorse Legs with Fetlocks & Iron Hooves
-            for (lx, lz) in [(-0.105, 0.18), (0.105, 0.18), (-0.105, -0.18), (0.105, -0.18)] {
-                m.add_cylinder(0.036, 0.048, 0.20, 10, tr(lx, 0.37, lz), horse_coat);
-                m.add_sphere(0.040, 8, 6, tr(lx, 0.27, lz + 0.01), fc.armor);
-                m.add_cylinder(0.032, 0.036, 0.16, 10, tr(lx, 0.20, lz), horse_coat);
-                m.add_cylinder(0.042, 0.034, 0.055, 10, tr(lx, 0.132, lz), fc.dark_plate);
+            m.add_cone(0.055, 0.36, 8, tf(Vec3::new(0.0, 0.32, -0.37), Vec3::new(-0.36, 0.0, 0.0), Vec3::ONE), fc.dark_plate);
+            // 4 Grounded Warhorse Legs in Dynamic Striding Stance resting squarely on y = 0.0!
+            for (lx, lz, lift_z, lift_y) in [
+                (-0.112f32,  0.21f32,  0.05f32, 0.0f32),
+                ( 0.112,     0.19,    -0.02,    0.0),
+                (-0.112,    -0.21,    -0.04,    0.0),
+                ( 0.112,    -0.19,     0.03,    0.0),
+            ] {
+                let top = Vec3::new(lx, 0.42, lz);
+                let knee = Vec3::new(lx, 0.23 + lift_y, lz + lift_z * 0.65);
+                let hoof = Vec3::new(lx, 0.04 + lift_y, lz + lift_z);
+                m.add_limb_seg(top, knee, 0.048, 0.036, horse_coat);
+                m.add_sphere(0.038, 7, 5, tr(knee.x, knee.y, knee.z), fc.armor);
+                m.add_limb_seg(knee, hoof, 0.034, 0.030, horse_coat);
+                m.add_cylinder(0.044, 0.034, 0.056, 8, tr(hoof.x, 0.028 + lift_y, hoof.z), fc.dark_plate);
+                m.add_torus(0.042, 0.008, 8, 4, tr(hoof.x, 0.008 + lift_y, hoof.z), fc.gold);
             }
             // Arched Warhorse Neck with Overlapping Steel Crinet Plates + Sculpted Head + Ears + Chamfron Spike!
-            m.add_cylinder(0.128, 0.088, 0.42, 14, tf(Vec3::new(0.0, 0.72, 0.22), Vec3::new(0.42, 0.0, 0.0), Vec3::ONE), horse_coat);
+            m.add_cylinder(0.128, 0.088, 0.42, 12, tf(Vec3::new(0.0, 0.68, 0.23), Vec3::new(0.42, 0.0, 0.0), Vec3::ONE), horse_coat);
             for k in 0..4 {
-                let fy = 0.62 + k as f32 * 0.068;
-                let fz = 0.19 + k as f32 * 0.030;
-                m.add_torus(0.112 - k as f32 * 0.009, 0.017, 14, 6, tf(Vec3::new(0.0, fy, fz), Vec3::new(0.42, 0.0, 0.0), Vec3::ONE), if k == 3 { fc.gold } else { fc.armor });
+                let fy = 0.58 + k as f32 * 0.068;
+                let fz = 0.20 + k as f32 * 0.030;
+                m.add_torus(0.112 - k as f32 * 0.009, 0.017, 12, 5, tf(Vec3::new(0.0, fy, fz), Vec3::new(0.42, 0.0, 0.0), Vec3::ONE), if k == 3 { fc.gold } else { fc.armor });
             }
-            // Horse Muzzle + Armored Chamfron Plate + Ears + Horn Spike
-            m.add_cylinder(0.062, 0.088, 0.26, 12, tf(Vec3::new(0.0, 0.87, 0.33), Vec3::new(1.18, 0.0, 0.0), Vec3::ONE), horse_coat);
-            m.add_box(Vec3::new(0.056, 0.025, 0.145), tf(Vec3::new(0.0, 0.93, 0.33), Vec3::new(0.38, 0.0, 0.0), Vec3::ONE), fc.armor);
-            m.add_cone(0.020, 0.13, 6, tf(Vec3::new(0.0, 0.99, 0.38), Vec3::new(0.75, 0.0, 0.0), Vec3::ONE), fc.gold);
+            m.add_cylinder(0.062, 0.088, 0.26, 10, tf(Vec3::new(0.0, 0.83, 0.34), Vec3::new(1.18, 0.0, 0.0), Vec3::ONE), horse_coat);
+            m.add_box(Vec3::new(0.056, 0.025, 0.145), tf(Vec3::new(0.0, 0.89, 0.34), Vec3::new(0.38, 0.0, 0.0), Vec3::ONE), fc.armor);
+            m.add_cone(0.020, 0.13, 6, tf(Vec3::new(0.0, 0.95, 0.39), Vec3::new(0.75, 0.0, 0.0), Vec3::ONE), fc.gold);
             for ex in [-0.048f32, 0.048] {
-                m.add_cone(0.018, 0.085, 6, tf(Vec3::new(ex, 0.99, 0.25), Vec3::new(-0.15, 0.0, -ex * 3.0), Vec3::ONE), horse_coat);
+                m.add_cone(0.018, 0.085, 6, tf(Vec3::new(ex, 0.95, 0.26), Vec3::new(-0.15, 0.0, -ex * 3.0), Vec3::ONE), horse_coat);
+            }
+
+            // Mounted Biped Rider Legs gripping stirrups on both sides of the horse!
+            for sx in [-1.0f32, 1.0] {
+                let r_hip = Vec3::new(sx * 0.16, 0.65, -0.02);
+                let r_knee = Vec3::new(sx * 0.20, 0.50, 0.06);
+                let r_boot = Vec3::new(sx * 0.20, 0.32, 0.02);
+                m.add_limb_seg(r_hip, r_knee, 0.046, 0.040, fc.cloth);
+                m.add_sphere(0.042, 7, 5, tr(r_knee.x, r_knee.y, r_knee.z), fc.gold);
+                m.add_limb_seg(r_knee, r_boot, 0.038, 0.032, fc.armor);
+                m.add_box(Vec3::new(0.036, 0.024, 0.068), tr(r_boot.x, r_boot.y - 0.01, r_boot.z + 0.02), fc.armor);
             }
 
             // Mounted Rider Cuirass + Pauldrons + Articulated Arms + Flowing Cavalry Cloak!
-            add_gothic_cuirass(&mut m, 0.68, 0.78, is_w, &fc);
-            add_layered_pauldrons(&mut m, 0.97, 0.162, 0.80, !is_w, &fc);
-            m.add_flowing_cloak(0.25, 0.45, 0.58, 0.085, !is_w, tf(Vec3::new(0.0, 1.00, -0.13), Vec3::new(0.24, 0.0, 0.0), Vec3::ONE), fc.cloak);
+            add_gothic_cuirass(&mut m, 0.64, 0.78, is_w, &fc);
+            add_layered_pauldrons(&mut m, 0.93, 0.162, 0.80, !is_w, &fc);
+            m.add_flowing_cloak(0.25, 0.45, 0.58, 0.085, !is_w, tf(Vec3::new(0.0, 0.96, -0.13), Vec3::new(0.24, 0.0, 0.0), Vec3::ONE), fc.cloak);
 
             if is_w {
                 // AGATHA VANGUARD KNIGHT: Winged Greathelm + Sapphire Visor + Arm-Mounted Heater Shield + Couched Tournament Lance!
-                m.add_cylinder(0.095, 0.090, 0.19, 16, tr(0.0, 1.12, -0.01), fc.armor);
-                m.add_sphere(0.092, 12, 8, tr(0.0, 1.21, -0.01), fc.gold);
-                m.add_box(Vec3::new(0.072, 0.016, 0.024), tr(0.0, 1.13, 0.082), fc.core);
-                m.add_box(Vec3::new(0.016, 0.12, 0.024), tr(0.0, 1.10, 0.086), fc.gold);
+                m.add_cylinder(0.095, 0.090, 0.19, 14, tr(0.0, 1.08, -0.01), fc.armor);
+                m.add_sphere(0.092, 10, 8, tr(0.0, 1.17, -0.01), fc.gold);
+                m.add_box(Vec3::new(0.072, 0.016, 0.024), tr(0.0, 1.09, 0.082), fc.core);
+                m.add_box(Vec3::new(0.016, 0.12, 0.024), tr(0.0, 1.06, 0.086), fc.gold);
                 for sx in [-1.0f32, 1.0] {
-                    m.add_cone(0.032, 0.22, 6, tf(Vec3::new(sx * 0.118, 1.26, -0.03), Vec3::new(-0.22, 0.0, -sx * 0.55), Vec3::ONE), fc.gold);
+                    m.add_cone(0.032, 0.22, 6, tf(Vec3::new(sx * 0.118, 1.22, -0.03), Vec3::new(-0.22, 0.0, -sx * 0.55), Vec3::ONE), fc.gold);
                 }
-                // Left Arm holding Curved Agatha Knight Shield
-                m.add_armored_arm(Vec3::new(-0.16, 0.96, 0.0), Vec3::new(-0.22, 0.86, 0.06), Vec3::new(-0.18, 0.84, 0.14), 0.80, fc.armor, fc.gold, fc.cloth);
-                m.add_heater_shield(0.145, 0.34, tf(Vec3::new(-0.20, 0.85, 0.16), Vec3::new(0.0, -0.95, 0.0), Vec3::ONE), fc.cloth, fc.gold, fc.core);
-                // Right Arm couching Fluted Tournament Jousting Lance + Vamplate Guard + Pennon + Steel Tip!
-                let r_hand = Vec3::new(0.19, 0.88, 0.12);
-                m.add_armored_arm(Vec3::new(0.16, 0.96, 0.0), Vec3::new(0.22, 0.87, 0.04), r_hand, 0.80, fc.armor, fc.gold, fc.cloth);
-                let l_tf = tf(Vec3::new(0.19, 1.00, 0.20), Vec3::new(0.46, 0.0, -0.04), Vec3::ONE);
+                m.add_armored_arm(Vec3::new(-0.16, 0.92, 0.0), Vec3::new(-0.22, 0.82, 0.06), Vec3::new(-0.18, 0.80, 0.14), 0.80, fc.armor, fc.gold, fc.cloth);
+                m.add_heater_shield(0.145, 0.34, tf(Vec3::new(-0.20, 0.81, 0.16), Vec3::new(0.0, -0.95, 0.0), Vec3::ONE), fc.cloth, fc.gold, fc.core);
+                let r_hand = Vec3::new(0.19, 0.84, 0.12);
+                m.add_armored_arm(Vec3::new(0.16, 0.92, 0.0), Vec3::new(0.22, 0.83, 0.04), r_hand, 0.80, fc.armor, fc.gold, fc.cloth);
+                let l_tf = tf(Vec3::new(0.19, 0.96, 0.20), Vec3::new(0.46, 0.0, -0.04), Vec3::ONE);
                 m.add_cylinder(0.034, 0.013, 1.22, 10, l_tf, fc.gold);
                 m.add_torus(0.026, 0.008, 10, 5, l_tf * tr(0.0, 0.22, 0.0), fc.cloth);
                 m.add_torus(0.022, 0.008, 10, 5, l_tf * tr(0.0, 0.42, 0.0), fc.cloth);
                 m.add_sword_blade(0.32, 0.032, 0.022, 0.015, l_tf * tr(0.0, 0.59, 0.0), fc.blade);
-                m.add_cone(0.098, 0.21, 12, l_tf * tr(0.0, -0.18, 0.0), fc.armor); // Flared steel vamplate hand guard
+                m.add_cone(0.098, 0.21, 12, l_tf * tr(0.0, -0.18, 0.0), fc.armor);
                 m.add_torus(0.095, 0.014, 12, 5, l_tf * tr(0.0, -0.27, 0.0), fc.gold);
-                m.add_flowing_cloak(0.10, 0.15, 0.28, 0.02, false, l_tf * tr(0.0, 0.54, -0.02), fc.cloak); // Lance pennon
+                m.add_flowing_cloak(0.10, 0.15, 0.28, 0.02, false, l_tf * tr(0.0, 0.54, -0.02), fc.cloak);
             } else {
                 // MASON DREAD CAVALRY / COSSACK: Horned Papakha + Articulated Arms + Curved Shashka Cavalry Saber + Round Buckler!
-                add_sculpted_head(&mut m, 1.09, 0.90, &fc);
-                m.add_cylinder(0.104, 0.110, 0.21, 14, tr(0.0, 1.22, -0.02), fc.dark_plate);
-                m.add_cone(0.090, 0.16, 10, tf(Vec3::new(0.04, 1.33, -0.05), Vec3::new(-0.45, 0.0, -0.35), Vec3::ONE), fc.cloth);
+                add_sculpted_head(&mut m, 1.05, 0.90, &fc);
+                m.add_cylinder(0.104, 0.110, 0.21, 12, tr(0.0, 1.18, -0.02), fc.dark_plate);
+                m.add_cone(0.090, 0.16, 10, tf(Vec3::new(0.04, 1.29, -0.05), Vec3::new(-0.45, 0.0, -0.35), Vec3::ONE), fc.cloth);
                 for sx in [-1.0f32, 1.0] {
-                    m.add_cone(0.026, 0.20, 6, tf(Vec3::new(sx * 0.118, 1.29, -0.01), Vec3::new(0.18, 0.0, -sx * 0.58), Vec3::ONE), fc.blade);
+                    m.add_cone(0.026, 0.20, 6, tf(Vec3::new(sx * 0.118, 1.25, -0.01), Vec3::new(0.18, 0.0, -sx * 0.58), Vec3::ONE), fc.blade);
                 }
-                // Left Arm holding reins & spiked round buckler
-                let l_hand = Vec3::new(-0.18, 0.85, 0.16);
-                m.add_armored_arm(Vec3::new(-0.16, 0.96, 0.0), Vec3::new(-0.22, 0.86, 0.06), l_hand, 0.80, fc.armor, fc.gold, fc.cloth);
+                let l_hand = Vec3::new(-0.18, 0.81, 0.16);
+                m.add_armored_arm(Vec3::new(-0.16, 0.92, 0.0), Vec3::new(-0.22, 0.82, 0.06), l_hand, 0.80, fc.armor, fc.gold, fc.cloth);
                 let bk_tf = tf(l_hand + Vec3::new(-0.04, 0.0, 0.03), Vec3::new(PI * 0.5, 0.0, 0.72), Vec3::ONE);
                 m.add_cylinder(0.135, 0.135, 0.026, 12, bk_tf, fc.dark_plate);
                 m.add_torus(0.134, 0.013, 12, 5, bk_tf, fc.gold);
                 m.add_cone(0.036, 0.085, 6, bk_tf * tr(0.0, 0.04, 0.0), fc.blade);
-                // Right Arm brandishing Swept Backward-Curving Cossack Shashka Cavalry Saber!
-                let r_hand = Vec3::new(0.24, 1.04, 0.09);
-                m.add_armored_arm(Vec3::new(0.16, 0.96, 0.0), Vec3::new(0.24, 0.92, 0.02), r_hand, 0.80, fc.armor, fc.gold, fc.cloth);
+                let r_hand = Vec3::new(0.24, 1.00, 0.09);
+                m.add_armored_arm(Vec3::new(0.16, 0.92, 0.0), Vec3::new(0.24, 0.88, 0.02), r_hand, 0.80, fc.armor, fc.gold, fc.cloth);
                 let s_tf = tf(r_hand, Vec3::new(0.14, 0.72, -0.34), Vec3::ONE);
                 m.add_cutlass_hilt(s_tf, fc.cloth, fc.gold);
                 m.add_curved_saber_blade(0.68, 0.044, 0.18, 0.34, 0.015, s_tf * tr(0.0, 0.04, 0.0), fc.blade);
@@ -1068,94 +1097,102 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
         }
 
         PieceKind::Bishop => {
-            add_sculpted_plinth(&mut m, 0.355, 0.115, &fc);
-            add_armored_legs(&mut m, 0.34, 0.085, &fc);
-            m.add_lathe(
-                &[(0.0, 0.29), (0.255, 0.30), (0.20, 0.62), (0.23, 0.80), (0.18, 0.90), (0.11, 0.95), (0.0, 0.96)],
-                22,
-                Mat4::IDENTITY,
-                fc.body,
-            );
-            m.add_torus(0.21, 0.022, 20, 8, tr(0.0, 0.56, 0.0), fc.gold);
-            add_layered_pauldrons(&mut m, 0.86, 0.21, 0.90, !is_w, &fc);
-            m.add_flowing_cloak(0.29, 0.52, 0.66, 0.095, !is_w, tr(0.0, 0.90, -0.155), fc.cloak);
+            // TRUE GROUNDED BIPED BATTLE-CLERIC / DARK INQUISITOR (Open-Front Split Surcoat showing Armored Legs & Boots!)
+            add_biped_legs(&mut m, 0.50, 0.115, 0.98, 0.048, &fc);
+            // Sculpted Armored Torso + Split Battle-Cassock Side & Rear Vestments (NO closed chess cone!)
+            add_gothic_cuirass(&mut m, 0.50, 1.02, is_w, &fc);
+            for sx in [-1.0f32, 1.0] {
+                m.add_box(
+                    Vec3::new(0.068, 0.21, 0.095),
+                    tf(Vec3::new(sx * 0.155, 0.34, -0.02), Vec3::new(0.0, 0.0, -sx * 0.12), Vec3::ONE),
+                    fc.body,
+                );
+                m.add_box(
+                    Vec3::new(0.072, 0.018, 0.098),
+                    tf(Vec3::new(sx * 0.180, 0.14, -0.02), Vec3::new(0.0, 0.0, -sx * 0.12), Vec3::ONE),
+                    fc.gold,
+                );
+            }
+            add_layered_pauldrons(&mut m, 0.90, 0.21, 0.94, !is_w, &fc);
+            m.add_flowing_cloak(0.29, 0.52, 0.72, 0.095, !is_w, tr(0.0, 0.95, -0.155), fc.cloak);
 
             if is_w {
-                // AGATHA TEMPLAR CLERIC: Tall Cleft Mitre + Gold Stole + Armored Arms + Sacred Tome + Spiral Pastoral Crozier!
-                m.add_box(Vec3::new(0.072, 0.28, 0.022), tr(0.0, 0.58, 0.195), fc.cloth);
-                m.add_box(Vec3::new(0.018, 0.11, 0.020), tr(0.0, 0.72, 0.22), fc.gold);
-                m.add_box(Vec3::new(0.072, 0.018, 0.020), tr(0.0, 0.75, 0.22), fc.gold);
-                add_sculpted_head(&mut m, 1.00, 0.96, &fc);
-                m.add_torus(0.146, 0.022, 20, 8, tr(0.0, 1.09, 0.0), fc.gold);
-                m.add_cone(0.145, 0.42, 14, tr(0.0, 1.31, 0.04), fc.body);
-                m.add_cone(0.140, 0.40, 14, tr(0.0, 1.30, -0.04), fc.cloth);
-                m.add_sphere(0.048, 8, 6, tr(0.0, 1.25, 0.118), fc.core);
-                // Left Arm holding Gilded Gospel Book
-                let l_hand = Vec3::new(-0.20, 0.72, 0.16);
-                m.add_armored_arm(Vec3::new(-0.21, 0.85, 0.0), Vec3::new(-0.26, 0.75, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                // AGATHA TEMPLAR CLERIC: Tall Cleft Mitre + Gold Stole + Armored Arms + Sacred Tome + Grounded Spiral Crozier!
+                m.add_box(Vec3::new(0.072, 0.24, 0.024), tr(0.0, 0.68, 0.205), fc.cloth);
+                m.add_box(Vec3::new(0.018, 0.11, 0.020), tr(0.0, 0.78, 0.23), fc.gold);
+                m.add_box(Vec3::new(0.072, 0.018, 0.020), tr(0.0, 0.81, 0.23), fc.gold);
+                add_sculpted_head(&mut m, 1.06, 0.96, &fc);
+                m.add_torus(0.146, 0.022, 16, 6, tr(0.0, 1.15, 0.0), fc.gold);
+                m.add_cone(0.145, 0.42, 12, tr(0.0, 1.37, 0.04), fc.body);
+                m.add_cone(0.140, 0.40, 12, tr(0.0, 1.36, -0.04), fc.cloth);
+                m.add_sphere(0.048, 8, 6, tr(0.0, 1.31, 0.118), fc.core);
+                let l_hand = Vec3::new(-0.20, 0.76, 0.16);
+                m.add_armored_arm(Vec3::new(-0.21, 0.89, 0.0), Vec3::new(-0.26, 0.79, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
                 m.add_box(Vec3::new(0.068, 0.088, 0.028), tf(l_hand + Vec3::new(0.0, 0.03, 0.03), Vec3::new(-0.28, 0.22, 0.0), Vec3::ONE), fc.cloth);
                 m.add_box(Vec3::new(0.050, 0.072, 0.034), tf(l_hand + Vec3::new(0.0, 0.03, 0.03), Vec3::new(-0.28, 0.22, 0.0), Vec3::ONE), fc.gold);
-                // Right Arm gripping True Coiled Spiral Pastoral Crozier Staff!
-                let r_hand = Vec3::new(0.25, 0.78, 0.10);
-                m.add_armored_arm(Vec3::new(0.21, 0.85, 0.0), Vec3::new(0.27, 0.74, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.020, 0.017, 1.44, 10, tr(0.25, 0.82, 0.10), fc.gold);
-                m.add_torus(0.030, 0.010, 10, 5, tr(0.25, 1.50, 0.10), fc.gold);
-                m.add_crozier_head(tf(Vec3::new(0.25, 1.52, 0.10), Vec3::new(0.0, 0.58, 0.0), Vec3::ONE), fc.gold, fc.core);
+                let r_hand = Vec3::new(0.25, 0.82, 0.10);
+                m.add_armored_arm(Vec3::new(0.21, 0.89, 0.0), Vec3::new(0.27, 0.78, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.020, 0.017, 1.56, 10, tr(0.25, 0.80, 0.10), fc.gold);
+                m.add_torus(0.030, 0.010, 10, 5, tr(0.25, 1.56, 0.10), fc.gold);
+                m.add_crozier_head(tf(Vec3::new(0.25, 1.58, 0.10), Vec3::new(0.0, 0.58, 0.0), Vec3::ONE), fc.gold, fc.core);
             } else {
-                // MASON DARK INQUISITOR: Iron Halo, Hooded Cowl, Glowing Crimson Eyes, Arms + 4-Flanged Gothic War-Mace Halberd!
-                m.add_cylinder(0.25, 0.21, 0.055, 18, tr(0.0, 1.08, 0.0), fc.armor);
-                m.add_cone(0.21, 0.50, 16, tf(Vec3::new(0.0, 1.33, -0.03), Vec3::new(-0.14, 0.0, 0.0), Vec3::ONE), fc.cloth);
-                m.add_box(Vec3::new(0.058, 0.074, 0.024), tr(0.0, 1.01, 0.115), fc.dark_plate);
-                m.add_sphere(0.026, 8, 6, tr(-0.036, 1.03, 0.136), fc.core);
-                m.add_sphere(0.026, 8, 6, tr( 0.036, 1.03, 0.136), fc.core);
-                // Left Arm holding Iron War-Censer
-                let l_hand = Vec3::new(-0.22, 0.74, 0.15);
-                m.add_armored_arm(Vec3::new(-0.21, 0.85, 0.0), Vec3::new(-0.27, 0.74, 0.05), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                // MASON DARK INQUISITOR: Iron Halo, Hooded Cowl, Glowing Crimson Eyes, Arms + Grounded 4-Flanged War-Mace!
+                m.add_cylinder(0.25, 0.21, 0.055, 14, tr(0.0, 1.14, 0.0), fc.armor);
+                m.add_cone(0.21, 0.50, 14, tf(Vec3::new(0.0, 1.39, -0.03), Vec3::new(-0.14, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                m.add_box(Vec3::new(0.058, 0.074, 0.024), tr(0.0, 1.07, 0.115), fc.dark_plate);
+                m.add_sphere(0.026, 8, 6, tr(-0.036, 1.09, 0.136), fc.core);
+                m.add_sphere(0.026, 8, 6, tr( 0.036, 1.09, 0.136), fc.core);
+                let l_hand = Vec3::new(-0.22, 0.78, 0.15);
+                m.add_armored_arm(Vec3::new(-0.21, 0.89, 0.0), Vec3::new(-0.27, 0.78, 0.05), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
                 m.add_cylinder(0.008, 0.008, 0.16, 6, tr(l_hand.x, l_hand.y - 0.08, l_hand.z), fc.gold);
                 m.add_sphere(0.055, 10, 8, tr(l_hand.x, l_hand.y - 0.18, l_hand.z), fc.core);
-                // Right Arm gripping 4-Flanged Spiked Inquisitor War-Mace Polearm!
-                let r_hand = Vec3::new(0.25, 0.78, 0.10);
-                m.add_armored_arm(Vec3::new(0.21, 0.85, 0.0), Vec3::new(0.27, 0.74, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.020, 0.017, 1.48, 10, tr(0.25, 0.84, 0.10), fc.dark_plate);
-                m.add_flanged_mace_head(tr(0.25, 1.56, 0.10), fc.blade, fc.gold, fc.core);
+                let r_hand = Vec3::new(0.25, 0.82, 0.10);
+                m.add_armored_arm(Vec3::new(0.21, 0.89, 0.0), Vec3::new(0.27, 0.78, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.020, 0.017, 1.60, 10, tr(0.25, 0.82, 0.10), fc.dark_plate);
+                m.add_flanged_mace_head(tr(0.25, 1.62, 0.10), fc.blade, fc.gold, fc.core);
             }
         }
 
         PieceKind::Queen => {
-            add_sculpted_plinth(&mut m, 0.385, 0.12, &fc);
-            add_armored_legs(&mut m, 0.34, 0.09, &fc);
-            m.add_lathe(
-                &[(0.0, 0.28), (0.31, 0.30), (0.27, 0.50), (0.165, 0.75), (0.22, 0.96), (0.19, 1.06), (0.105, 1.14), (0.0, 1.15)],
-                24,
-                Mat4::IDENTITY,
-                fc.body,
-            );
-            m.add_torus(0.185, 0.026, 22, 8, tr(0.0, 0.77, 0.0), fc.gold);
-            m.add_sphere(0.056, 10, 8, tr(0.0, 0.96, 0.22), fc.core);
-            add_layered_pauldrons(&mut m, 1.04, 0.215, 0.92, !is_w, &fc);
-            m.add_flowing_cloak(0.34, 0.62, 0.88, 0.115, !is_w, tr(0.0, 1.08, -0.155), fc.cloak);
-            add_sculpted_head(&mut m, 1.22, 0.98, &fc);
+            // TRUE GROUNDED BIPED WARRIOR-QUEEN / EMPRESS KHATUN (Armored Legs & Split Battle-Tasset Coat — ZERO round chess base!)
+            add_biped_legs(&mut m, 0.54, 0.112, 1.02, 0.050, &fc);
+            add_gothic_cuirass(&mut m, 0.54, 1.08, is_w, &fc);
+            // Regal Flared Side & Rear Battle-Skirt Panels (open front cleanly showcases both armored biped legs!)
+            for sx in [-1.0f32, 1.0] {
+                m.add_box(
+                    Vec3::new(0.082, 0.24, 0.115),
+                    tf(Vec3::new(sx * 0.175, 0.36, -0.02), Vec3::new(0.0, 0.0, -sx * 0.18), Vec3::ONE),
+                    fc.body,
+                );
+                m.add_box(
+                    Vec3::new(0.088, 0.020, 0.120),
+                    tf(Vec3::new(sx * 0.215, 0.14, -0.02), Vec3::new(0.0, 0.0, -sx * 0.18), Vec3::ONE),
+                    fc.gold,
+                );
+            }
+            m.add_sphere(0.056, 10, 8, tr(0.0, 0.90, 0.23), fc.core);
+            add_layered_pauldrons(&mut m, 1.00, 0.220, 0.96, !is_w, &fc);
+            m.add_flowing_cloak(0.34, 0.62, 0.92, 0.115, !is_w, tr(0.0, 1.06, -0.155), fc.cloak);
+            add_sculpted_head(&mut m, 1.19, 0.98, &fc);
 
             if is_w {
-                // AGATHA SOVEREIGN QUEEN: 8-Spire Arched Fleur Crown + Articulated Arms + Sovereign Orb + Jeweled Scepter!
-                m.add_torus(0.148, 0.024, 22, 8, tr(0.0, 1.33, 0.0), fc.gold);
+                // AGATHA SOVEREIGN QUEEN: 8-Spire Arched Fleur Crown + Articulated Arms + Sovereign Orb + Grounded Lotus Scepter!
+                m.add_torus(0.148, 0.024, 18, 6, tr(0.0, 1.30, 0.0), fc.gold);
                 for i in 0..8 {
                     let a = (i as f32 / 8.0) * TAU;
-                    m.add_cone(0.034, 0.22, 6, tf(Vec3::new(a.cos() * 0.148, 1.44, a.sin() * 0.148), Vec3::new(a.sin() * 0.25, 0.0, -a.cos() * 0.25), Vec3::ONE), fc.gold);
-                    m.add_sphere(0.026, 8, 6, tr(a.cos() * 0.175, 1.55, a.sin() * 0.175), fc.body);
+                    m.add_cone(0.034, 0.22, 6, tf(Vec3::new(a.cos() * 0.148, 1.41, a.sin() * 0.148), Vec3::new(a.sin() * 0.25, 0.0, -a.cos() * 0.25), Vec3::ONE), fc.gold);
+                    m.add_sphere(0.026, 7, 5, tr(a.cos() * 0.175, 1.52, a.sin() * 0.175), fc.body);
                 }
-                m.add_sphere(0.060, 10, 8, tr(0.0, 1.56, 0.0), fc.core);
-                // Left Arm cradling Sovereign Globus Cruciger Orb
-                let l_hand = Vec3::new(-0.22, 0.88, 0.16);
-                m.add_armored_arm(Vec3::new(-0.21, 1.03, 0.0), Vec3::new(-0.27, 0.91, 0.06), l_hand, 0.86, fc.armor, fc.gold, fc.cloth);
-                m.add_sphere(0.080, 14, 10, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.cloth);
-                m.add_torus(0.082, 0.012, 16, 6, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.gold);
+                m.add_sphere(0.060, 10, 8, tr(0.0, 1.53, 0.0), fc.core);
+                let l_hand = Vec3::new(-0.22, 0.85, 0.16);
+                m.add_armored_arm(Vec3::new(-0.21, 0.99, 0.0), Vec3::new(-0.27, 0.88, 0.06), l_hand, 0.86, fc.armor, fc.gold, fc.cloth);
+                m.add_sphere(0.080, 12, 8, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.cloth);
+                m.add_torus(0.082, 0.012, 14, 5, tr(l_hand.x, l_hand.y + 0.05, l_hand.z + 0.02), fc.gold);
                 m.add_box(Vec3::new(0.014, 0.065, 0.014), tr(l_hand.x, l_hand.y + 0.15, l_hand.z + 0.02), fc.gold);
                 m.add_box(Vec3::new(0.044, 0.014, 0.014), tr(l_hand.x, l_hand.y + 0.16, l_hand.z + 0.02), fc.gold);
-                // Right Arm gripping Ornate Lotus-Finial Royal Fleur Scepter!
-                let r_hand = Vec3::new(0.26, 0.92, 0.12);
-                m.add_armored_arm(Vec3::new(0.21, 1.03, 0.0), Vec3::new(0.27, 0.91, 0.04), r_hand, 0.86, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.020, 0.016, 1.38, 10, tr(0.26, 0.86, 0.12), fc.gold);
+                let r_hand = Vec3::new(0.26, 0.89, 0.12);
+                m.add_armored_arm(Vec3::new(0.21, 0.99, 0.0), Vec3::new(0.27, 0.88, 0.04), r_hand, 0.86, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.020, 0.016, 1.52, 10, tr(0.26, 0.78, 0.12), fc.gold);
                 m.add_torus(0.042, 0.010, 10, 5, tr(0.26, 1.48, 0.12), fc.gold);
                 for k in 0..4 {
                     let a = (k as f32 / 4.0) * TAU;
@@ -1166,23 +1203,21 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_box(Vec3::new(0.066, 0.014, 0.014), tr(0.26, 1.71, 0.12), fc.gold);
             } else {
                 // MASON DREAD EMPRESS KHATUN: Tall Horned Boqta Headdress + Articulated Arms + Curved War-Dao + Spiked Buckler!
-                m.add_torus(0.185, 0.042, 20, 8, tr(0.0, 1.09, 0.0), fc.armor);
-                m.add_torus(0.140, 0.025, 18, 8, tr(0.0, 1.30, 0.0), fc.gold);
-                m.add_cylinder(0.076, 0.122, 0.36, 16, tr(0.0, 1.48, 0.0), fc.cloth);
-                m.add_box(Vec3::new(0.15, 0.052, 0.075), tr(0.0, 1.67, 0.0), fc.gold);
-                m.add_cone(0.058, 0.28, 8, tr(0.0, 1.84, -0.02), fc.core);
+                m.add_torus(0.185, 0.042, 16, 6, tr(0.0, 1.06, 0.0), fc.armor);
+                m.add_torus(0.140, 0.025, 16, 6, tr(0.0, 1.27, 0.0), fc.gold);
+                m.add_cylinder(0.076, 0.122, 0.36, 14, tr(0.0, 1.45, 0.0), fc.cloth);
+                m.add_box(Vec3::new(0.15, 0.052, 0.075), tr(0.0, 1.64, 0.0), fc.gold);
+                m.add_cone(0.058, 0.28, 8, tr(0.0, 1.81, -0.02), fc.core);
                 for sx in [-1.0f32, 1.0] {
-                    m.add_cone(0.026, 0.19, 6, tf(Vec3::new(sx * 0.16, 1.72, 0.0), Vec3::new(0.0, 0.0, -sx * 0.45), Vec3::ONE), fc.blade);
+                    m.add_cone(0.026, 0.19, 6, tf(Vec3::new(sx * 0.16, 1.69, 0.0), Vec3::new(0.0, 0.0, -sx * 0.45), Vec3::ONE), fc.blade);
                 }
-                // Left Arm holding Spiked Round Iron Buckler
-                let l_hand = Vec3::new(-0.23, 0.88, 0.15);
-                m.add_armored_arm(Vec3::new(-0.21, 1.03, 0.0), Vec3::new(-0.27, 0.91, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
-                m.add_cylinder(0.165, 0.165, 0.032, 18, tf(l_hand + Vec3::new(-0.02, 0.0, 0.04), Vec3::new(PI * 0.5, 0.0, 0.42), Vec3::ONE), fc.dark_plate);
-                m.add_torus(0.164, 0.015, 18, 6, tf(l_hand + Vec3::new(-0.02, 0.0, 0.04), Vec3::new(PI * 0.5, 0.0, 0.42), Vec3::ONE), fc.gold);
+                let l_hand = Vec3::new(-0.23, 0.85, 0.15);
+                m.add_armored_arm(Vec3::new(-0.21, 0.99, 0.0), Vec3::new(-0.27, 0.88, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                m.add_cylinder(0.165, 0.165, 0.032, 14, tf(l_hand + Vec3::new(-0.02, 0.0, 0.04), Vec3::new(PI * 0.5, 0.0, 0.42), Vec3::ONE), fc.dark_plate);
+                m.add_torus(0.164, 0.015, 14, 5, tf(l_hand + Vec3::new(-0.02, 0.0, 0.04), Vec3::new(PI * 0.5, 0.0, 0.42), Vec3::ONE), fc.gold);
                 m.add_cone(0.046, 0.11, 8, tf(l_hand + Vec3::new(-0.03, 0.0, 0.08), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.core);
-                // Right Arm swinging Swept Backward-Curving War-Dao Heavy Saber!
-                let r_hand = Vec3::new(0.26, 0.94, 0.14);
-                m.add_armored_arm(Vec3::new(0.21, 1.03, 0.0), Vec3::new(0.27, 0.91, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
+                let r_hand = Vec3::new(0.26, 0.91, 0.14);
+                m.add_armored_arm(Vec3::new(0.21, 0.99, 0.0), Vec3::new(0.27, 0.88, 0.04), r_hand, 0.88, fc.armor, fc.gold, fc.cloth);
                 let s_tf = tf(r_hand, Vec3::new(0.16, 0.68, -0.22), Vec3::ONE);
                 m.add_cutlass_hilt(s_tf, fc.cloth, fc.gold);
                 m.add_curved_saber_blade(0.72, 0.050, 0.18, 0.48, 0.016, s_tf * tr(0.0, 0.04, 0.0), fc.blade);
@@ -1190,61 +1225,55 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
         }
 
         PieceKind::King => {
-            add_sculpted_plinth(&mut m, 0.415, 0.128, &fc);
-            add_armored_legs(&mut m, 0.36, 0.105, &fc);
-            add_gothic_cuirass(&mut m, 0.36, 1.36, is_w, &fc);
+            // TRUE GROUNDED TOWERING BIPED SOVEREIGN KING / WARLORD SULTAN (ZERO round chess base!)
+            add_biped_legs(&mut m, 0.56, 0.135, 1.16, 0.062, &fc);
+            add_gothic_cuirass(&mut m, 0.54, 1.32, is_w, &fc);
             // Colossal Sweeping GPU-Wind Sovereign Cloak!
-            m.add_flowing_cloak(0.40, 0.70, 1.00, 0.13, !is_w, tr(0.0, 1.18, -0.19), fc.cloak);
-            add_layered_pauldrons(&mut m, 1.11, 0.285, 1.24, !is_w, &fc);
-            add_sculpted_head(&mut m, 1.34, 1.12, &fc);
+            m.add_flowing_cloak(0.40, 0.70, 1.08, 0.13, !is_w, tr(0.0, 1.34, -0.19), fc.cloak);
+            add_layered_pauldrons(&mut m, 1.27, 0.285, 1.22, !is_w, &fc);
+            add_sculpted_head(&mut m, 1.49, 1.10, &fc);
 
             if is_w {
                 // AGATHA HIGH KING ARGON: Closed Imperial Crown + Ermine Collar + Cross + Articulated Arms + True 2H Greatsword!
-                m.add_torus(0.248, 0.050, 22, 10, tr(0.0, 1.17, 0.0), fc.body); // Ermine fur mantle
-                m.add_box(Vec3::new(0.024, 0.14, 0.024), tr(0.0, 0.96, 0.285), fc.gold);
-                m.add_box(Vec3::new(0.10, 0.024, 0.024), tr(0.0, 0.98, 0.285), fc.gold);
-                m.add_sphere(0.064, 10, 8, tr(0.0, 0.98, 0.295), fc.core);
-                // Imperial Crown with 8 Fleur Spires & Cross Pattée
-                m.add_torus(0.186, 0.028, 24, 10, tr(0.0, 1.48, 0.0), fc.gold);
+                m.add_torus(0.248, 0.050, 18, 8, tr(0.0, 1.33, 0.0), fc.body);
+                m.add_box(Vec3::new(0.024, 0.14, 0.024), tr(0.0, 1.12, 0.285), fc.gold);
+                m.add_box(Vec3::new(0.10, 0.024, 0.024), tr(0.0, 1.14, 0.285), fc.gold);
+                m.add_sphere(0.064, 10, 8, tr(0.0, 1.14, 0.295), fc.core);
+                m.add_torus(0.186, 0.028, 18, 8, tr(0.0, 1.63, 0.0), fc.gold);
                 for i in 0..8 {
                     let a = (i as f32 / 8.0) * TAU;
-                    m.add_cone(0.032, 0.16, 6, tr(a.cos() * 0.184, 1.57, a.sin() * 0.184), fc.gold);
+                    m.add_cone(0.032, 0.16, 6, tr(a.cos() * 0.184, 1.72, a.sin() * 0.184), fc.gold);
                 }
-                m.add_sphere(0.074, 14, 10, tr(0.0, 1.67, 0.0), fc.core);
-                m.add_box(Vec3::new(0.030, 0.145, 0.024), tr(0.0, 1.85, 0.0), fc.gold);
-                m.add_box(Vec3::new(0.118, 0.030, 0.024), tr(0.0, 1.88, 0.0), fc.gold);
-                // Left Arm holding Royal Lion Heater Shield
-                let l_hand = Vec3::new(-0.26, 0.88, 0.20);
-                m.add_armored_arm(Vec3::new(-0.28, 1.09, 0.0), Vec3::new(-0.34, 0.94, 0.08), l_hand, 1.08, fc.armor, fc.gold, fc.cloth);
-                m.add_heater_shield(0.175, 0.42, tf(Vec3::new(-0.26, 0.88, 0.26), Vec3::new(-0.08, -0.34, 0.05), Vec3::ONE), fc.cloth, fc.gold, fc.core);
-                // Right Arm gripping Legendary Sculpted 2H Gothic Agatha Greatsword!
-                let r_hand = Vec3::new(0.30, 0.94, 0.20);
-                m.add_armored_arm(Vec3::new(0.28, 1.09, 0.0), Vec3::new(0.35, 0.95, 0.06), r_hand, 1.08, fc.armor, fc.gold, fc.cloth);
+                m.add_sphere(0.074, 12, 8, tr(0.0, 1.82, 0.0), fc.core);
+                m.add_box(Vec3::new(0.030, 0.145, 0.024), tr(0.0, 2.00, 0.0), fc.gold);
+                m.add_box(Vec3::new(0.118, 0.030, 0.024), tr(0.0, 2.03, 0.0), fc.gold);
+                let l_hand = Vec3::new(-0.26, 1.04, 0.20);
+                m.add_armored_arm(Vec3::new(-0.28, 1.25, 0.0), Vec3::new(-0.34, 1.10, 0.08), l_hand, 1.08, fc.armor, fc.gold, fc.cloth);
+                m.add_heater_shield(0.175, 0.42, tf(Vec3::new(-0.26, 1.04, 0.26), Vec3::new(-0.08, -0.34, 0.05), Vec3::ONE), fc.cloth, fc.gold, fc.core);
+                let r_hand = Vec3::new(0.30, 1.10, 0.20);
+                m.add_armored_arm(Vec3::new(0.28, 1.25, 0.0), Vec3::new(0.35, 1.11, 0.06), r_hand, 1.08, fc.armor, fc.gold, fc.cloth);
                 let g_tf = tf(r_hand, Vec3::new(0.12, 0.36, -0.08), Vec3::ONE);
                 m.add_greatsword(0.96, g_tf, fc.blade, fc.gold, fc.cloth, fc.core);
             } else {
                 // MASON DREAD WARLORD MALRIC / SULTAN: Horned War-Kavuk + Sorguç Plume + Articulated Arms + Curved Ember Kilij!
-                m.add_torus(0.228, 0.054, 22, 10, tr(0.0, 1.16, 0.0), fc.dark_plate);
-                for fy in [0.84f32, 0.92, 1.00, 1.07] {
+                m.add_torus(0.228, 0.054, 18, 8, tr(0.0, 1.32, 0.0), fc.dark_plate);
+                for fy in [1.00f32, 1.08, 1.16, 1.23] {
                     m.add_box(Vec3::new(0.118, 0.018, 0.024), tr(0.0, fy, 0.29), fc.gold);
                 }
-                m.add_sphere(0.24, 18, 12, tf(Vec3::new(0.0, 1.53, 0.0), Vec3::ZERO, Vec3::new(1.12, 0.86, 1.12)), fc.body);
-                m.add_sphere(0.21, 18, 12, tf(Vec3::new(0.0, 1.68, 0.0), Vec3::ZERO, Vec3::new(1.04, 0.82, 1.04)), fc.cloth);
-                m.add_torus(0.228, 0.032, 20, 8, tf(Vec3::new(0.0, 1.55, 0.0), Vec3::new(0.24, 0.0, 0.12), Vec3::ONE), fc.gold);
-                m.add_cone(0.11, 0.19, 12, tr(0.0, 1.84, 0.0), fc.gold);
-                m.add_sphere(0.072, 10, 8, tr(0.0, 1.60, 0.268), fc.core);
-                m.add_cone(0.062, 0.36, 8, tf(Vec3::new(0.0, 1.91, 0.19), Vec3::new(-0.22, 0.0, 0.0), Vec3::ONE), fc.core);
-                // Twin Dread Warlord Horns!
+                m.add_sphere(0.24, 16, 10, tf(Vec3::new(0.0, 1.68, 0.0), Vec3::ZERO, Vec3::new(1.12, 0.86, 1.12)), fc.body);
+                m.add_sphere(0.21, 16, 10, tf(Vec3::new(0.0, 1.83, 0.0), Vec3::ZERO, Vec3::new(1.04, 0.82, 1.04)), fc.cloth);
+                m.add_torus(0.228, 0.032, 16, 6, tf(Vec3::new(0.0, 1.70, 0.0), Vec3::new(0.24, 0.0, 0.12), Vec3::ONE), fc.gold);
+                m.add_cone(0.11, 0.19, 10, tr(0.0, 1.99, 0.0), fc.gold);
+                m.add_sphere(0.072, 10, 8, tr(0.0, 1.75, 0.268), fc.core);
+                m.add_cone(0.062, 0.36, 8, tf(Vec3::new(0.0, 2.06, 0.19), Vec3::new(-0.22, 0.0, 0.0), Vec3::ONE), fc.core);
                 for sx in [-1.0f32, 1.0] {
-                    m.add_cone(0.034, 0.28, 6, tf(Vec3::new(sx * 0.23, 1.73, 0.04), Vec3::new(0.15, 0.0, -sx * 0.62), Vec3::ONE), fc.blade);
+                    m.add_cone(0.034, 0.28, 6, tf(Vec3::new(sx * 0.23, 1.88, 0.04), Vec3::new(0.15, 0.0, -sx * 0.62), Vec3::ONE), fc.blade);
                 }
-                // Left Arm holding Mason Heater War-Shield
-                let l_hand = Vec3::new(-0.28, 0.90, 0.20);
-                m.add_armored_arm(Vec3::new(-0.28, 1.09, 0.0), Vec3::new(-0.34, 0.94, 0.06), l_hand, 1.10, fc.armor, fc.gold, fc.cloth);
-                m.add_heater_shield(0.17, 0.40, tf(Vec3::new(-0.27, 0.88, 0.25), Vec3::new(-0.08, -0.34, 0.05), Vec3::ONE), fc.cloth, fc.gold, fc.core);
-                // Right Arm wielding Colossal Backward-Curving Ottoman Imperial Kilij with D-Guard & Ember Fuller!
-                let r_hand = Vec3::new(0.30, 0.94, 0.20);
-                m.add_armored_arm(Vec3::new(0.28, 1.09, 0.0), Vec3::new(0.35, 0.95, 0.06), r_hand, 1.10, fc.armor, fc.gold, fc.cloth);
+                let l_hand = Vec3::new(-0.28, 1.06, 0.20);
+                m.add_armored_arm(Vec3::new(-0.28, 1.25, 0.0), Vec3::new(-0.34, 1.10, 0.06), l_hand, 1.10, fc.armor, fc.gold, fc.cloth);
+                m.add_heater_shield(0.17, 0.40, tf(Vec3::new(-0.27, 1.04, 0.25), Vec3::new(-0.08, -0.34, 0.05), Vec3::ONE), fc.cloth, fc.gold, fc.core);
+                let r_hand = Vec3::new(0.30, 1.10, 0.20);
+                m.add_armored_arm(Vec3::new(0.28, 1.25, 0.0), Vec3::new(0.35, 1.11, 0.06), r_hand, 1.10, fc.armor, fc.gold, fc.cloth);
                 let k_tf = tf(r_hand, Vec3::new(0.14, 0.72, -0.20), Vec3::ONE);
                 m.add_cutlass_hilt(k_tf, fc.cloth, fc.gold);
                 m.add_curved_saber_blade(0.94, 0.058, 0.24, 0.54, 0.019, k_tf * tr(0.0, 0.04, 0.0), fc.blade);

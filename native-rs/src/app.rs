@@ -607,7 +607,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.8 — Pure Native 120Hz PBR + Ambient Occlusion".to_string(),
+            toast_msg: "Chivalry Chess v5.9 — Grounded Biped 3D Warriors + 120Hz AO".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -4865,7 +4865,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.8 — Pure Native 120Hz PBR + AO")
+            .with_title("Chivalry Chess v5.9 — Grounded Biped 3D Warriors")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

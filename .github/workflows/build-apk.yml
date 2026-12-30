@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v5.8.0
+      - name: Publish GitHub Release v5.9.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v5.8.0"
+          TAG="v5.9.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — True Multi-Layer Ambient Occlusion, High-Contrast Agatha vs Mason, Richer Filmic Color & 9x Faster Blit!" \
-              --notes "CHIVALRY CHESS ${TAG} — True Multi-Layer Ambient Occlusion, Dramatic Black vs White Contrast, Cinematic Color Grading & Major GPU Performance Leap (100% Pure Native Rust + wgpu)! (1) True Multi-Layer Ambient Occlusion (Zero Extra Render Passes!): baked 3D geometric crevice/cavity AO into every warrior mesh & architectural world AO into the siege valley at startup (<12ms), added real-time 64-bit board piece Contact AO directly in PBR_WGSL (soft contact shadows dynamically lift off the board when picking up a piece!) plus tile grout-seam & frame-lip AO, base-contact AO on HD-2D pixel warriors, and grounded AO drop-shadows on Lichess 2D pieces; (2) Unmistakable Black vs White Visual Distinction: upgraded Agatha White to radiant alabaster-ivory, mirror-silver plate, bright royal cobalt & champagne gold (with ivory/cobalt/gold plinth collars) and Mason Black to true jet-obsidian blackened iron (capped sky IBL washout so Black never turns gray!), vivid blood-crimson, fiery burnished bronze & crimson/bronze plinth collars, paired with warm cream-travertine vs deep emerald-slate tournament squares across 3D, HD-2D & Lichess 2D; (3) Richer Filmic Color Grading: golden-hour cerulean-to-apricot sky atmosphere, sunlit sandstone plaza, crystal turquoise moat, lush emerald meadows, warm-key/cool-fill lighting contrast, and post-ACES filmic vibrance; (4) Major GPU Performance Breakthrough: fixed 9-tap full-screen swapchain blit into a 9x faster 1-tap direct blit (eliminating 32M redundant texture fetches/frame at 1600x2560!), switched 3D pass to strict Front-to-Back Early-Z draw order (Pieces -> Tiles -> World -> Sky LAST, skipping 80-90% of sky cloud shading!), replaced world vnoise hash loops with fast analytic waves, upgraded Kawase blur to 5-tap, and eliminated per-frame renderer heap allocations!"
+              --title "CHIVALRY CHESS ${TAG} — True Grounded Biped 3D Warriors (Zero Round Chess Bases!)" \
+              --notes "CHIVALRY CHESS ${TAG} — True Grounded Biped 3D Warriors, Mounted Warhorses, Rolling War-Chariots & Square Citadel Keeps (100% Pure Native Rust + wgpu)! Completely removed every round chess-piece plinth bottom across all 12 3D pieces: (1) Pawn, Bishop, Queen & King now stand directly on the marble chessboard on full anatomical biped armored legs (armored thighs/cuisses, gold poleyn knee-cops, steel greaves & flat-soled sabaton boots in a staggered heroic combat stance, with open-front split battle-vestments on Bishop & Queen instead of closed chess cones!); (2) Knight warhorses stand directly on all 4 iron hooves in a striding stance with the mounted biped rider's armored legs & stirrup boots gripping both flanks; (3) White Rook rebuilt as a grounded square battered ashlar stone citadel keep with 4 grounded corner turrets; (4) Black Rook Iron War-Chariot rolls directly on its spoked bronze war-wheels with a forward iron ramming pole; (5) Tuned real-time 64-bit board Contact Ambient Occlusion softly beneath boots, hooves & wheels!"
           fi
