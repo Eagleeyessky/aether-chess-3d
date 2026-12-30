@@ -8,7 +8,8 @@ use winit::window::Window;
 use crate::chess_core::{Color, PieceKind};
 use crate::geometry::{
     build_bird_vfx_mesh, build_chivalry_world_mesh, build_orb_vfx_mesh, build_piece_mesh,
-    build_ring_vfx_mesh, build_square_vfx_mesh, build_tile_mesh, InstanceRaw, MeshData, Vertex,
+    build_ring_vfx_mesh, build_square_vfx_mesh, build_tile_mesh, build_waterwheel_mesh,
+    build_windmill_sail_mesh, InstanceRaw, MeshData, Vertex,
 };
 use crate::pixel_art::{
     build_hd2d_board_texture, build_hd2d_courtyard_texture, build_hd2d_sprite_atlas, RgbaImage,
@@ -100,6 +101,8 @@ pub struct FrameDrawLists {
     pub vfx_orbs: Vec<InstanceRaw>,
     pub vfx_squares: Vec<InstanceRaw>,
     pub sky_birds: Vec<InstanceRaw>,
+    pub windmill_sails: Vec<InstanceRaw>,
+    pub waterwheels: Vec<InstanceRaw>,
     pub hd2d_shadows: Vec<SpriteInstance>,
     pub hd2d_sprites: Vec<SpriteInstance>,
     pub glass_panels: Vec<GlassPanelInstance>,
@@ -120,6 +123,8 @@ impl FrameDrawLists {
             vfx_orbs: Vec::with_capacity(64),
             vfx_squares: Vec::with_capacity(96),
             sky_birds: Vec::with_capacity(12),
+            windmill_sails: Vec::with_capacity(4),
+            waterwheels: Vec::with_capacity(2),
             hd2d_shadows: Vec::with_capacity(48),
             hd2d_sprites: Vec::with_capacity(128),
             glass_panels: Vec::with_capacity(20),
@@ -192,6 +197,8 @@ pub struct GpuRenderer {
     vfx_orb_mesh: GpuMesh,
     vfx_square_mesh: GpuMesh,
     bird_mesh: GpuMesh,
+    windmill_sail_mesh: GpuMesh,
+    waterwheel_mesh: GpuMesh,
 
     // Dynamic instance scratch buffers (zero per-frame heap allocations!)
     inst_buf: wgpu::Buffer,
@@ -1015,6 +1022,8 @@ impl GpuRenderer {
         let vfx_orb_mesh = GpuMesh::upload(&device, &build_orb_vfx_mesh(), "vfx_orb");
         let vfx_square_mesh = GpuMesh::upload(&device, &build_square_vfx_mesh(), "vfx_sq");
         let bird_mesh = GpuMesh::upload(&device, &build_bird_vfx_mesh(), "sky_birds");
+        let windmill_sail_mesh = GpuMesh::upload(&device, &build_windmill_sail_mesh(), "windmill_sails");
+        let waterwheel_mesh = GpuMesh::upload(&device, &build_waterwheel_mesh(), "waterwheel");
 
         // Pre-allocated dynamic instance buffers (zero reallocations per frame!)
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1081,6 +1090,8 @@ impl GpuRenderer {
             vfx_orb_mesh,
             vfx_square_mesh,
             bird_mesh,
+            windmill_sail_mesh,
+            waterwheel_mesh,
             inst_buf,
             glass_inst_buf,
             all_inst_scratch: Vec::with_capacity(512),
@@ -1319,6 +1330,14 @@ impl GpuRenderer {
         self.all_inst_scratch.extend_from_slice(&lists.sky_birds);
         let cnt_birds = lists.sky_birds.len() as u32;
 
+        let off_sails = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.windmill_sails);
+        let cnt_sails = lists.windmill_sails.len() as u32;
+
+        let off_wheels = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.waterwheels);
+        let cnt_wheels = lists.waterwheels.len() as u32;
+
         if !self.all_inst_scratch.is_empty() {
             let cap_count = self.all_inst_scratch.len().min(1024);
             self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&self.all_inst_scratch[..cap_count]));
@@ -1529,6 +1548,18 @@ impl GpuRenderer {
                     rp.set_vertex_buffer(1, self.inst_buf.slice(..));
                     rp.set_index_buffer(self.bird_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                     rp.draw_indexed(0..self.bird_mesh.index_count, 0, off_birds..(off_birds + cnt_birds));
+                }
+                if cnt_sails > 0 {
+                    rp.set_vertex_buffer(0, self.windmill_sail_mesh.vbuf.slice(..));
+                    rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                    rp.set_index_buffer(self.windmill_sail_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.windmill_sail_mesh.index_count, 0, off_sails..(off_sails + cnt_sails));
+                }
+                if cnt_wheels > 0 {
+                    rp.set_vertex_buffer(0, self.waterwheel_mesh.vbuf.slice(..));
+                    rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                    rp.set_index_buffer(self.waterwheel_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.waterwheel_mesh.index_count, 0, off_wheels..(off_wheels + cnt_wheels));
                 }
 
                 // Sky Dome drawn AFTER opaque 3D geometry (z = 0.9999) — skips 80-90% of cloud/sun pixels via Early-Z!

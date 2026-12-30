@@ -1301,6 +1301,15 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     m.add_cone(0.032, 0.16, 6, tr(a.cos() * 0.184, 1.72, a.sin() * 0.184), fc.gold);
                 }
                 m.add_sphere(0.074, 12, 8, tr(0.0, 1.82, 0.0), fc.core);
+                // 4 Arched Imperial Crown Ribs converging over the sapphire orb!
+                for k in 0..4 {
+                    let a = (k as f32 / 4.0) * TAU;
+                    let p0 = Vec3::new(a.cos() * 0.184, 1.65, a.sin() * 0.184);
+                    let pm = Vec3::new(a.cos() * 0.125, 1.82, a.sin() * 0.125);
+                    let pt = Vec3::new(0.0, 1.89, 0.0);
+                    m.add_limb_seg(p0, pm, 0.014, 0.012, fc.gold);
+                    m.add_limb_seg(pm, pt, 0.012, 0.010, fc.gold);
+                }
                 m.add_box(Vec3::new(0.030, 0.145, 0.024), tr(0.0, 2.00, 0.0), fc.gold);
                 m.add_box(Vec3::new(0.118, 0.030, 0.024), tr(0.0, 2.03, 0.0), fc.gold);
                 let l_hand = Vec3::new(-0.26, 1.04, 0.20);
@@ -1320,6 +1329,9 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_sphere(0.21, 16, 10, tf(Vec3::new(0.0, 1.83, 0.0), Vec3::ZERO, Vec3::new(1.04, 0.82, 1.04)), fc.cloth);
                 m.add_torus(0.228, 0.032, 16, 6, tf(Vec3::new(0.0, 1.70, 0.0), Vec3::new(0.24, 0.0, 0.12), Vec3::ONE), fc.gold);
                 m.add_cone(0.11, 0.19, 10, tr(0.0, 1.99, 0.0), fc.gold);
+                // Ornate Ottoman Golden Crescent Finial crowning the Imperial War-Kavuk!
+                m.add_torus(0.078, 0.015, 12, 5, tf(Vec3::new(0.0, 2.13, 0.0), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+                m.add_sphere(0.030, 7, 5, tr(0.0, 2.15, 0.0), fc.core);
                 m.add_sphere(0.072, 10, 8, tr(0.0, 1.75, 0.268), fc.core);
                 m.add_cone(0.062, 0.36, 8, tf(Vec3::new(0.0, 2.06, 0.19), Vec3::new(-0.22, 0.0, 0.0), Vec3::ONE), fc.core);
                 for sx in [-1.0f32, 1.0] {
@@ -1493,11 +1505,11 @@ pub fn build_chivalry_world_mesh() -> MeshData {
             m.add_box(Vec3::new(0.30, 0.32, 0.34), tr(mx, 2.80, gz), stone);
         }
     }
-    // Medieval Timber Watermill & Stone Dock along the East River Moat!
+    // Medieval Timber Watermill House & Stone Dock along the East River Moat (Wheel spins live as animated PBR prop!)
     m.add_box(Vec3::new(2.2, 1.8, 1.8), tr(21.2, -1.3, 9.6), stone);
     m.add_cone(2.6, 2.4, 4, tf(Vec3::new(21.2, 1.6, 9.6), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
     m.add_box(Vec3::new(0.35, 0.55, 0.15), tr(19.0, -1.1, 9.6), window_glow);
-    m.add_torus(1.45, 0.14, 14, 6, tf(Vec3::new(19.0, -1.9, 9.6), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
+    m.add_cylinder(0.14, 0.14, 0.9, 6, tf(Vec3::new(19.2, -1.9, 9.6), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
     // East & West Roman/Gothic Stone Viaducts + Signal Beacon Watchtowers
     for sx in [-1.0f32, 1.0] {
         let vx = sx * 28.0;
@@ -1642,7 +1654,6 @@ pub fn build_chivalry_world_mesh() -> MeshData {
     // ==================== 6. v6.0 GRAND CITADEL LANDMARKS: AVENUE STATUES, MOAT WAR-GALLEYS, WINDMILLS, VILLAGES, FORGES, ARMORY RACKS & WATERFALLS! ====================
     let marble_statue = [0.90, 0.89, 0.85, MAT_STONE_MASONRY];
     let obsidian_statue = [0.16, 0.17, 0.21, MAT_STEEL_GLINT];
-    let sail_white = [0.95, 0.92, 0.84, MAT_MATTE];
 
     // 6a. 4 Ornate Courtyard Armory Weapon & Shield Racks right beside the Council Plaza (visible even zoomed in!)
     for (rx, rz, is_ag, yaw) in [
@@ -1736,20 +1747,13 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         m.add_box(Vec3::new(0.38, 0.38, 0.38), tr(dock_x - 0.4, -2.02, gz + 0.6), gold);
     }
 
-    // 6d. 2 Sunlit Medieval Windmills with 4-Blade Timber Lattice Sails on the Southern Hills!
+    // 6d. 2 Sunlit Medieval Windmill Towers on the Southern Hills (4-Blade Lattice Sails spin live in real time!)
     for (wx, wz, yaw) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)] {
         let wt = tf(Vec3::new(wx, -2.86, wz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
         m.add_cylinder(2.2, 1.5, 6.4, 10, wt * tr(0.0, 3.2, 0.0), stone);
         m.add_cone(2.1, 2.6, 10, wt * tr(0.0, 7.6, 0.0), agatha_roof);
         m.add_box(Vec3::new(0.42, 0.72, 0.22), wt * tr(0.0, 3.1, 1.85), window_glow);
-        // 4 Rotating-Pose Wooden Windmill Lattice Sails!
         m.add_sphere(0.42, 7, 5, wt * tr(0.0, 6.2, 1.75), timber);
-        for k in 0..4 {
-            let a = (k as f32 / 4.0) * TAU + 0.38;
-            let st = wt * tf(Vec3::new(0.0, 6.2, 1.92), Vec3::new(0.0, 0.0, a), Vec3::ONE);
-            m.add_box(Vec3::new(0.11, 2.35, 0.08), st * tr(0.0, 2.2, 0.0), timber);
-            m.add_box(Vec3::new(0.54, 1.75, 0.04), st * tr(0.35, 2.5, 0.04), sail_white);
-        }
     }
 
     // 6e. 4 Agatha Sunlit Highland Village Cottages (South) & 4 Mason Molten Forge Foundries (North)!
@@ -1816,6 +1820,38 @@ pub fn build_bird_vfx_mesh() -> MeshData {
     m.push_tri(l_mid, l_tip, tail, wing_c);
     m.push_tri(nose, tail, r_mid, body_c);
     m.push_tri(r_mid, tail, r_tip, wing_c);
+    m
+}
+
+/// Animated 4-Blade Medieval Timber & Linen Windmill Lattice Sail Rotor (Spins Live in 3D!)
+pub fn build_windmill_sail_mesh() -> MeshData {
+    let mut m = MeshData::new();
+    let timber = [0.42, 0.26, 0.15, MAT_WOOD_TIMBER + 0.88];
+    let sail = [0.96, 0.92, 0.82, MAT_MATTE + 0.95];
+    let gold = [0.92, 0.74, 0.30, MAT_GOLD_GLINT + 0.90];
+    m.add_sphere(0.36, 8, 6, Mat4::IDENTITY, gold);
+    for k in 0..4 {
+        let a = (k as f32 / 4.0) * TAU;
+        let st = tf(Vec3::ZERO, Vec3::new(0.0, 0.0, a), Vec3::ONE);
+        m.add_box(Vec3::new(0.12, 2.45, 0.08), st * tr(0.0, 2.35, 0.0), timber);
+        m.add_box(Vec3::new(0.58, 1.85, 0.04), st * tr(0.38, 2.65, 0.04), sail);
+    }
+    m
+}
+
+/// Animated Spoked Timber River Waterwheel with 8 Paddle-Blades (Spins Live in the Sapphire Moat!)
+pub fn build_waterwheel_mesh() -> MeshData {
+    let mut m = MeshData::new();
+    let timber = [0.44, 0.28, 0.16, MAT_WOOD_TIMBER + 0.86];
+    let iron = [0.36, 0.38, 0.42, MAT_STEEL_GLINT + 0.82];
+    m.add_torus(1.52, 0.14, 16, 6, tf(Vec3::ZERO, Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
+    m.add_cylinder(0.24, 0.24, 0.45, 8, tf(Vec3::ZERO, Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), iron);
+    for k in 0..8 {
+        let a = (k as f32 / 8.0) * TAU;
+        let rt = tf(Vec3::ZERO, Vec3::new(a, 0.0, 0.0), Vec3::ONE);
+        m.add_box(Vec3::new(0.08, 1.48, 0.08), rt * tr(0.0, 0.74, 0.0), timber);
+        m.add_box(Vec3::new(0.26, 0.10, 0.34), rt * tr(0.0, 1.56, 0.0), timber);
+    }
     m
 }
 

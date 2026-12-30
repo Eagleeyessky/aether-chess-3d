@@ -1470,8 +1470,9 @@ fn generate_palisade() -> RgbaImage {
     p
 }
 
-fn generate_campfire() -> RgbaImage {
+fn generate_campfire_frame(frame: usize) -> RgbaImage {
     let mut p = RgbaImage::new(32, 36);
+    let sway: i32 = if frame == 0 { 0 } else { 1 };
     // Ring of Chiseled Hearth Stones
     for (sx, sy) in [(7, 28), (11, 30), (16, 31), (21, 30), (24, 28), (9, 25), (22, 25)] {
         p.rect(sx - 2, sy - 1, 5, 4, hex(0x525a66));
@@ -1480,16 +1481,16 @@ fn generate_campfire() -> RgbaImage {
     // Crossed Charred Firewood Logs
     p.rect(10, 25, 12, 3, hex(0x4d2b16));
     p.rect(12, 23, 8, 3, hex(0x6e3f20));
-    // Crackling Pixel Flame & Rising Golden Embers!
-    for y in 12..=25i32 {
-        let hw = ((y - 11) as f32 * 0.42).min(5.0) as i32;
-        p.hline(16 - hw, y, hw * 2 + 1, if y < 17 { hex(0xff5226) } else { hex(0xff9c2b) });
+    // Crackling 2-Frame Pixel Flame & Rising Golden Embers!
+    for y in (11 + sway)..=25i32 {
+        let hw = ((y - 10) as f32 * 0.42).min(5.0) as i32;
+        p.hline(16 - hw + sway, y, hw * 2 + 1, if y < 17 { hex(0xff5226) } else { hex(0xff9c2b) });
     }
-    p.rect(14, 18, 4, 6, hex(0xffe159));
+    p.rect(14 + sway, 17, 4, 7, hex(0xffe159));
     p.rect(15, 20, 2, 3, hex(0xffffff));
-    p.px(12, 9, hex(0xffcb52));
-    p.px(20, 7, hex(0xff8c38));
-    p.px(16, 4, hex(0xfff0a8));
+    p.px(12 + sway * 2, 8 - sway, hex(0xffcb52));
+    p.px(20 - sway, 6 + sway, hex(0xff8c38));
+    p.px(16 + sway, 3, hex(0xfff0a8));
     p
 }
 
@@ -1528,7 +1529,7 @@ fn generate_arch_gate(is_white: bool) -> RgbaImage {
     p
 }
 
-fn generate_windmill() -> RgbaImage {
+fn generate_windmill_frame(frame: usize) -> RgbaImage {
     let mut p = RgbaImage::new(64, 88);
     // Stone & Timber Tapered Windmill Tower
     for y in 26..=82i32 {
@@ -1545,20 +1546,55 @@ fn generate_windmill() -> RgbaImage {
     p.rect(29, 70, 6, 11, hex(0x704626));
     p.rect(30, 44, 4, 7, hex(0xffcf54));
     p.rect(31, 45, 2, 5, hex(0xfff6c4));
-    // 4 Crisp Wooden Lattice Windmill Sails (Diagonal X!)
-    for d in -22..=22i32 {
-        let x1 = 32 + d;
-        let y1 = 27 + d;
-        let x2 = 32 + d;
-        let y2 = 27 - d;
-        p.rect(x1 - 1, y1 - 1, 3, 3, hex(0x6e4422));
-        p.rect(x2 - 1, y2 - 1, 3, 3, hex(0x6e4422));
-        if d.abs() > 4 {
-            p.rect(x1 + 2, y1 - 2, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
-            p.rect(x2 + 2, y2 + 1, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
+    if frame == 0 {
+        // Frame 0: Diagonal X Sail Pose!
+        for d in -22..=22i32 {
+            let x1 = 32 + d;
+            let y1 = 27 + d;
+            let x2 = 32 + d;
+            let y2 = 27 - d;
+            p.rect(x1 - 1, y1 - 1, 3, 3, hex(0x6e4422));
+            p.rect(x2 - 1, y2 - 1, 3, 3, hex(0x6e4422));
+            if d.abs() > 4 {
+                p.rect(x1 + 2, y1 - 2, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
+                p.rect(x2 + 2, y2 + 1, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
+            }
+        }
+    } else {
+        // Frame 1: Upright + Cross Sail Pose (spins live when alternated with Frame 0!)
+        for d in -25..=25i32 {
+            p.rect(31, 27 + d - 1, 3, 3, hex(0x6e4422));
+            p.rect(32 + d - 1, 26, 3, 3, hex(0x6e4422));
+            if d.abs() > 5 {
+                let c = if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) };
+                p.rect(34, 27 + d - 1, 5, 2, c);
+                p.rect(32 + d - 1, 29, 2, 5, c);
+            }
         }
     }
     p.rect(30, 25, 5, 5, hex(0xf2c14e));
+    p.apply_outline(hex(0x0c0e14));
+    p
+}
+
+fn generate_stone_well() -> RgbaImage {
+    let mut p = RgbaImage::new(36, 40);
+    // Circular Chiseled Stone Well Basin + Sparkling Water Rim
+    for y in 24..=36i32 {
+        p.cyl_bar(8, y, 20, hex(0xb0b8c2), hex(0x88909c), hex(0x626a76), hex(0x3e444e), hex(0x22262e));
+        if y % 4 == 0 { p.hline(9, y, 18, hex(0x2e343e)); }
+    }
+    p.hline(10, 24, 16, hex(0x46b8db));
+    // Timber Roof Posts + Crank Rope + Pitched Blue Shingle Roof!
+    p.vline(10, 12, 13, hex(0x6e4422));
+    p.vline(25, 12, 13, hex(0x4d2e18));
+    p.hline(11, 17, 14, hex(0x8c5a32));
+    p.vline(18, 17, 7, hex(0xd4c094));
+    p.rect(16, 21, 5, 4, hex(0x6e4422));
+    for y in 4..=13i32 {
+        let hw = ((y - 3) as f32 * 1.45).min(14.0) as i32;
+        p.cloth_bar(18 - hw, y, hw * 2, hex(0x4e8ef7), hex(0x2258bf), hex(0x0e2a66), 0.1);
+    }
     p.apply_outline(hex(0x0c0e14));
     p
 }
@@ -1797,10 +1833,14 @@ pub fn ov_slash_burst_uv() -> [f32; 4] { uv_rect(880, 300, 48, 48) }
 pub fn prop_watchtower_w_uv() -> [f32; 4] { uv_rect(0, 404, 48, 96) }
 pub fn prop_watchtower_b_uv() -> [f32; 4] { uv_rect(48, 404, 48, 96) }
 pub fn prop_palisade_uv() -> [f32; 4] { uv_rect(96, 404, 48, 48) }
-pub fn prop_campfire_uv() -> [f32; 4] { uv_rect(144, 404, 32, 36) }
+pub fn prop_campfire_uv(f: usize) -> [f32; 4] {
+    if (f & 1) == 0 { uv_rect(144, 404, 32, 36) } else { uv_rect(980, 404, 32, 36) }
+}
 pub fn prop_arch_gate_w_uv() -> [f32; 4] { uv_rect(180, 404, 64, 72) }
 pub fn prop_arch_gate_b_uv() -> [f32; 4] { uv_rect(248, 404, 64, 72) }
-pub fn prop_windmill_uv() -> [f32; 4] { uv_rect(316, 404, 64, 88) }
+pub fn prop_windmill_uv(f: usize) -> [f32; 4] {
+    if (f & 1) == 0 { uv_rect(316, 404, 64, 88) } else { uv_rect(912, 404, 64, 88) }
+}
 pub fn prop_galley_w_uv() -> [f32; 4] { uv_rect(384, 404, 64, 56) }
 pub fn prop_galley_b_uv() -> [f32; 4] { uv_rect(452, 404, 64, 56) }
 pub fn prop_statue_w_uv() -> [f32; 4] { uv_rect(520, 404, 36, 68) }
@@ -1811,6 +1851,7 @@ pub fn prop_weapon_rack_uv() -> [f32; 4] { uv_rect(720, 404, 40, 40) }
 pub fn prop_boulder_flowers_uv() -> [f32; 4] { uv_rect(764, 404, 40, 32) }
 pub fn prop_crystal_shrine_uv() -> [f32; 4] { uv_rect(808, 404, 44, 68) }
 pub fn prop_bird_uv(f: usize) -> [f32; 4] { uv_rect(856 + (f as u32 & 1) * 28, 404, 24, 16) }
+pub fn prop_stone_well_uv() -> [f32; 4] { uv_rect(980, 444, 36, 40) }
 
 /// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props & pixel overlays)!
 pub fn build_hd2d_sprite_atlas() -> RgbaImage {
@@ -1858,10 +1899,10 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas.blit(&generate_watchtower(true), 0, 404);
     atlas.blit(&generate_watchtower(false), 48, 404);
     atlas.blit(&generate_palisade(), 96, 404);
-    atlas.blit(&generate_campfire(), 144, 404);
+    atlas.blit(&generate_campfire_frame(0), 144, 404);
     atlas.blit(&generate_arch_gate(true), 180, 404);
     atlas.blit(&generate_arch_gate(false), 248, 404);
-    atlas.blit(&generate_windmill(), 316, 404);
+    atlas.blit(&generate_windmill_frame(0), 316, 404);
     atlas.blit(&generate_galley(true), 384, 404);
     atlas.blit(&generate_galley(false), 452, 404);
     atlas.blit(&generate_statue(true), 520, 404);
@@ -1873,6 +1914,9 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas.blit(&generate_crystal_shrine(), 808, 404);
     atlas.blit(&generate_bird(0), 856, 404);
     atlas.blit(&generate_bird(1), 884, 404);
+    atlas.blit(&generate_windmill_frame(1), 912, 404);
+    atlas.blit(&generate_campfire_frame(1), 980, 404);
+    atlas.blit(&generate_stone_well(), 980, 444);
     atlas
 }
 

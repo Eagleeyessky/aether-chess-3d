@@ -30,9 +30,9 @@ use crate::pixel_art::{
     prop_boulder_flowers_uv, prop_campfire_uv, prop_castle_b_uv, prop_castle_w_uv,
     prop_cottage_b_uv, prop_cottage_w_uv, prop_crystal_shrine_uv, prop_flame_uv, prop_galley_b_uv,
     prop_galley_w_uv, prop_oak_uv, prop_palisade_uv, prop_pine_uv, prop_runestone_uv,
-    prop_shadow_uv, prop_statue_b_uv, prop_statue_w_uv, prop_tent_b_uv, prop_tent_w_uv,
-    prop_trebuchet_uv, prop_watchtower_b_uv, prop_watchtower_w_uv, prop_weapon_rack_uv,
-    prop_windmill_uv, warrior_uv,
+    prop_shadow_uv, prop_statue_b_uv, prop_statue_w_uv, prop_stone_well_uv, prop_tent_b_uv,
+    prop_tent_w_uv, prop_trebuchet_uv, prop_watchtower_b_uv, prop_watchtower_w_uv,
+    prop_weapon_rack_uv, prop_windmill_uv, warrior_uv,
 };
 use crate::renderer::{
     CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
@@ -610,7 +610,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v6.0 — Grand Citadel Edition (120Hz Native)".to_string(),
+            toast_msg: "Chivalry Chess v6.1 — Grand Citadel Living World (120Hz)".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2203,14 +2203,15 @@ impl ChivalryApp {
                 });
                 push_bb(Vec3::new(fx, 0.0, fz), 1.18, 1.76, prop_flame_uv(flame_f), 1.0);
             }
-            // 4 Glowing War-Camp Campfires + Warm Hearth Glow Pools!
-            for (cx, cz) in [(-5.4f32, 6.5f32), (5.4, 6.5), (-5.4, -6.5), (5.4, -6.5)] {
+            // 4 Glowing Animated 2-Frame War-Camp Campfires + Warm Hearth Glow Pools!
+            let fire_f = ((elapsed * 5.5) as usize) & 1;
+            for (ci, &(cx, cz)) in [(-5.4f32, 6.5f32), (5.4, 6.5), (-5.4, -6.5), (5.4, -6.5)].iter().enumerate() {
                 lists.hd2d_shadows.push(SpriteInstance {
                     pos_size: [cx, 0.016, cz, 2.20],
                     params: [2.20, 1.0, 0.0, torch_pulse * 0.85],
                     uv_rect: ov_torch_glow_uv(),
                 });
-                push_bb(Vec3::new(cx, 0.0, cz), 1.15, 1.30, prop_campfire_uv(), 1.0);
+                push_bb(Vec3::new(cx, 0.0, cz), 1.15, 1.30, prop_campfire_uv(fire_f ^ (ci & 1)), 1.0);
             }
             // 8 Sharpened Timber Siege Palisades guarding the East & West approaches!
             for (px, pz) in [
@@ -2280,9 +2281,12 @@ impl ChivalryApp {
                 let uv = if is_w { prop_statue_w_uv() } else { prop_statue_b_uv() };
                 push_bb(Vec3::new(sx, 0.0, sz), 1.12, 2.12, uv, 1.0);
             }
-            // 2 Sunlit Medieval Windmills on the Southern Highland Meadows!
-            push_bb(Vec3::new(-9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(), 1.0);
-            push_bb(Vec3::new( 9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(), 1.0);
+            // 2 Spinning Animated Medieval Windmills on the Southern Highland Meadows + 2 Village Stone Wishing-Wells!
+            let mill_f = ((elapsed * 2.4) as usize) & 1;
+            push_bb(Vec3::new(-9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(mill_f), 1.0);
+            push_bb(Vec3::new( 9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(mill_f ^ 1), 1.0);
+            push_bb(Vec3::new(-7.4, 0.0, 5.8), 1.15, 1.28, prop_stone_well_uv(), 1.0);
+            push_bb(Vec3::new( 7.4, 0.0, 5.8), 1.15, 1.28, prop_stone_well_uv(), 1.0);
             // 2 Agatha Stone Cottages (South) & 2 Glowing Mason Iron Smithy Forges (North)!
             for (cx, cz, is_w) in [
                 (-8.6f32, 4.2f32, true), (8.6, 4.2, true),
@@ -2782,6 +2786,37 @@ impl ChivalryApp {
                         Vec3::new(bx, by, bz),
                     ),
                     [0.98, 0.88, 0.70, 0.88],
+                ));
+            }
+            // Live-Spinning 3D Medieval Windmill Lattice Sails (2 Southern Hill Windmills!)
+            for (mi, &(wx, wz, yaw)) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)].iter().enumerate() {
+                let wt = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), Vec3::new(wx, -2.86, wz));
+                let hub = wt
+                    * Mat4::from_translation(Vec3::new(0.0, 6.2, 1.98))
+                    * Mat4::from_rotation_z(elapsed * 0.62 + mi as f32 * 0.9);
+                lists.windmill_sails.push(InstanceRaw::from_mat4(hub, [1.0, 1.0, 1.0, 0.0]));
+            }
+            // Live-Spinning 3D Timber River Waterwheel turning in the East Sapphire Moat!
+            let wh_mat = Mat4::from_rotation_translation(
+                Quat::from_rotation_x(elapsed * 0.95),
+                Vec3::new(18.95, -1.90, 9.6),
+            );
+            lists.waterwheels.push(InstanceRaw::from_mat4(wh_mat, [1.0, 1.0, 1.0, 0.0]));
+            // Rising Forge Sparks, Village Chimney Smoke & Waterfall Splash Mist!
+            for (fi, &(fx, fz)) in [(-24.5f32, -25.5f32), (24.5, -25.5), (-4.8, -27.2), (4.8, -27.2)].iter().enumerate() {
+                let tf_sp = (elapsed * 0.55 + fi as f32 * 0.31) % 1.0;
+                let p = Vec3::new(fx + (elapsed + fi as f32).sin() * 0.5, 5.2 + tf_sp * 4.5, fz);
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(0.45 * (1.0 - tf_sp * 0.5)), Quat::IDENTITY, p),
+                    [1.0, 0.44, 0.14, (1.0 - tf_sp) * 0.68],
+                ));
+            }
+            for (wi, &sx) in [-1.0f32, 1.0].iter().enumerate() {
+                let tm = (elapsed * 0.45 + wi as f32 * 0.5) % 1.0;
+                let mp = Vec3::new(sx * 34.8, -2.4 + tm * 2.2, sx * 4.5 + (elapsed * 1.4).sin() * 0.4);
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(1.2 + tm * 1.4), Quat::IDENTITY, mp),
+                    [0.72, 0.94, 1.0, (1.0 - tm) * 0.34],
                 ));
             }
         }
@@ -4977,7 +5012,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v6.0 — Grand Citadel Edition")
+            .with_title("Chivalry Chess v6.1 — Grand Citadel Living World")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

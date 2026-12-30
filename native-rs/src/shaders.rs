@@ -875,14 +875,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var col = texel.rgb;
     let t = u.params.x;
 
-    // Dynamic Warm Torchlight Glow from the 4 Corner Arena Braziers!
+    // Dynamic Warm Torchlight Glow from the 4 Corner Braziers + Hearth Glow + Arcane Crystal Shrines!
     let flicker = 0.88 + 0.12 * sin(t * 7.2 + in.world_pos.x * 0.9);
     let b0 = exp(-length(in.world_pos.xz - vec2<f32>(-4.72, -4.72)) * 0.42);
     let b1 = exp(-length(in.world_pos.xz - vec2<f32>( 4.72, -4.72)) * 0.42);
     let b2 = exp(-length(in.world_pos.xz - vec2<f32>(-4.72,  4.72)) * 0.42);
     let b3 = exp(-length(in.world_pos.xz - vec2<f32>( 4.72,  4.72)) * 0.42);
-    let torch = clamp(b0 + b1 + b2 + b3, 0.0, 1.2) * flicker;
-    col += col * vec3<f32>(0.36, 0.20, 0.05) * torch;
+    let torch = clamp(b0 + b1 + b2 + b3, 0.0, 1.25) * flicker;
+    let s0 = exp(-length(in.world_pos.xz - vec2<f32>(-9.6, -0.2)) * 0.44);
+    let s1 = exp(-length(in.world_pos.xz - vec2<f32>( 9.6,  0.2)) * 0.44);
+    let shrine_glow = clamp(s0 + s1, 0.0, 1.0) * (0.82 + 0.18 * sin(t * 3.6));
+    col += col * vec3<f32>(0.38, 0.21, 0.06) * torch + col * vec3<f32>(0.10, 0.42, 0.46) * shrine_glow;
 
     // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient + grounded base-contact AO + subtle twilight depth mist!
     if (in.is_ground < 0.5) {

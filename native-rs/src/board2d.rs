@@ -407,6 +407,24 @@ pub fn render_lichess_board_2d(
                 }
             }
 
+            // Recessed Inner-Bezel Ambient Occlusion Shadow along all 4 edges of the 8x8 playing surface!
+            let ao_t = (sq_size * 0.14).clamp(4.0, 10.0);
+            painter.rect_filled(
+                Rect::from_min_max(board_rect.min, Pos2::new(board_rect.max.x, board_rect.min.y + ao_t)),
+                Rounding::ZERO,
+                Color32::from_rgba_unmultiplied(6, 8, 14, 52),
+            );
+            painter.rect_filled(
+                Rect::from_min_max(board_rect.min, Pos2::new(board_rect.min.x + ao_t, board_rect.max.y)),
+                Rounding::ZERO,
+                Color32::from_rgba_unmultiplied(6, 8, 14, 42),
+            );
+            painter.rect_stroke(
+                board_rect,
+                Rounding::ZERO,
+                Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(8, 10, 16, 110)),
+            );
+
             // 2. Authentic Lichess Legal Move Dots & 4-Corner Capture Wedges!
             for mv in state.legal_moves {
                 let c = sq_to_screen(
