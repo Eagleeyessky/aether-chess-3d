@@ -464,7 +464,7 @@ impl GpuRenderer {
             ],
         });
 
-        // Vertex & Instance buffer layouts
+        // Vertex & Instance buffer layouts (includes 8-Bone GPU Skeletal Rig @location(9) & @location(10)!)
         let v_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -473,6 +473,7 @@ impl GpuRenderer {
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 12, shader_location: 1 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 24, shader_location: 2 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 3 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 9 },
             ],
         };
         let i_layout = wgpu::VertexBufferLayout {
@@ -484,6 +485,7 @@ impl GpuRenderer {
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 6 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 7 },
                 wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 64, shader_location: 8 },
+                wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 80, shader_location: 10 },
             ],
         };
         let glass_layout = wgpu::VertexBufferLayout {

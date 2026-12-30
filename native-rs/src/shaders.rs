@@ -223,6 +223,7 @@ struct VertexIn {
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) color: vec4<f32>,
+    @location(9) bone: vec4<f32>,
 };
 
 struct InstanceIn {
@@ -231,12 +232,83 @@ struct InstanceIn {
     @location(6) m2: vec4<f32>,
     @location(7) m3: vec4<f32>,
     @location(8) tint: vec4<f32>,
+    @location(10) anim: vec4<f32>,
 };
+
+fn rot_x_s(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+}
+
+fn rot_y_s(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+
+fn rot_z_s(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+}
+
+fn skin_shadow_pos(pos: vec3<f32>, bone: vec4<f32>, anim: vec4<f32>, t: f32) -> vec3<f32> {
+    let state = floor(anim.w + 0.5);
+    let bid = floor(bone.x + 0.5);
+    if (state < 0.5 || bid < 0.5) {
+        return pos;
+    }
+    let piv = bone.yzw;
+    let stride_phase = anim.x;
+    let stride_amp = anim.y;
+    let strike = anim.z;
+    let idle_t = t + anim.x;
+    let windup = sin(clamp(strike / 0.48, 0.0, 1.0) * 3.14159265) * step(0.001, strike);
+    let cd = (strike - 0.70) / 0.14;
+    let cleave = exp(-(cd * cd)) * step(0.001, strike);
+
+    var rx = 0.0;
+    var ry = 0.0;
+    var rz = 0.0;
+    if (bid == 7.0 && state == 6.0) {
+        rx = stride_phase;
+    } else if (bid == 1.0) {
+        rx = sin(idle_t * 2.1) * 0.028 + 0.16 * stride_amp - 0.14 * windup + 0.26 * cleave;
+        ry = sin(stride_phase) * 0.10 * stride_amp + 0.34 * windup - 0.42 * cleave;
+        if (state == 2.0) { rx -= 0.16; ry += 0.22; }
+        else if (state == 3.0) { ry += sin(t * 9.0) * 0.08; }
+        else if (state == 4.0) { rx -= 0.10; }
+    } else if (bid == 2.0) {
+        rx = sin(idle_t * 1.9) * 0.045 + sin(stride_phase * 2.0) * 0.08 * stride_amp + 0.12 * cleave;
+        ry = sin(idle_t * 0.85) * 0.18 * (1.0 - stride_amp);
+        if (state == 3.0) { ry = sin(t * 6.5) * 0.28; }
+    } else if (bid == 3.0 || bid == 4.0) {
+        let sgn = select(-1.0, 1.0, bid == 3.0);
+        rx = -sin(stride_phase) * sgn * 0.52 * stride_amp - 0.22 * cleave * sgn;
+    } else if (bid == 5.0) {
+        rx = sin(idle_t * 2.1 + 0.6) * 0.045 + sin(stride_phase) * 0.36 * stride_amp - 0.42 * (windup + cleave * 0.6);
+        ry = 0.24 * (windup + cleave * 0.5);
+        if (state == 2.0) { rx = -0.72; rz = -0.22; }
+        else if (state == 3.0) { rx = -0.48; }
+    } else if (bid == 6.0) {
+        rx = sin(idle_t * 2.1 + 1.2) * 0.055 - sin(stride_phase) * 0.42 * stride_amp + 0.18 * stride_amp - 1.08 * windup + 1.22 * cleave;
+        rz = -0.32 * cleave;
+        if (state == 4.0) { rx = -0.46 - sin(t * 4.0) * 0.08; }
+        else if (state == 5.0) { rx = -0.95 + sin(t * 5.0) * 0.14; }
+    }
+    var p = pos - piv;
+    p = rot_z_s(p, rz);
+    p = rot_x_s(p, rx);
+    p = rot_y_s(p, ry);
+    return p + piv;
+}
 
 @vertex
 fn vs_main(v: VertexIn, inst: InstanceIn) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(inst.m0, inst.m1, inst.m2, inst.m3);
-    let wpos = model * vec4<f32>(v.pos, 1.0);
+    let spos = skin_shadow_pos(v.pos, v.bone, inst.anim, u.params.x);
+    let wpos = model * vec4<f32>(spos, 1.0);
     return u.light_view_proj * wpos;
 }
 "#;
@@ -263,7 +335,8 @@ struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec2<f32>,
-    @location(3) color: vec4<f32>, // rgb = srgb albedo, a = mat_kind
+    @location(3) color: vec4<f32>, // rgb = srgb albedo, a = mat_kind + baked_ao
+    @location(9) bone: vec4<f32>,  // x = bone_id (0..7), yzw = joint pivot
 };
 
 struct InstanceIn {
@@ -272,6 +345,7 @@ struct InstanceIn {
     @location(6) m2: vec4<f32>,
     @location(7) m3: vec4<f32>,
     @location(8) tint: vec4<f32>, // rgb = tint mul, a = faction (0=Agatha, 1=Mason)
+    @location(10) anim: vec4<f32>, // x = stride_phase/idle_seed, y = stride_amp, z = strike_phase, w = state_flags
 };
 
 struct VsOut {
@@ -284,20 +358,148 @@ struct VsOut {
     @location(5) light_pos: vec4<f32>,
 };
 
+fn rot_x(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+}
+
+fn rot_y(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+}
+
+fn rot_z(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+}
+
 @vertex
 fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
     let model = mat4x4<f32>(inst.m0, inst.m1, inst.m2, inst.m3);
     var local_pos = v.pos;
     var local_norm = v.normal;
     let mat_kind = floor(v.color.a + 0.001);
+    let t = u.params.x;
 
-    // REAL-TIME MULTI-OCTAVE GPU WIND CLOTH PHYSICS FOR AGATHA & MASON CLOAKS & BANNERS!
+    // 1. REAL-TIME 8-BONE HARDWARE GPU SKELETAL SKINNING (Legs, Torso, Head, Shield/Weapon Arms, Warhorse Gallop & Spinning Chariot Wheels!)
+    let state = floor(inst.anim.w + 0.5);
+    let bid = floor(v.bone.x + 0.5);
+    if (state >= 0.5 && bid >= 0.5) {
+        let piv = v.bone.yzw;
+        let stride_phase = inst.anim.x;
+        let stride_amp = inst.anim.y;
+        let strike = inst.anim.z;
+        let idle_t = t + inst.anim.x;
+        let windup = sin(clamp(strike / 0.48, 0.0, 1.0) * 3.14159265) * step(0.001, strike);
+        let cd = (strike - 0.70) / 0.14;
+        let cleave = exp(-(cd * cd)) * step(0.001, strike);
+
+        // Compute torso pitch/yaw once so upper-body bones couple smoothly with torso lunge & cleave twist!
+        var torso_rx = sin(idle_t * 2.1) * 0.028 + 0.16 * stride_amp - 0.14 * windup + 0.26 * cleave;
+        var torso_ry = sin(stride_phase) * 0.10 * stride_amp + 0.34 * windup - 0.42 * cleave;
+        if (state == 2.0) {
+            torso_rx -= 0.16;
+            torso_ry += 0.22;
+        } else if (state == 3.0) {
+            torso_ry += sin(t * 9.0) * 0.08;
+        } else if (state == 4.0) {
+            torso_rx -= 0.10;
+        } else if (state == 5.0) {
+            torso_rx -= 0.06;
+            torso_ry += sin(t * 2.6) * 0.12;
+        }
+
+        var rx = 0.0;
+        var ry = 0.0;
+        var rz = 0.0;
+        var couple_torso = false;
+
+        if (bid == 7.0 && state == 6.0) {
+            // Spinning 8-spoked bronze war-chariot wheels & axle scythes!
+            rx = stride_phase;
+        } else if (bid == 1.0) {
+            rx = torso_rx;
+            ry = torso_ry;
+        } else if (bid == 2.0) {
+            // Alert battlefield head scan + gallop horse neck bob + combat focus
+            rx = sin(idle_t * 1.9) * 0.045 + sin(stride_phase * 2.0) * 0.08 * stride_amp + 0.12 * cleave;
+            ry = sin(idle_t * 0.85) * 0.18 * (1.0 - stride_amp);
+            if (state == 3.0) {
+                ry = sin(t * 6.5) * 0.28;
+            } else if (state == 5.0) {
+                rx = -0.14;
+            }
+            couple_torso = true;
+        } else if (bid == 3.0 || bid == 4.0) {
+            // Alternating armored biped march & diagonal equine warhorse gallop!
+            let sgn = select(-1.0, 1.0, bid == 3.0);
+            rx = -sin(stride_phase) * sgn * 0.52 * stride_amp - 0.22 * cleave * sgn;
+            if (state == 2.0) {
+                rx = 0.14 * sgn;
+            }
+        } else if (bid == 5.0) {
+            // Left Shield / Orb / Censer / Pistol Arm
+            rx = sin(idle_t * 2.1 + 0.6) * 0.045 + sin(stride_phase) * 0.36 * stride_amp - 0.42 * (windup + cleave * 0.6);
+            ry = 0.24 * (windup + cleave * 0.5);
+            if (state == 2.0) {
+                rx = -0.72;
+                rz = -0.22;
+            } else if (state == 3.0) {
+                rx = -0.48;
+            } else if (state == 4.0) {
+                rx = -0.20;
+            }
+            couple_torso = true;
+        } else if (bid == 6.0) {
+            // Right Weapon Arm (Halberd / Greatsword / Kilij / Lance / Mace / Crozier): full overhead wind-up -> brutal cleave!
+            rx = sin(idle_t * 2.1 + 1.2) * 0.055 - sin(stride_phase) * 0.42 * stride_amp + 0.18 * stride_amp - 1.08 * windup + 1.22 * cleave;
+            rz = -0.32 * cleave;
+            if (state == 2.0) {
+                rx = -0.28;
+            } else if (state == 4.0) {
+                rx = -0.46 - sin(t * 4.0) * 0.08;
+            } else if (state == 5.0) {
+                rx = -0.95 + sin(t * 5.0) * 0.14;
+                rz = 0.16;
+            }
+            couple_torso = true;
+        }
+
+        // Apply local joint rotation around bone pivot
+        var p = local_pos - piv;
+        p = rot_z(p, rz);
+        p = rot_x(p, rx);
+        p = rot_y(p, ry);
+        local_pos = p + piv;
+
+        var n = rot_z(local_norm, rz);
+        n = rot_x(n, rx);
+        n = rot_y(n, ry);
+        local_norm = n;
+
+        // Hierarchical torso follow-through so shoulders & head stay locked to cuirass during lunges/cleaves!
+        if (couple_torso) {
+            let waist_piv = vec3<f32>(0.0, max(0.48, piv.y - 0.34), 0.0);
+            var tp = local_pos - waist_piv;
+            tp = rot_x(tp, torso_rx * 0.72);
+            tp = rot_y(tp, torso_ry * 0.78);
+            local_pos = tp + waist_piv;
+
+            local_norm = rot_x(local_norm, torso_rx * 0.72);
+            local_norm = rot_y(local_norm, torso_ry * 0.78);
+        }
+    }
+
+    // 2. REAL-TIME MULTI-OCTAVE GPU WIND CLOTH PHYSICS FOR AGATHA & MASON CLOAKS & BANNERS (boosted by stride charge & cleave!)
     if (mat_kind == 1.0 || mat_kind == 2.0) {
         let hang = pow(clamp(1.0 - v.uv.y, 0.0, 1.0), 1.30);
         let origin = (model * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
         let phase = origin.x * 1.45 + origin.z * 1.85;
-        let t = u.params.x;
-        let gust = 0.78 + 0.42 * sin(t * 1.45 + origin.x * 0.42 + origin.z * 0.36);
+        let charge_boost = 1.0 + inst.anim.y * 0.95 + inst.anim.z * 0.65;
+        let gust = (0.78 + 0.42 * sin(t * 1.45 + origin.x * 0.42 + origin.z * 0.36)) * charge_boost;
         let w1 = sin(t * 4.8 - hang * 5.4 + phase) * 0.14;
         let w2 = sin(t * 8.6 - hang * 9.2 + local_pos.x * 10.5 + phase * 1.7) * 0.05;
         let sway_x = cos(t * 3.2 - hang * 4.0 + phase * 1.3) * 0.07;

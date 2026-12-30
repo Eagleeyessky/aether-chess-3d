@@ -610,16 +610,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v7.4 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v7.5 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v7.4 — Medieval Audio & Haptics ({} Archived)",
+                "Chivalry Chess v7.5 — Articulated 3D Warriors ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v7.4 — Cross-Platform Medieval Audio & Haptics (120Hz)".to_string()
+            "Chivalry Chess v7.5 — Hardware GPU Skeletal 3D Warriors (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -3446,11 +3446,15 @@ impl ChivalryApp {
                 }
             }
 
-            // 2. Standing Pieces (living idle breathing, proud warhorse prance & subtle tremor if King is in Check!)
+            // 2. Standing Pieces (8-Bone GPU Skeletal Idle Breathing, Alert Head Scan, Selected Salute, Check Guard & Victory Flourish!)
             let in_check_king_sq = if disp_board.in_check(disp_board.side) {
                 disp_board.king_square(disp_board.side)
             } else {
                 None
+            };
+            let checkmate_winner = match disp_board.status() {
+                GameStatus::Checkmate(w) => Some(w),
+                _ => None,
             };
             for sq in 0..64u8 {
                 let Some(p) = disp_board.squares[sq as usize] else { continue };
@@ -3471,17 +3475,36 @@ impl ChivalryApp {
                 }
                 let base_yaw = if p.color == Color::White { PI } else { 0.0 };
                 let is_static_stone = p.kind == PieceKind::Rook && p.color == Color::White;
+                let is_chariot = p.kind == PieceKind::Rook && p.color == Color::Black;
+                let phase = sq as f32 * 1.67 + if p.color == Color::White { 0.0 } else { 2.1 };
                 let (idle_scale, idle_yaw) = if is_static_stone || is_drag {
                     (Vec3::ONE, base_yaw)
                 } else {
-                    let phase = sq as f32 * 1.67 + if p.color == Color::White { 0.0 } else { 2.1 };
-                    let breath = (elapsed * 2.1 + phase).sin() * 0.014;
-                    let sway_amp = if p.kind == PieceKind::Knight { 0.044 } else { 0.022 };
+                    let breath = (elapsed * 2.1 + phase).sin() * 0.012;
+                    let sway_amp = if p.kind == PieceKind::Knight { 0.036 } else { 0.016 };
                     let sway = (elapsed * 1.35 + phase * 1.3).sin() * sway_amp;
                     if p.kind == PieceKind::Knight && !is_sel {
-                        pos.y += ((elapsed * 2.7 + phase).sin().max(0.0)).powi(2) * 0.024;
+                        pos.y += ((elapsed * 2.7 + phase).sin().max(0.0)).powi(2) * 0.022;
                     }
-                    (Vec3::new(1.0 - breath * 0.25, 1.0 + breath, 1.0 - breath * 0.25), base_yaw + sway)
+                    (Vec3::new(1.0 - breath * 0.22, 1.0 + breath, 1.0 - breath * 0.22), base_yaw + sway)
+                };
+                let state_flags = if is_static_stone {
+                    0.0
+                } else if checkmate_winner == Some(p.color) {
+                    5.0
+                } else if in_check_king_sq == Some(sq) {
+                    3.0
+                } else if is_sel || is_drag {
+                    4.0
+                } else if is_chariot {
+                    6.0
+                } else {
+                    1.0
+                };
+                let anim_params = if is_chariot && state_flags == 6.0 {
+                    [0.0, 0.0, 0.0, 6.0]
+                } else {
+                    [phase, 0.0, 0.0, state_flags]
                 };
                 let mat = Mat4::from_scale_rotation_translation(
                     idle_scale,
@@ -3489,20 +3512,23 @@ impl ChivalryApp {
                     pos,
                 );
                 let bucket = (p.color as usize) * 6 + (p.kind as usize);
-                lists.pieces[bucket].push(InstanceRaw::from_mat4(
+                lists.pieces[bucket].push(InstanceRaw::from_mat4_anim(
                     mat,
                     [1.0, 1.0, 1.0, if p.color == Color::White { 0.0 } else { 1.0 }],
+                    anim_params,
                 ));
             }
 
-            // 3. Animating Pieces (AND Captured Defenders visibly bracing until impact at t=0.72!)
+            // 3. Animating Pieces (Articulated Stride, Warhorse Gallop, Spinning Chariot Wheels, Defender Shield-Brace & Overhead Cleave!)
             if !self.is_reviewing() {
                 for a in &self.move_anims {
                     if let Some(ck) = a.captured_kind {
                         if !a.impact_fired {
                             let cyaw = if a.captured_color == Color::White { PI } else { 0.0 };
                             let cb = (a.captured_color as usize) * 6 + (ck as usize);
-                            lists.pieces[cb].push(InstanceRaw::from_mat4(
+                            let c_static = ck == PieceKind::Rook && a.captured_color == Color::White;
+                            let def_anim = if c_static { [0.0; 4] } else { [0.0, 0.0, 0.0, 2.0] };
+                            lists.pieces[cb].push(InstanceRaw::from_mat4_anim(
                                 Mat4::from_scale_rotation_translation(
                                     Vec3::ONE,
                                     Quat::from_rotation_y(cyaw),
@@ -3514,14 +3540,42 @@ impl ChivalryApp {
                                     1.0,
                                     if a.captured_color == Color::White { 0.0 } else { 1.0 },
                                 ],
+                                def_anim,
                             ));
                         }
                     }
                     let (pos, rot, scale) = self.sample_anim_transform(a);
+                    let t = (a.elapsed / a.duration.max(0.01)).clamp(0.0, 1.0);
+                    let dist = a.from.distance(a.to).max(1.0);
+                    let is_static_stone = a.kind == PieceKind::Rook && a.color == Color::White;
+                    let is_chariot = a.kind == PieceKind::Rook && a.color == Color::Black;
+                    let stride_amp = (t / 0.14).min(1.0) * ((1.0 - t) / 0.16).min(1.0);
+                    let stride_phase = if is_chariot {
+                        t * dist / 0.312
+                    } else if a.kind == PieceKind::Knight {
+                        t * dist * 5.8
+                    } else if a.style == MoveStyle::StepByStep {
+                        t * (a.waypoints.len().saturating_sub(1).max(1) as f32) * PI * 2.0
+                    } else {
+                        t * dist * 4.6
+                    };
+                    let strike_phase = if a.captured_kind.is_some() {
+                        ((t - 0.18) / 0.78).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let state_flags = if is_static_stone {
+                        0.0
+                    } else if is_chariot {
+                        6.0
+                    } else {
+                        1.0
+                    };
                     let bucket = (a.color as usize) * 6 + (a.kind as usize);
-                    lists.pieces[bucket].push(InstanceRaw::from_mat4(
+                    lists.pieces[bucket].push(InstanceRaw::from_mat4_anim(
                         Mat4::from_scale_rotation_translation(scale, rot, pos),
                         [1.0, 1.0, 1.0, if a.color == Color::White { 0.0 } else { 1.0 }],
+                        [stride_phase, stride_amp, strike_phase, state_flags],
                     ));
                 }
             }
@@ -3539,10 +3593,13 @@ impl ChivalryApp {
                 } else {
                     1.0
                 };
+                let k_static = k.kind == PieceKind::Rook && k.color == Color::White;
+                let k_anim = if k_static { [0.0; 4] } else { [k.elapsed * 8.0, 0.45, 0.0, 2.0] };
                 let bucket = (k.color as usize) * 6 + (k.kind as usize);
-                lists.pieces[bucket].push(InstanceRaw::from_mat4(
+                lists.pieces[bucket].push(InstanceRaw::from_mat4_anim(
                     Mat4::from_scale_rotation_translation(Vec3::splat(s), rot, pos),
                     [1.0, 1.0, 1.0, if k.color == Color::White { 0.0 } else { 1.0 }],
+                    k_anim,
                 ));
             }
 
@@ -6823,7 +6880,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v7.4 — Cross-Platform Medieval Audio & Haptics")
+            .with_title("Chivalry Chess v7.5 — Hardware GPU Skeletal 3D Warriors")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

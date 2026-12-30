@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v7.4.0
+      - name: Publish GitHub Release v7.5.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v7.4.0"
+          TAG="v7.5.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — CROSS-PLATFORM ANDROID AAudio & PC MEDIEVAL FOLEY + TACTILE HAPTICS!" \
-              --notes "CHIVALRY CHESS ${TAG} — CROSS-PLATFORM ANDROID AAudio & PC MEDIEVAL FOLEY + TACTILE HAPTICS (100% Pure Native Rust + wgpu 120Hz)! Full native audio & haptics across BOTH Android 13+ tablets/phones and Windows PC with zero frame drops: (1) Native Android NDK AAudio Low-Latency Polyphonic Mixer (48 kHz, API 26+): Up to 16 simultaneous voices with soft-tanh anti-clipping limiter, auto-sleep when idle for 0% background battery drain, Bluetooth headphone disconnect recovery, and clean Android lifecycle suspend/resume; (2) 12-Cue Procedural Medieval Acoustic Sound Bank (shared identically on Android AAudio & PC rodio): Carved Marble/Oak Piece Thud, Leather Gauntlet Select, Alternating Armored Cobblestone March Footsteps, Forged Steel Sword Clash + Heater-Shield Impact Capture, Twin-Stone Castle Slam, Medieval Brass War-Horn Check (D4->A4), Ascending Royal Promotion Triad, Heraldic Victory Fanfare, Solemn Defeat/Draw Kettle Drum, Urgent Low-Clock Chronometer Tick (<30s), and Tactical Premove Lock; (3) Native Android Tactile Haptics (VibratorManager API 31+ / Vibrator API 26+): 8 distinct haptic waveforms for piece pickup, stone thud, footsteps, double-strike steel capture, twin-slam castling, check warning, victory fanfare, and low-clock ticks; (4) Persistent Volume Slider, Haptics Toggle & 'Test Clash' Button in Settings!"
+              --title "CHIVALRY CHESS ${TAG} — HARDWARE GPU 8-BONE SKELETAL 3D WARRIORS (Articulated Limbs, Cleave Strikes, Warhorse Gallop & Spinning Chariot Wheels!)" \
+              --notes "CHIVALRY CHESS ${TAG} — HARDWARE GPU 8-BONE SKELETAL 3D WARRIORS (100% Pure Native Rust + wgpu 120Hz)! Every Agatha & Mason 3D unit now runs a true 8-bone hardware vertex-skinned rig directly in WGSL (both PBR and Shadow passes) with ZERO extra draw calls so Android 120Hz & PC DX12 stay buttery smooth: (1) 8-Bone Articulated Skeleton (Root, Torso, Head, Left Leg, Right Leg, Left Shield Arm, Right Weapon Arm, Chariot Wheels): Each vertex encodes its bone ID and exact 3D joint pivot in local space, with hierarchical torso follow-through so shoulders, arms & heads stay locked to cuirasses during lunges; (2) Living Battlefield Idle & Interactive States: Asynchronous chest breathing, alert battlefield head-scanning, heroic weapon-salute flourish when selected/picked up, frantic shield-guard panic when a King is in Check, and triumphant army-wide weapon salute on Checkmate; (3) Articulated Movement & Combat Choreography: Alternating armored warrior strides synchronized to Square-by-Square and March animations, true diagonal equine gallop legs + bobbing neck/head on Destrier & Cossack Warhorses, physically accurate spinning 8-spoked bronze wheels & axle scythes on the Mason War-Chariot, defensive shield-wall brace by targeted defenders, and a full-body overhead wind-up -> downward torso-twisting Chivalry cleave timed to the exact capture impact frame + charge-boosted GPU cloth wind!"
           fi
