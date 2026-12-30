@@ -975,7 +975,8 @@ impl LichessClient {
             return;
         }
         let tok = self.token.clone();
-        let url = format!("https://lichess.org/api/challenge/{challenge_id}/decline");
+        let cid = challenge_id.to_string();
+        let url = format!("https://lichess.org/api/challenge/{cid}/decline");
         let tx = self.tx.clone();
         thread::spawn(move || {
             let agent = ureq::AgentBuilder::new()
@@ -985,7 +986,7 @@ impl LichessClient {
                 .post(&url)
                 .set("Authorization", &format!("Bearer {tok}"))
                 .call();
-            let _ = tx.send(LichessEvent::ChallengeCanceled(challenge_id.to_string()));
+            let _ = tx.send(LichessEvent::ChallengeCanceled(cid));
         });
     }
 
