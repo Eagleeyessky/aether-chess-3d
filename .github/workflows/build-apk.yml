@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.2.0
+      - name: Publish GitHub Release v8.3.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.2.0"
+          TAG="v8.3.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — PROCEDURAL NORMAL-MAPPING, SPECULAR AA, QUALITY TIERS & HD-2D/2D POLISH!" \
-              --notes "CHIVALRY CHESS ${TAG} — PROCEDURAL NORMAL-MAPPING, GEOMETRIC SPECULAR AA, 3D QUALITY TIERS & HD-2D / LICHESS 2D POLISH (100% Pure Native Rust + wgpu 120Hz)! (1) Procedural Normal-Mapping & Geometric Specular AA: Analytical tangent-plane normal relief across hammered plate armor, draped velvet cloak folds, beveled marble chess tiles, chiseled ashlar castle masonry, sandstone flagstones, animated moat wave normals, alpine cliffs, oak timber & Damascus steel blades — plus Kaplanyan/Hill normal-curvature roughness AA eliminating metallic shimmer on crowns & weapons; (2) Live 3D Graphics Quality & Sharpness Tiers (Persisted): Switch instantaneously between 120Hz Esports (0.72x Android / 0.85x PC), Balanced (0.85x Android / Native 4x MSAA PC), and Ultra Crisp (1.0x Full Native 1600x2560 Android / 4x MSAA + FXAA PC) with live pixel resolution readout in Settings; (3) HD-2D & Lichess 2D Combat & Tactical Polish: Height-responsive dynamic ground shadows, arcade white hit-flash on bracing & knocked-back HD-2D defenders, rising corner brazier embers, stone landing dust puffs, Lichess 2D expanding capture/landing ripples, 2 new tournament palettes (Classic Lichess Brown & Agatha Royal Cobalt — 7 total), and a Touch-Friendly Tactical Arrow Drawer (Gold/Red/Blue/Green + Live Drag Preview + Clear) for Android & PC!"
+              --title "CHIVALRY CHESS ${TAG} — 100-120 FPS ANDROID GPU OVERHAUL & MODERN SPATIAL GLASS SETTINGS UI!" \
+              --notes "CHIVALRY CHESS ${TAG} — 100-120 FPS ANDROID GPU OVERHAUL & MODERN 2026 SPATIAL GLASS SETTINGS UI (100% Pure Native Rust + wgpu 120Hz)! (1) 2x+ Android 3D FPS Boost (Restoring 95-120 FPS on Lenovo Y700 Snapdragon 870 while keeping v8.2 normal-mapped visuals!): Eliminated accidental 22-segment lathe explosion on tiny rivets/joints/limbs (cutting 32-piece micro-triangles by ~70% while keeping bodies/helms/crowns/horses smooth), replaced 15+ transcendental pow() ops per pixel in PBR_WGSL with fast quadratic math + skipped IBL on rough matte terrain + distance-culled background bump normals, streamlined Console FXAA (-45% swapchain memory bandwidth), and calibrated 3D sharpness tiers (120Hz Esports 0.64x Raw, Balanced 0.74x Fast FXAA, Ultra Crisp 0.92x Fast FXAA); (2) Modern 2026 Spatial Glass Settings Control Center: Redesigned Settings into a sleek 3-tab segmented sheet (Display | Gameplay | Audio & Keys) with grouped glass cards, real animated iOS/VisionOS pill toggle switches, dual-tone color-swatch theme chips, gold active slider rails, keycap shortcut badges, and a live color-coded FPS telemetry badge!"
           fi

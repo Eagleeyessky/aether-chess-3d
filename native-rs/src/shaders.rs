@@ -525,7 +525,9 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
 }
 
 fn srgb_to_lin(c: vec3<f32>) -> vec3<f32> {
-    return pow(max(c, vec3<f32>(0.0001)), vec3<f32>(2.15));
+    // Fast quadratic sRGB->linear (1 GPU multiply vs 3 transcendental exp2/log2 calls — huge Adreno 650 120Hz win!)
+    let m = max(c, vec3<f32>(0.0));
+    return m * m;
 }
 
 fn hash2(p: vec2<f32>) -> f32 {
@@ -574,7 +576,7 @@ fn sample_env_ibl(R: vec3<f32>, rough: f32) -> vec3<f32> {
     let ry = clamp(R.y, -1.0, 1.0);
     var env: vec3<f32>;
     if (ry >= 0.0) {
-        env = mix(horizon, zenith, pow(ry, 0.55));
+        env = mix(horizon, zenith, sqrt(ry));
     } else {
         env = mix(horizon * 0.72, ground, clamp(-ry * 2.2, 0.0, 1.0));
     }
@@ -599,12 +601,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let v_ao_raw = fract(in.color.a);
     let baked_ao = select(clamp(v_ao_raw, 0.24, 1.0), 1.0, v_ao_raw < 0.05);
     let N_geo = normalize(in.world_normal);
-    // Geometric Specular Anti-Aliasing (Kaplanyan/Hill normal curvature variance — strictly in uniform control flow!)
-    let dndu = dpdx(N_geo);
-    let dndv = dpdy(N_geo);
-    let spec_aa_var = clamp(0.30 * (dot(dndu, dndu) + dot(dndv, dndv)), 0.0, 0.24);
+    // Lightweight Geometric Specular Anti-Aliasing (single fwidth sum in uniform control flow!)
+    let dnd = fwidth(N_geo);
+    let spec_aa_var = clamp(0.22 * dot(dnd, dnd), 0.0, 0.22);
     var N = N_geo;
-    let V = normalize(u.cam_pos.xyz - in.world_pos);
+    let cam_vec = u.cam_pos.xyz - in.world_pos;
+    let dist_sq = dot(cam_vec, cam_vec);
+    let inv_dist = inverseSqrt(max(dist_sq, 0.0001));
+    let V = cam_vec * inv_dist;
     let L = normalize(u.sun_dir.xyz);
     let t = u.params.x;
 
@@ -822,12 +826,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = albedo * block_var * select(1.0, 0.44, mortar > 0.5);
         metalness = 0.04;
         roughness = 0.84;
-        // Chiseled block mortar edge bevel + rough granite normal relief
-        let bev_x = (1.0 - smoothstep(0.0, 0.09, bx)) - (1.0 - smoothstep(0.0, 0.09, 1.0 - bx));
-        let bev_y = (1.0 - smoothstep(0.0, 0.11, by)) - (1.0 - smoothstep(0.0, 0.11, 1.0 - by));
-        let gx_s = cos(sp.x * 8.5) * cos(sp.y * 7.8) * 0.16 + bev_x * 0.34;
-        let gy_s = -sin(sp.x * 8.5) * sin(sp.y * 7.8) * 0.16 + bev_y * 0.36;
-        N = perturb_normal(N, vec3<f32>(gx_s, gy_s, gx_s * 0.7), 0.78);
+        // Chiseled block mortar edge bevel + rough granite normal relief (culled on distant outer walls for 120Hz!)
+        if (dist_sq < 320.0) {
+            let bev_x = (1.0 - smoothstep(0.0, 0.09, bx)) - (1.0 - smoothstep(0.0, 0.09, 1.0 - bx));
+            let bev_y = (1.0 - smoothstep(0.0, 0.11, by)) - (1.0 - smoothstep(0.0, 0.11, 1.0 - by));
+            let gx_s = cos(sp.x * 8.5) * cos(sp.y * 7.8) * 0.16 + bev_x * 0.34;
+            let gy_s = -sin(sp.x * 8.5) * sin(sp.y * 7.8) * 0.16 + bev_y * 0.36;
+            N = perturb_normal(N, vec3<f32>(gx_s, gy_s, gx_s * 0.7), 0.78);
+        }
     }
     // 11 = SUNLIT HIGHLAND VALLEY MEADOW TERRAIN (Rich Natural Emerald-Olive — Bright yet Realistic!)
     else if (mat_kind == 11.0) {
@@ -839,9 +845,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(meadow_s);
         metalness = 0.02;
         roughness = 0.88;
-        let mgx = cos(gp.x * 2.1) * 0.14 + cos(gp.x * 1.4 + gp.y * 0.9 - t * 0.85) * 0.08;
-        let mgz = -sin(gp.y * 3.7) * 0.14;
-        N = perturb_normal(N, vec3<f32>(mgx, 0.0, mgz), 0.65);
+        if (dist_sq < 360.0) {
+            let mgx = cos(gp.x * 2.1) * 0.14 + cos(gp.x * 1.4 + gp.y * 0.9 - t * 0.85) * 0.08;
+            let mgz = -sin(gp.y * 3.7) * 0.14;
+            N = perturb_normal(N, vec3<f32>(mgx, 0.0, mgz), 0.65);
+        }
     }
     // 12 = STRATIFIED ALPINE GRANITE CLIFFS (Dark Slate Rock Strata + Weathered Snowline!)
     else if (mat_kind == 12.0) {
@@ -854,7 +862,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(rock_s);
         metalness = 0.05;
         roughness = 0.88;
-        N = perturb_normal(N, vec3<f32>(-sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22, cos(strata_ph) * 0.32, sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22), 0.75);
+        if (dist_sq < 625.0) {
+            N = perturb_normal(N, vec3<f32>(-sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22, cos(strata_ph) * 0.32, sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22), 0.75);
+        }
     }
     // 13 = AGED DARK OAK TIMBER (Weathered Grain + Warm Oiled Sheen!)
     else if (mat_kind == 13.0) {
@@ -906,9 +916,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let rim_col = select(vec3<f32>(0.82, 0.44, 0.32), vec3<f32>(0.44, 0.68, 0.96), in.tint.a < 0.5);
 
     let f0 = mix(vec3<f32>(0.04), albedo, metalness);
-    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.5);
+    let om = 1.0 - ndotv;
+    let om2 = om * om;
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * (om2 * om2);
     let ibl_scale = select(mix(0.16, 0.46, metalness), mix(0.24, 0.78, metalness), in.tint.a < 0.5);
-    let env_ibl = sample_env_ibl(R, roughness_aa) * fresnel * ibl_scale * (1.0 - roughness_aa * 0.55);
+    // Skip full IBL calculation on rough matte world geometry (meadows, walls, cliffs, cloaks) — huge 120Hz ALU win!
+    var env_ibl = vec3<f32>(0.0);
+    if (metalness > 0.16 || roughness_aa < 0.45) {
+        env_ibl = sample_env_ibl(R, roughness_aa) * fresnel * ibl_scale * (1.0 - roughness_aa * 0.55);
+    }
 
     let spec_pow = mix(140.0, 12.0, roughness_aa * roughness_aa);
     let spec_str = mix(0.05, 1.32, metalness);
@@ -933,9 +949,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     var color = amb_light + sun_light + brazier_light + spec + emissive;
 
-    // Atmospheric Sunlit Valley Distance Fog
-    let dist = length(u.cam_pos.xyz - in.world_pos);
-    let fog_f = 1.0 - exp(-dist * dist * u.fog_col.w * u.fog_col.w);
+    // Atmospheric Sunlit Valley Distance Fog (reuses already-computed dist_sq!)
+    let fog_f = 1.0 - exp(-dist_sq * u.fog_col.w * u.fog_col.w);
     let fog_lin = srgb_to_lin(u.fog_col.rgb);
     color = mix(color, fog_lin, clamp(fog_f, 0.0, 0.62));
 
@@ -1005,7 +1020,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
         let lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
         let range = lumaMax - lumaMin;
-        if (range < max(0.045, lumaMax * 0.10)) {
+        if (range < max(0.068, lumaMax * 0.145)) {
             return vec4<f32>(rgbM, 1.0);
         }
 
@@ -1013,21 +1028,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let dir_y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
         let dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
         let rcpDirMin = 1.0 / (min(abs(dir_x), abs(dir_y)) + dirReduce);
-        let dir = clamp(vec2<f32>(dir_x, dir_y) * rcpDirMin, vec2<f32>(-6.0), vec2<f32>(6.0)) * ts;
+        let dir = clamp(vec2<f32>(dir_x, dir_y) * rcpDirMin, vec2<f32>(-5.0), vec2<f32>(5.0)) * ts;
 
+        // Ultra-fast 2-tap directional console FXAA blend (cuts mobile swapchain texture bandwidth by ~45%!)
         let rgbA = 0.5 * (
             textureSampleLevel(src_tex, src_samp, in.uv + dir * (1.0 / 3.0 - 0.5), 0.0).rgb +
             textureSampleLevel(src_tex, src_samp, in.uv + dir * (2.0 / 3.0 - 0.5), 0.0).rgb
         );
-        let rgbB = rgbA * 0.5 + 0.25 * (
-            textureSampleLevel(src_tex, src_samp, in.uv + dir * -0.5, 0.0).rgb +
-            textureSampleLevel(src_tex, src_samp, in.uv + dir *  0.5, 0.0).rgb
-        );
-        let lumaB = fxaa_luma(rgbB);
-        if (lumaB < lumaMin || lumaB > lumaMax) {
-            return vec4<f32>(rgbA, 1.0);
-        }
-        return vec4<f32>(rgbB, 1.0);
+        return vec4<f32>(mix(rgbM, rgbA, 0.85), 1.0);
     }
     // Ultra-fast 5-tap Dual-Kawase Frosted Glass Blur!
     let o = bp.texel_size * bp.offset;

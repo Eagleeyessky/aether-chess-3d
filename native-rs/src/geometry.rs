@@ -135,10 +135,14 @@ impl MeshData {
     }
 
     pub fn add_lathe(&mut self, profile: &[(f32, f32)], segs: usize, xform: Mat4, color: [f32; 4]) {
+        let segs = if self.smooth_boost { (segs + 4).clamp(14, 18) } else { segs };
+        self.add_lathe_exact(profile, segs, xform, color);
+    }
+
+    fn add_lathe_exact(&mut self, profile: &[(f32, f32)], segs: usize, xform: Mat4, color: [f32; 4]) {
         if profile.len() < 2 || segs < 3 {
             return;
         }
-        let segs = if self.smooth_boost { segs.max(22) } else { segs };
         let rows = profile.len();
         let cols = segs + 1;
         let base = self.vertices.len() as u32;
@@ -194,7 +198,7 @@ impl MeshData {
         if profile.len() < 2 || segs < 3 {
             return;
         }
-        let segs = if self.smooth_boost { segs.max(22) } else { segs };
+        let segs = if self.smooth_boost { (segs + 4).clamp(14, 18) } else { segs };
         let rows = profile.len();
         let cols = segs + 1;
         let base = self.vertices.len() as u32;
@@ -280,28 +284,30 @@ impl MeshData {
 
     pub fn add_cylinder(&mut self, r_bot: f32, r_top: f32, h: f32, segs: usize, xform: Mat4, color: [f32; 4]) {
         let hh = h * 0.5;
-        self.add_lathe(&[(0.0, -hh), (r_bot, -hh), (r_top, hh), (0.0, hh)], segs, xform, color);
+        let s = if self.smooth_boost { segs.clamp(8, 12) } else { segs };
+        self.add_lathe_exact(&[(0.0, -hh), (r_bot, -hh), (r_top, hh), (0.0, hh)], s, xform, color);
     }
 
     pub fn add_cone(&mut self, r: f32, h: f32, segs: usize, xform: Mat4, color: [f32; 4]) {
         let hh = h * 0.5;
-        self.add_lathe(&[(0.0, -hh), (r, -hh), (0.001, hh)], segs, xform, color);
+        let s = if self.smooth_boost { segs.clamp(8, 12) } else { segs };
+        self.add_lathe_exact(&[(0.0, -hh), (r, -hh), (0.001, hh)], s, xform, color);
     }
 
     pub fn add_sphere(&mut self, radius: f32, segs: usize, rings: usize, xform: Mat4, color: [f32; 4]) {
-        let segs = if self.smooth_boost { segs.max(16) } else { segs };
-        let rings = if self.smooth_boost { rings.max(10) } else { rings };
+        let segs = if self.smooth_boost { segs.clamp(8, 12) } else { segs };
+        let rings = if self.smooth_boost { rings.clamp(5, 7) } else { rings };
         let mut prof = Vec::with_capacity(rings + 1);
         for i in 0..=rings {
             let t = (i as f32 / rings as f32) * PI - PI * 0.5;
             prof.push((t.cos().max(0.0005) * radius, t.sin() * radius));
         }
-        self.add_lathe(&prof, segs, xform, color);
+        self.add_lathe_exact(&prof, segs, xform, color);
     }
 
     pub fn add_torus(&mut self, major: f32, minor: f32, segs: usize, tube_segs: usize, xform: Mat4, color: [f32; 4]) {
-        let segs = if self.smooth_boost { segs.max(22) } else { segs };
-        let tube_segs = if self.smooth_boost { tube_segs.max(8) } else { tube_segs };
+        let segs = if self.smooth_boost { segs.clamp(12, 16) } else { segs };
+        let tube_segs = if self.smooth_boost { tube_segs.clamp(5, 6) } else { tube_segs };
         let base = self.vertices.len() as u32;
         let cols = tube_segs + 1;
         for i in 0..=segs {
@@ -583,7 +589,7 @@ impl MeshData {
             (-0.34, 0.54),
             (-0.56, 0.08),
         ];
-        let seg_x = if self.smooth_boost { 12usize } else { 6usize };
+        let seg_x = if self.smooth_boost { 9usize } else { 6usize };
         let curve = 0.055;
         let thick = 0.018;
         for (face_s, col) in [(1.0f32, field_col), (-1.0f32, rim_col)] {
@@ -625,7 +631,7 @@ impl MeshData {
         let mid = (a + b) * 0.5;
         let rot = Quat::from_rotation_arc(Vec3::Y, d / len);
         let m = Mat4::from_rotation_translation(rot, mid);
-        let segs = if self.smooth_boost { 14 } else { 7 };
+        let segs = if self.smooth_boost { 10 } else { 7 };
         self.add_cylinder(r0, r1, len, segs, m, col);
     }
 
@@ -658,7 +664,7 @@ impl MeshData {
         xform: Mat4,
         color: [f32; 4],
     ) {
-        let (seg_x, seg_y) = if self.smooth_boost { (12usize, 14usize) } else { (6usize, 8usize) };
+        let (seg_x, seg_y) = if self.smooth_boost { (9usize, 10usize) } else { (6usize, 8usize) };
         let cols = seg_x + 1;
 
         for side in [1.0f32, -1.0f32] {

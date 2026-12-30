@@ -451,6 +451,7 @@ pub struct ChivalryApp {
     show_ledger: bool,
     ledger_tab: LedgerTab,
     show_settings: bool,
+    settings_tab: u8, // 0 = Display, 1 = Gameplay, 2 = Audio & Keys
     show_lobby: bool,
     show_mode_menu: bool,
     show_cmd_palette: bool,
@@ -542,11 +543,149 @@ fn apply_dark_glass_theme(egui_ctx: &egui::Context) {
         egui::Stroke::new(1.5, egui::Color32::from_rgb(16, 14, 8));
     visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
     visuals.widgets.active.rounding = egui::Rounding::same(99.0);
-    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 208, 108, 46);
+    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 208, 108, 195);
     visuals.selection.stroke = egui::Stroke::new(1.2, egui::Color32::from_rgb(246, 208, 108));
+    visuals.slider_trailing_fill = true;
     egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
     egui_ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
     egui_ctx.set_visuals_of(egui::Theme::Light, visuals);
+}
+
+/// Sleek 2026 Spatial Glass grouped settings card with hairline platinum rim & muted uppercase caption.
+fn ui_settings_card(ui: &mut egui::Ui, caption: &str, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::none()
+        .fill(egui::Color32::from_rgba_unmultiplied(24, 29, 42, 188))
+        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24)))
+        .rounding(egui::Rounding::same(14.0))
+        .inner_margin(egui::Margin::symmetric(12.0, 10.0))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                egui::RichText::new(caption)
+                    .size(10.5)
+                    .strong()
+                    .color(egui::Color32::from_rgb(156, 170, 196)),
+            );
+            ui.add_space(6.0);
+            add_contents(ui);
+        });
+    ui.add_space(8.0);
+}
+
+/// Modern iOS / VisionOS-style animated pill toggle switch with primary label + muted subtitle.
+fn ui_modern_toggle(ui: &mut egui::Ui, value: &mut bool, title: &str, subtitle: &str) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.label(
+                egui::RichText::new(title)
+                    .size(13.0)
+                    .strong()
+                    .color(egui::Color32::from_rgb(242, 246, 252)),
+            );
+            ui.label(
+                egui::RichText::new(subtitle)
+                    .size(10.8)
+                    .color(egui::Color32::from_rgb(152, 165, 190)),
+            );
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let desired = egui::vec2(42.0, 24.0);
+            let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+            if resp.clicked() {
+                *value = !*value;
+                changed = true;
+            }
+            let anim_t = ui.ctx().animate_bool_with_time(resp.id, *value, 0.14);
+            let track_off = egui::Color32::from_rgba_unmultiplied(64, 72, 92, 210);
+            let track_on = egui::Color32::from_rgb(244, 202, 98);
+            let r_c = track_off.r() as f32 + (track_on.r() as f32 - track_off.r() as f32) * anim_t;
+            let g_c = track_off.g() as f32 + (track_on.g() as f32 - track_off.g() as f32) * anim_t;
+            let b_c = track_off.b() as f32 + (track_on.b() as f32 - track_off.b() as f32) * anim_t;
+            let track_col = egui::Color32::from_rgb(r_c as u8, g_c as u8, b_c as u8);
+            let p = ui.painter();
+            let rad = rect.height() * 0.5;
+            p.rect_filled(rect, egui::Rounding::same(rad), track_col);
+            p.rect_stroke(
+                rect,
+                egui::Rounding::same(rad),
+                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, if *value { 64 } else { 28 })),
+            );
+            let knob_x = egui::lerp((rect.left() + rad)..=(rect.right() - rad), anim_t);
+            let knob_c = egui::pos2(knob_x, rect.center().y);
+            p.circle_filled(knob_c + egui::vec2(0.0, 1.0), rad - 3.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 72));
+            p.circle_filled(knob_c, rad - 3.2, egui::Color32::from_rgb(252, 252, 255));
+        });
+    });
+    changed
+}
+
+/// Tactile dual-tone color-swatch pill chip for 3D realms and Lichess 2D board palettes.
+fn ui_theme_chip(ui: &mut egui::Ui, selected: bool, label: &str, c_a: egui::Color32, c_b: egui::Color32) -> bool {
+    let fill = if selected {
+        egui::Color32::from_rgba_unmultiplied(246, 208, 108, 42)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+    };
+    let stroke = if selected {
+        egui::Stroke::new(1.4, egui::Color32::from_rgb(248, 212, 114))
+    } else {
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+    };
+    let text_col = if selected {
+        egui::Color32::from_rgb(255, 232, 158)
+    } else {
+        egui::Color32::from_rgb(226, 232, 245)
+    };
+    let frame = egui::Frame::none()
+        .fill(fill)
+        .stroke(stroke)
+        .rounding(egui::Rounding::same(99.0))
+        .inner_margin(egui::Margin::symmetric(9.0, 5.0));
+    let mut clicked = false;
+    let resp = frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let (sr, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+            let sp = ui.painter();
+            sp.circle_filled(sr.center(), 6.4, c_a);
+            sp.circle_filled(sr.center() + egui::vec2(1.8, 1.8), 3.2, c_b);
+            sp.circle_stroke(sr.center(), 6.4, egui::Stroke::new(0.8, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 80)));
+            ui.label(egui::RichText::new(label).size(11.8).strong().color(text_col));
+        });
+    }).response;
+    let click_resp = ui.interact(resp.rect, ui.make_persistent_id(("theme_chip", label)), egui::Sense::click());
+    if click_resp.clicked() {
+        clicked = true;
+    }
+    clicked
+}
+
+/// Crisp modern selectable option pill (gold highlight when active, subtle glass surface when inactive).
+fn ui_option_pill(ui: &mut egui::Ui, selected: bool, label: &str) -> bool {
+    let btn = egui::Button::new(
+        egui::RichText::new(label)
+            .size(12.0)
+            .strong()
+            .color(if selected {
+                egui::Color32::from_rgb(18, 15, 8)
+            } else {
+                egui::Color32::from_rgb(228, 234, 246)
+            }),
+    )
+    .fill(if selected {
+        egui::Color32::from_rgb(246, 208, 108)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+    })
+    .stroke(if selected {
+        egui::Stroke::NONE
+    } else {
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26))
+    })
+    .rounding(egui::Rounding::same(99.0));
+    ui.add(btn).clicked()
 }
 
 impl ChivalryApp {
@@ -614,16 +753,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.2 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.3 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.2 — Procedural Normal-Mapped 3D + HD-2D ({} Archived)",
+                "Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D & Modern UI ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.2 — Procedural Normal-Mapped 3D, Quality Tiers & HD-2D Polish (120Hz)".to_string()
+            "Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D, Modern UI & HD-2D Polish".to_string()
         };
 
         let now = Instant::now();
@@ -740,6 +879,7 @@ impl ChivalryApp {
             show_ledger: false,
             ledger_tab: LedgerTab::Moves,
             show_settings: false,
+            settings_tab: 0,
             show_lobby: false,
             show_mode_menu: false,
             show_cmd_palette: false,
@@ -6221,170 +6361,371 @@ impl ChivalryApp {
             push_glass(glass, r, 24.0, 0.78, deep_tint);
         }
 
-        // 10. SETTINGS MODAL (SOLID DARK-GLASS SHEET — ZERO BLEED-THROUGH & CRISP LIGHT TYPOGRAPHY!)
+        // 10. MODERN 2026 SPATIAL GLASS SETTINGS CONTROL CENTER (3-TAB SEGMENTED CARDS + iOS TOGGLES!)
         if self.show_settings {
-            let set_w = (screen.width() - 32.0).min(380.0);
+            let set_w = (screen.width() - 28.0).min(420.0);
             let r = egui::Area::new(egui::Id::new("settings_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
                         ui.set_width(set_w);
+                        // Header Row: Title + Live Telemetry FPS Pill + Circular Close Button
                         ui.horizontal(|ui| {
                             ui.label(
-                                egui::RichText::new("Chivalry Chess Settings")
+                                egui::RichText::new("Settings")
                                     .strong()
-                                    .size(16.0)
-                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                                    .size(17.5)
+                                    .color(egui::Color32::from_rgb(248, 218, 134)),
                             );
+                            let fps_col = if self.current_fps >= 90 {
+                                egui::Color32::from_rgb(104, 242, 174)
+                            } else if self.current_fps >= 55 {
+                                egui::Color32::from_rgb(250, 210, 102)
+                            } else {
+                                egui::Color32::from_rgb(252, 114, 116)
+                            };
+                            egui::Frame::none()
+                                .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16))
+                                .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)))
+                                .rounding(egui::Rounding::same(99.0))
+                                .inner_margin(egui::Margin::symmetric(8.0, 2.5))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("{} FPS", self.current_fps))
+                                            .monospace()
+                                            .strong()
+                                            .size(11.0)
+                                            .color(fps_col),
+                                    );
+                                });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("Close").clicked() {
+                                let close_btn = egui::Button::new(
+                                    egui::RichText::new("Done")
+                                        .strong()
+                                        .size(12.0)
+                                        .color(egui::Color32::from_rgb(240, 244, 252)),
+                                )
+                                .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22))
+                                .rounding(egui::Rounding::same(99.0));
+                                if ui.add(close_btn).clicked() {
                                     self.show_settings = false;
                                 }
                             });
                         });
-                        ui.separator();
-                        egui::ScrollArea::vertical()
-                            .max_height((screen.height() - 180.0).max(260.0))
+                        ui.add_space(6.0);
+
+                        // Modern Recessed Segmented Control Bar (Display | Gameplay | Audio & Keys)
+                        egui::Frame::none()
+                            .fill(egui::Color32::from_rgba_unmultiplied(10, 13, 21, 225))
+                            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22)))
+                            .rounding(egui::Rounding::same(99.0))
+                            .inner_margin(egui::Margin::same(3.0))
                             .show(ui, |ui| {
-                        if let Some(rend) = &self.renderer {
-                            let (sw, sh) = rend.active_scene_dims();
-                            let aa_lbl = if cfg!(target_os = "android") {
-                                "FXAA 3.11 + SpecAA"
-                            } else if self.graphics_quality >= 2 {
-                                "4x MSAA + FXAA"
-                            } else {
-                                "4x MSAA + SpecAA"
-                            };
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "GPU: {} | {}x{} ({}) | 120Hz Cap",
-                                    rend.adapter_name, sw, sh, aa_lbl
-                                ))
-                                .monospace()
-                                .size(11.0)
-                                .color(egui::Color32::from_rgb(130, 248, 198)),
-                            );
-                        }
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new("3D Sharpness & Performance Tier:").strong().color(egui::Color32::WHITE));
-                        let mut quality_changed = None;
-                        ui.horizontal_wrapped(|ui| {
-                            let tiers: [(u8, &str); 3] = if cfg!(target_os = "android") {
-                                [
-                                    (0, "120Hz Esports (0.72x)"),
-                                    (1, "Balanced (0.85x)"),
-                                    (2, "Ultra Crisp (1.0x Native)"),
-                                ]
-                            } else {
-                                [
-                                    (0, "120Hz Esports (0.85x)"),
-                                    (1, "Balanced (Native 4x)"),
-                                    (2, "Ultra Crisp (4x + FXAA)"),
-                                ]
-                            };
-                            for (q, lbl) in tiers {
-                                if ui.selectable_label(self.graphics_quality == q, lbl).clicked() {
-                                    self.graphics_quality = q;
-                                    quality_changed = Some(q);
+                                ui.columns(3, |cols| {
+                                    for (ti, lbl) in [(0u8, "Display"), (1u8, "Gameplay"), (2u8, "Audio & Keys")] {
+                                        let active = self.settings_tab == ti;
+                                        let btn = egui::Button::new(
+                                            egui::RichText::new(lbl)
+                                                .size(12.2)
+                                                .strong()
+                                                .color(if active {
+                                                    egui::Color32::from_rgb(16, 14, 8)
+                                                } else {
+                                                    egui::Color32::from_rgb(196, 206, 224)
+                                                }),
+                                        )
+                                        .min_size(egui::vec2(cols[ti as usize].available_width(), 27.0))
+                                        .fill(if active {
+                                            egui::Color32::from_rgb(246, 208, 108)
+                                        } else {
+                                            egui::Color32::TRANSPARENT
+                                        })
+                                        .stroke(egui::Stroke::NONE)
+                                        .rounding(egui::Rounding::same(99.0));
+                                        if cols[ti as usize].add(btn).clicked() {
+                                            self.settings_tab = ti;
+                                        }
+                                    }
+                                });
+                            });
+                        ui.add_space(8.0);
+
+                        egui::ScrollArea::vertical()
+                            .max_height((screen.height() - 210.0).max(260.0))
+                            .show(ui, |ui| {
+                                match self.settings_tab {
+                                    // TAB 0: DISPLAY, QUALITY TIERS & THEMES
+                                    0 => {
+                                        ui_settings_card(ui, "3D PERFORMANCE & SHARPNESS", |ui| {
+                                            let mut quality_changed = None;
+                                            let tiers: [(u8, &str, &str); 3] = if cfg!(target_os = "android") {
+                                                [
+                                                    (0, "120Hz Esports", "0.64x · Max FPS"),
+                                                    (1, "Balanced", "0.74x · FXAA"),
+                                                    (2, "Ultra Crisp", "0.92x · FXAA"),
+                                                ]
+                                            } else {
+                                                [
+                                                    (0, "120Hz Esports", "0.85x · 4x MSAA"),
+                                                    (1, "Balanced", "Native · 4x MSAA"),
+                                                    (2, "Ultra Crisp", "4x + FXAA"),
+                                                ]
+                                            };
+                                            ui.columns(3, |cols| {
+                                                for (idx, (q, title, sub)) in tiers.iter().enumerate() {
+                                                    let active = self.graphics_quality == *q;
+                                                    let frame = egui::Frame::none()
+                                                        .fill(if active {
+                                                            egui::Color32::from_rgba_unmultiplied(246, 208, 108, 36)
+                                                        } else {
+                                                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+                                                        })
+                                                        .stroke(if active {
+                                                            egui::Stroke::new(1.5, egui::Color32::from_rgb(248, 212, 114))
+                                                        } else {
+                                                            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22))
+                                                        })
+                                                        .rounding(egui::Rounding::same(11.0))
+                                                        .inner_margin(egui::Margin::symmetric(6.0, 7.0));
+                                                    let resp = frame.show(&mut cols[idx], |ui| {
+                                                        ui.set_width(ui.available_width());
+                                                        ui.vertical_centered(|ui| {
+                                                            ui.label(
+                                                                egui::RichText::new(*title)
+                                                                    .size(11.8)
+                                                                    .strong()
+                                                                    .color(if active {
+                                                                        egui::Color32::from_rgb(255, 232, 152)
+                                                                    } else {
+                                                                        egui::Color32::from_rgb(236, 240, 250)
+                                                                    }),
+                                                            );
+                                                            ui.label(
+                                                                egui::RichText::new(*sub)
+                                                                    .size(10.0)
+                                                                    .color(egui::Color32::from_rgb(154, 168, 194)),
+                                                            );
+                                                        });
+                                                    }).response;
+                                                    if cols[idx].interact(resp.rect, cols[idx].make_persistent_id(("q_tier", *q)), egui::Sense::click()).clicked() {
+                                                        self.graphics_quality = *q;
+                                                        quality_changed = Some(*q);
+                                                    }
+                                                }
+                                            });
+                                            if let Some(q) = quality_changed {
+                                                if let Some(rend) = self.renderer.as_mut() {
+                                                    rend.set_graphics_quality(q);
+                                                }
+                                                self.flush_settings_if_dirty(false);
+                                            }
+                                            if let Some(rend) = &self.renderer {
+                                                let (sw, sh) = rend.active_scene_dims();
+                                                let aa_lbl = if cfg!(target_os = "android") {
+                                                    if self.graphics_quality == 0 { "SpecAA · Raw 120Hz" } else { "Fast FXAA · SpecAA" }
+                                                } else if self.graphics_quality >= 2 {
+                                                    "4x MSAA + FXAA"
+                                                } else {
+                                                    "4x MSAA + SpecAA"
+                                                };
+                                                ui.add_space(6.0);
+                                                ui.label(
+                                                    egui::RichText::new(format!(
+                                                        "{} · {}×{} ({})",
+                                                        rend.adapter_name, sw, sh, aa_lbl
+                                                    ))
+                                                    .monospace()
+                                                    .size(10.5)
+                                                    .color(egui::Color32::from_rgb(126, 238, 192)),
+                                                );
+                                            }
+                                        });
+
+                                        ui_settings_card(ui, "3D REALM THEME  [T]", |ui| {
+                                            let realm_cols = [
+                                                (egui::Color32::from_rgb(66, 146, 248), egui::Color32::from_rgb(232, 62, 74)),
+                                                (egui::Color32::from_rgb(68, 194, 152), egui::Color32::from_rgb(245, 202, 92)),
+                                                (egui::Color32::from_rgb(44, 212, 245), egui::Color32::from_rgb(120, 96, 255)),
+                                                (egui::Color32::from_rgb(186, 108, 245), egui::Color32::from_rgb(246, 120, 140)),
+                                                (egui::Color32::from_rgb(218, 168, 108), egui::Color32::from_rgb(132, 82, 46)),
+                                            ];
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                                for (ti, th) in THEMES.iter().enumerate() {
+                                                    let (ca, cb) = realm_cols[ti % realm_cols.len()];
+                                                    if ui_theme_chip(ui, self.theme_idx == ti, th.name, ca, cb) {
+                                                        self.theme_idx = ti;
+                                                    }
+                                                }
+                                            });
+                                        });
+
+                                        ui_settings_card(ui, "LICHESS 2D PALETTE & SCALE", |ui| {
+                                            let p_cols = [
+                                                (egui::Color32::from_rgb(238, 228, 206), egui::Color32::from_rgb(76, 114, 126)),
+                                                (egui::Color32::from_rgb(242, 220, 184), egui::Color32::from_rgb(176, 130, 92)),
+                                                (egui::Color32::from_rgb(232, 238, 226), egui::Color32::from_rgb(84, 136, 98)),
+                                                (egui::Color32::from_rgb(226, 232, 240), egui::Color32::from_rgb(104, 126, 158)),
+                                                (egui::Color32::from_rgb(234, 226, 210), egui::Color32::from_rgb(86, 82, 92)),
+                                                (egui::Color32::from_rgb(240, 217, 181), egui::Color32::from_rgb(181, 136, 99)),
+                                                (egui::Color32::from_rgb(238, 234, 222), egui::Color32::from_rgb(56, 98, 168)),
+                                            ];
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                                for (pi, name) in LICHESS_PALETTES.iter().enumerate() {
+                                                    let (ca, cb) = p_cols[pi % p_cols.len()];
+                                                    if ui_theme_chip(ui, self.lichess_palette_idx == pi, *name, ca, cb) {
+                                                        self.lichess_palette_idx = pi;
+                                                    }
+                                                }
+                                            });
+                                            ui.add_space(8.0);
+                                            ui.add(
+                                                egui::Slider::new(&mut self.hd2d_pixel_scale, 2.0..=5.5)
+                                                    .text("HD-2D Pixel Size"),
+                                            );
+                                            ui.add(
+                                                egui::Slider::new(&mut self.board2d_zoom, 0.58..=1.32)
+                                                    .text("Lichess 2D Zoom"),
+                                            );
+                                        });
+                                    }
+
+                                    // TAB 1: GAMEPLAY, ANIMATION & RUST ENGINE
+                                    1 => {
+                                        ui_settings_card(ui, "PIECE MOVE ANIMATION  [Y]", |ui| {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                                for st in [
+                                                    MoveStyle::March,
+                                                    MoveStyle::StepByStep,
+                                                    MoveStyle::HeroicVault,
+                                                    MoveStyle::RoyalGlide,
+                                                    MoveStyle::ArcaneBlink,
+                                                ] {
+                                                    if ui_option_pill(ui, self.move_style == st, st.label()) {
+                                                        self.move_style = st;
+                                                    }
+                                                }
+                                            });
+                                        });
+
+                                        ui_settings_card(ui, "NATIVE RUST GRANDMASTER ENGINE", |ui| {
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                                                for (d, lbl) in [
+                                                    (1, "Squire · 1100"),
+                                                    (2, "Vanguard · 1400"),
+                                                    (3, "Knight · 1750"),
+                                                    (4, "Marshal · 2050"),
+                                                    (5, "Grandmaster · 2300"),
+                                                    (6, "Legend · 2550"),
+                                                ] {
+                                                    if ui_option_pill(ui, self.ai_depth == d, lbl) {
+                                                        self.ai_depth = d;
+                                                    }
+                                                }
+                                            });
+                                        });
+
+                                        ui_settings_card(ui, "BOARD ASSISTS & TACTICS", |ui| {
+                                            ui_modern_toggle(
+                                                ui,
+                                                &mut self.confirm_moves,
+                                                "Move Confirmation",
+                                                "Tap destination twice to prevent misclicks",
+                                            );
+                                            ui.add_space(6.0);
+                                            ui_modern_toggle(
+                                                ui,
+                                                &mut self.show_coords_3d,
+                                                "3D / HD-2D Rim Coordinates",
+                                                "Display A–H and 1–8 board edge labels",
+                                            );
+                                            ui.add_space(6.0);
+                                            ui_modern_toggle(
+                                                ui,
+                                                &mut self.show_pv_arrows,
+                                                "Multi-PV Engine Arrows",
+                                                "Show top candidate lines during analysis",
+                                            );
+                                        });
+                                    }
+
+                                    // TAB 2: MEDIEVAL AUDIO, HAPTICS & SHORTCUTS
+                                    _ => {
+                                        ui_settings_card(ui, "MEDIEVAL FOLEY & TACTILE HAPTICS", |ui| {
+                                            let mut sound_on = !self.sound.muted;
+                                            if ui_modern_toggle(
+                                                ui,
+                                                &mut sound_on,
+                                                "Synthesized Audio  [M]",
+                                                "48kHz steel clashes, marches & fanfares",
+                                            ) {
+                                                self.sound.muted = !sound_on;
+                                            }
+                                            ui.add_space(6.0);
+                                            ui_modern_toggle(
+                                                ui,
+                                                &mut self.sound.haptics_enabled,
+                                                "Tactile Haptics",
+                                                "Android vibration feedback on moves & checks",
+                                            );
+                                            ui.add_space(8.0);
+                                            ui.horizontal(|ui| {
+                                                ui.add(
+                                                    egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
+                                                        .text("Master Volume"),
+                                                );
+                                                if ui_option_pill(ui, false, "Test Clash") {
+                                                    self.sound.play_capture();
+                                                }
+                                            });
+                                        });
+
+                                        ui_settings_card(ui, "SHORTCUTS & GESTURES", |ui| {
+                                            let keys = [
+                                                ("Drag / Tap", "Pick & move pieces"),
+                                                ("Pinch / Scroll", "Smooth camera & 2D zoom"),
+                                                ("Ctrl + K", "Command palette"),
+                                                ("/", "Quick SAN move input"),
+                                                ("X / Y", "Cycle HD-2D / Move style"),
+                                                ("C / F", "Camera angle / Flip board"),
+                                                ("T / V / Z", "Theme / Heatmap / Zen UI"),
+                                            ];
+                                            for (k, desc) in keys {
+                                                ui.horizontal(|ui| {
+                                                    egui::Frame::none()
+                                                        .fill(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18))
+                                                        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34)))
+                                                        .rounding(egui::Rounding::same(6.0))
+                                                        .inner_margin(egui::Margin::symmetric(6.0, 2.0))
+                                                        .show(ui, |ui| {
+                                                            ui.label(
+                                                                egui::RichText::new(k)
+                                                                    .monospace()
+                                                                    .strong()
+                                                                    .size(10.5)
+                                                                    .color(egui::Color32::from_rgb(248, 218, 134)),
+                                                            );
+                                                        });
+                                                    ui.label(
+                                                        egui::RichText::new(desc)
+                                                            .size(11.5)
+                                                            .color(egui::Color32::from_rgb(206, 215, 232)),
+                                                    );
+                                                });
+                                            }
+                                        });
+                                    }
                                 }
-                            }
-                        });
-                        if let Some(q) = quality_changed {
-                            if let Some(rend) = self.renderer.as_mut() {
-                                rend.set_graphics_quality(q);
-                            }
-                            self.flush_settings_if_dirty(false);
-                        }
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new("Piece Move Animation [Y]:").strong().color(egui::Color32::WHITE));
-                        ui.horizontal_wrapped(|ui| {
-                            for st in [
-                                MoveStyle::March,
-                                MoveStyle::StepByStep,
-                                MoveStyle::HeroicVault,
-                                MoveStyle::RoyalGlide,
-                                MoveStyle::ArcaneBlink,
-                            ] {
-                                if ui.selectable_label(self.move_style == st, st.label()).clicked() {
-                                    self.move_style = st;
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new("3D Realm Theme [T]:").strong().color(egui::Color32::WHITE));
-                        ui.horizontal_wrapped(|ui| {
-                            for (ti, th) in THEMES.iter().enumerate() {
-                                if ui.selectable_label(self.theme_idx == ti, th.name).clicked() {
-                                    self.theme_idx = ti;
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        ui.label(egui::RichText::new("Lichess 2D Board Palette:").strong().color(egui::Color32::WHITE));
-                        ui.horizontal_wrapped(|ui| {
-                            for (pi, name) in LICHESS_PALETTES.iter().enumerate() {
-                                if ui.selectable_label(self.lichess_palette_idx == pi, *name).clicked() {
-                                    self.lichess_palette_idx = pi;
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        ui.add(
-                            egui::Slider::new(&mut self.hd2d_pixel_scale, 2.0..=5.5)
-                                .text("HD-2D Pixel Size"),
-                        );
-                        ui.add(
-                            egui::Slider::new(&mut self.board2d_zoom, 0.58..=1.32)
-                                .text("Lichess 2D Zoom"),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Native Rust Grandmaster Engine Tier:").strong().color(egui::Color32::WHITE));
-                        ui.horizontal_wrapped(|ui| {
-                            for (d, lbl) in [
-                                (1, "Squire"),
-                                (2, "Vanguard"),
-                                (3, "Knight"),
-                                (4, "Marshal"),
-                                (5, "Grandmaster"),
-                                (6, "Legend"),
-                            ] {
-                                if ui.selectable_label(self.ai_depth == d, lbl).clicked() {
-                                    self.ai_depth = d;
-                                }
-                            }
-                        });
-                        ui.add_space(6.0);
-                        ui.checkbox(&mut self.confirm_moves, "Require Move Confirmation (Prevent Misclicks)");
-                        ui.checkbox(&mut self.show_coords_3d, "Show 3D / HD-2D Rim Coordinates");
-                        ui.checkbox(&mut self.show_pv_arrows, "Show Multi-PV Candidate Arrows");
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Medieval Audio & Tactile Haptics:").strong().color(egui::Color32::WHITE));
-                        ui.add(
-                            egui::Slider::new(&mut self.sound.volume, 0.0..=1.0)
-                                .text("Master Volume"),
-                        );
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut self.sound.muted, "Mute [M]");
-                            ui.checkbox(&mut self.sound.haptics_enabled, "Haptics");
-                            if ui.small_button("Test Clash").clicked() {
-                                self.sound.play_capture();
-                            }
-                        });
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new(
-                                "Controls: Drag/Tap | Pinch/Scroll to Zoom | Ctrl+K: Command Palette | /: SAN Input | X: HD-2D | Y: Move Anim | C: Cam | F: Flip | T: Theme | V: Heatmap | Z: Zen",
-                            )
-                            .size(10.5)
-                            .color(egui::Color32::from_rgb(195, 206, 225)),
-                        );
-                        });
+                            });
                     });
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 26.0, 0.82, deep_tint);
+            push_glass(glass, r, 26.0, 0.84, deep_tint);
         }
 
         // 11. NEW GAME & LICHESS ONLINE LOBBY MODAL (BOARD API MATCHMAKING + ONGOING GAMES + CHALLENGES!)
@@ -7073,7 +7414,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.2 — Procedural Normal-Mapped 3D & Pro 2D")
+            .with_title("Chivalry Chess v8.3 — 120Hz Normal-Mapped 3D & Modern Spatial UI")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

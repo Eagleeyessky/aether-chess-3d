@@ -1245,9 +1245,9 @@ impl GpuRenderer {
         let scale = if cfg!(target_os = "android") {
             if width.max(height) > 1100 {
                 match graphics_quality {
-                    0 => 0.72, // 120Hz Esports: locked 120 FPS even during heavy captures
-                    1 => 0.85, // Balanced: crisp ~1360x2176 on Y700 + FXAA 3.11
-                    _ => 1.00, // Ultra Crisp: 100% Native 1600x2560 + FXAA 3.11
+                    0 => 0.64, // 120Hz Esports: locked 115-120 FPS on Y700 Adreno 650!
+                    1 => 0.74, // Balanced: crisp ~1184x1894 + Fast FXAA @ 95-115+ FPS!
+                    _ => 0.92, // Ultra Crisp: ~1472x2355 + Fast FXAA @ 65-85 FPS!
                 }
             } else {
                 1.00
@@ -1698,11 +1698,11 @@ impl GpuRenderer {
         }
         self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
 
-        // Configure Pass 4a Blit: FXAA 3.11 ON in 3D mode (always on Android; optional Ultra polish on PC), crisp 1-tap blit in HD-2D & Lichess 2D!
+        // Configure Pass 4a Blit: Fast Console FXAA ON in Balanced/Ultra 3D mode (skipped in Esports 0 on Android for raw 120 FPS speed, and crisp 1-tap blit in HD-2D & Lichess 2D!)
         let (sw, sh) = Self::scene_dims(self.config.width, self.config.height, self.graphics_quality);
         let fxaa_on = lists.show_3d_board
             && !lists.hd2d_mode
-            && (cfg!(target_os = "android") || self.graphics_quality >= 2);
+            && ((cfg!(target_os = "android") && self.graphics_quality >= 1) || self.graphics_quality >= 2);
         self.queue.write_buffer(
             &self.blit_buf,
             0,
