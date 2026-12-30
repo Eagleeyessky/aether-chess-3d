@@ -376,13 +376,16 @@ fn draw_white_pawn(p: &mut RgbaImage, pal: &Pal, f: usize) {
     p.hline(cx - 8, 47 + bob, 16, pal.gold_hi);
     draw_face(p, cx, 37 + bob, pal, true, false, false);
 
+    // Authentic 15th-century German Tail-Sallet Helmet (rounded skull + sweeping rear neck-tail + visor slit!)
     for y in (26 + bob)..=(34 + bob) {
         let hw = 6 + (y - (26 + bob)).min(5);
         p.cyl_bar(cx - hw, y, hw * 2, pal.steel_h, pal.steel, pal.steel, pal.steel_d, pal.deep);
     }
-    p.cyl_bar(cx - 16, 35 + bob, 32, pal.steel_h, pal.steel_h, pal.steel, pal.steel_d, pal.deep);
-    p.cyl_bar(cx - 17, 36 + bob, 34, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
-    p.cyl_bar(cx - 2, 22 + bob, 4, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.cyl_bar(cx - 14, 34 + bob, 28, pal.steel_h, pal.steel_h, pal.steel, pal.steel_d, pal.deep);
+    p.rect(cx - 16, 35 + bob, 7, 3, pal.steel); // Sweeping rear sallet lobster-tail!
+    p.cyl_bar(cx - 13, 35 + bob, 26, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
+    p.hline(cx - 3, 37 + bob, 8, pal.gem); // Sallet eye-slit
+    p.cyl_bar(cx - 2, 23 + bob, 4, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
 
     let sh_y = bob - stride;
     for y in (51 + sh_y)..=(72 + sh_y) {
@@ -767,14 +770,21 @@ fn draw_black_bishop(p: &mut RgbaImage, pal: &Pal, f: usize) {
         let hw = 11 + (((44 + bob - y) as f32) * 0.3) as i32;
         p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
     }
-    p.rect(cx - 6, 29 + bob, 12, 11, hex(0x08080e));
+    // Austere Draped Obsidian Monastic Hood/Cowl with Crimson-Gold Hem (replaces pointy traffic-cone hat!)
+    p.rect(cx - 6, 29 + bob, 12, 11, hex(0x06060b));
     p.rect(cx - 4, 33 + bob, 3, 2, if f == 1 || is_m { pal.spec } else { pal.gem });
     p.rect(cx + 2, 33 + bob, 3, 2, if f == 1 || is_m { pal.spec } else { pal.gem });
-    for y in (11 + bob)..=(31 + bob) {
-        let hw = (((y - (10 + bob)) as f32 * 0.6) as i32).clamp(1, 11);
-        p.cloth_bar(cx - hw, y, hw * 2, pal.cloth_h, pal.cloth, pal.cloth_d, 0.0);
-        if y == 30 + bob { p.hline(cx - hw, y, hw * 2, pal.gold); }
+    for y in (19 + bob)..=(31 + bob) {
+        let t = (y - (19 + bob)) as f32 / 12.0;
+        let hw = (5.0 + (t * std::f32::consts::PI * 0.65).sin() * 7.5).round() as i32;
+        p.cyl_bar(cx - hw, y, hw * 2, pal.mid_hi, pal.mid, pal.shade, pal.deep, pal.deep);
+        if y >= 29 + bob {
+            p.px(cx - hw, y, pal.cloth_h);
+            p.px(cx + hw - 1, y, pal.cloth_h);
+        }
     }
+    p.hline(cx - 10, 31 + bob, 20, pal.cloth_h);
+    p.hline(cx - 9, 32 + bob, 18, pal.gold);
     let sx = cx + 16 + if is_m { stride * 2 } else { 0 };
     let sy = bob + if is_m { -1 } else { 0 };
     p.vline(sx, 19 + sy, 59, pal.steel);
@@ -923,9 +933,14 @@ fn draw_black_king(p: &mut RgbaImage, pal: &Pal, f: usize) {
         p.rect(cx - 15, y, 4, 1, pal.fur);
         p.rect(cx + 11, y, 4, 1, pal.fur_d);
     }
-    for fy in [47, 52, 57, 62, 67] {
+    // Gleaming Ottoman Krug (Circular Mirror-Steel Breast Disc) over Royal Kaftan!
+    for fy in [48, 56, 64] {
         p.cyl_bar(cx - 8, fy + bob, 16, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
     }
+    p.rect(cx - 5, 48 + bob, 10, 10, pal.gold_hi);
+    p.rect(cx - 4, 49 + bob, 8, 8, pal.steel_h);
+    p.rect(cx - 3, 50 + bob, 6, 6, pal.steel);
+    draw_gem(p, cx, 53 + bob, 1, pal, f & 1);
     for y in (38 + bob)..=(44 + bob) {
         p.cyl_bar(cx - 15, y, 30, pal.fur_h, pal.fur, pal.fur, pal.fur_d, pal.deep);
     }
