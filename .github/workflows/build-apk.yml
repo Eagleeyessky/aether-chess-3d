@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v7.2.0
+      - name: Publish GitHub Release v7.3.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v7.2.0"
+          TAG="v7.3.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — PERSISTENT SETTINGS, SAVED LICHESS LOGIN & LOCAL GAME ARCHIVE!" \
-              --notes "CHIVALRY CHESS ${TAG} — PERSISTENT SETTINGS, SAVED LICHESS LOGIN & LOCAL GAME ARCHIVE (100% Pure Native Rust + wgpu 120Hz)! Everything you configure and play now persists automatically across restarts on both Android 13+ (zero-permission private app data) and Windows/Linux (%APPDATA% / ~/.local/share): (1) Atomic Persistent Settings (settings.json): Automatically saves and restores Visual Mode (3D / HD-2D / Lichess 2D), Move Animation Style, Realm Theme, Lichess 2D Board Palette, AI Depth, HD-2D Pixel Scale, Lichess 2D Zoom, Move Confirmation, Rim Coordinates, Multi-PV Arrows, Audio Mute, Offline Clock Controls, and Online Seek Preferences with dirty-diff auto-save every 1.5s plus forced flush on app exit/Android suspend; (2) Saved Lichess Auto-Login & Sign Out: Automatically reconnects your linked Lichess Board API token on launch (including live event stream & ongoing games) with a clean 1-tap Sign Out button in Lobby that clears stored credentials; (3) Persistent Records: Saves Puzzle Streak, All-Time Best Puzzle Streak, and Vision Blitz Best Score across sessions; (4) Automatic Local Game Archive (games_archive.json, up to 100 games): Auto-archives every completed AI, Local 2P, and Lichess Online match with date, players, result, opening, and PGN, plus a new Archive tab in the Battle Ledger with 1-tap Save Current, Review (loads straight into interactive playback/analysis), and Delete!"
+              --title "CHIVALRY CHESS ${TAG} — GRANDMASTER RUST ENGINE & FULL BLUNDER COACH GAME REVIEW!" \
+              --notes "CHIVALRY CHESS ${TAG} — GRANDMASTER RUST ENGINE & FULL BLUNDER COACH GAME REVIEW (100% Pure Native Rust + wgpu 120Hz)! Massive tournament-strength engine upgrade and Chess.com/Lichess-grade post-game coaching: (1) Grandmaster Pure-Rust Engine (Zobrist TT + NMP + LMR + Tapered Eval): 65K-entry Zobrist Transposition Table, Principal Variation Search, Null-Move Pruning, Late Move Reductions, Killer Moves & History Heuristic, Check Extensions, Delta-Pruned 6-ply Quiescence Search, and full Tapered Middlegame/Endgame Evaluation (active Endgame King PST, rank-scaled Passed Pawns, Doubled/Isolated Pawn penalties, Knight Outposts, Bishop Pair, Rook Open/Semi-Open Files, Castled King Pawn Shield, and Tempo) across 6 difficulty tiers (Squire, Vanguard, Knight, Marshal, Grandmaster, Legend) plus upgraded Depth-4 Multi-PV with 4-ply principal variations; (2) Deep Async Post-Game Review & Blunder Coach: Background TT-accelerated full-game analyzer with live progress bar (zero 120Hz UI stutter!), Win%-calibrated Accuracy % and Estimated Game Rating (Elo), 8-tier Move Classifications (!! Brilliant, ! Great, * Best, + Good, B Book, ?! Inaccuracy, ? Mistake, ?? Blunder), true search-evaluated Advantage Sparkline, color-coded move badges in Battle Ledger, clickable Key Turning Points list, automatic Coach Best-Move Arrow on the board, and 1-tap 'Retry Mistake' mode to replay your blunders and find the winning move yourself!"
           fi

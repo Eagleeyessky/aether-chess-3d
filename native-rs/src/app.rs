@@ -20,8 +20,9 @@ use crate::board2d::{
     LICHESS_PALETTES,
 };
 use crate::chess_core::{
-    detect_opening_name, make_sq, sq_file, sq_name, sq_rank, Board, ChessMove, Color, GameStatus,
-    PieceKind, BUILTIN_PUZZLES, CINEMA_GAMES,
+    analyze_full_game, detect_opening_name, make_sq, sq_file, sq_name, sq_rank, Board, ChessMove,
+    Color, GameReviewReport, GameStatus, MoveClass, MoveReview, PieceKind, BUILTIN_PUZZLES,
+    CINEMA_GAMES,
 };
 use crate::geometry::InstanceRaw;
 use crate::lichess::{
@@ -268,6 +269,34 @@ struct AiReply {
     multi_pv: Vec<(ChessMove, i32, String)>,
 }
 
+enum ReviewMsg {
+    Progress(usize, usize),
+    Done(GameReviewReport),
+}
+
+fn move_class_color(c: MoveClass) -> egui::Color32 {
+    match c {
+        MoveClass::Brilliant => egui::Color32::from_rgb(38, 228, 218),
+        MoveClass::Great => egui::Color32::from_rgb(104, 182, 255),
+        MoveClass::Best => egui::Color32::from_rgb(110, 242, 160),
+        MoveClass::Good => egui::Color32::from_rgb(168, 226, 182),
+        MoveClass::Book => egui::Color32::from_rgb(224, 190, 134),
+        MoveClass::Inaccuracy => egui::Color32::from_rgb(252, 214, 98),
+        MoveClass::Mistake => egui::Color32::from_rgb(255, 148, 72),
+        MoveClass::Blunder => egui::Color32::from_rgb(255, 82, 96),
+    }
+}
+
+fn fmt_cp_eval(cp: i32) -> String {
+    if cp.abs() > 90_000 {
+        if cp > 0 { "+M".to_string() } else { "-M".to_string() }
+    } else if cp >= 0 {
+        format!("+{:.2}", cp as f32 / 100.0)
+    } else {
+        format!("{:.2}", cp as f32 / 100.0)
+    }
+}
+
 pub fn sq_to_world(sq: u8) -> Vec3 {
     let f = sq_file(sq) as f32;
     let r = sq_rank(sq) as f32;
@@ -457,6 +486,11 @@ pub struct ChivalryApp {
     ai_tx: Sender<AiReply>,
     ai_rx: Receiver<AiReply>,
     ai_thinking: bool,
+    review_tx: Sender<ReviewMsg>,
+    review_rx: Receiver<ReviewMsg>,
+    review_running: bool,
+    review_progress: (usize, usize),
+    game_review: Option<GameReviewReport>,
     lichess: LichessClient,
     sound: SoundEngine,
 
@@ -515,6 +549,7 @@ fn apply_dark_glass_theme(egui_ctx: &egui::Context) {
 impl ChivalryApp {
     pub fn new(data_dir: PathBuf) -> Self {
         let (ai_tx, ai_rx) = mpsc::channel();
+        let (review_tx, review_rx) = mpsc::channel();
         let egui_ctx = egui::Context::default();
         apply_dark_glass_theme(&egui_ctx);
 
@@ -552,7 +587,7 @@ impl ChivalryApp {
         };
         let theme_idx = saved.theme_idx % THEMES.len();
         let lichess_palette_idx = saved.lichess_palette_idx % LICHESS_PALETTES.len();
-        let ai_depth = saved.ai_depth.clamp(1, 4);
+        let ai_depth = saved.ai_depth.clamp(1, 6);
         let hd2d_pixel_scale = saved.hd2d_pixel_scale.clamp(2.0, 5.5);
         let board2d_zoom = saved.board2d_zoom.clamp(0.58, 1.32);
         let clock_base_sec = saved.clock_base_sec.max(0.0);
@@ -573,16 +608,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v7.2 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v7.3 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v7.2 — Restored Settings & {} Archived Games",
+                "Chivalry Chess v7.3 — Grandmaster Engine & Coach ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v7.2 — Persistent Settings & Game Archive (120Hz)".to_string()
+            "Chivalry Chess v7.3 — Grandmaster Engine & Blunder Coach (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -730,6 +765,11 @@ impl ChivalryApp {
             ai_tx,
             ai_rx,
             ai_thinking: false,
+            review_tx,
+            review_rx,
+            review_running: false,
+            review_progress: (0, 0),
+            game_review: None,
             lichess,
             sound,
             data_dir,
@@ -890,6 +930,8 @@ impl ChivalryApp {
         self.online_bdraw = false;
         self.online_chat.clear();
         self.archived_current_game = false;
+        self.game_review = None;
+        self.review_running = false;
         self.board = Board::starting();
         self.history.clear();
         self.review_ply = None;
@@ -1121,7 +1163,7 @@ impl ChivalryApp {
         let b = self.displayed_board().clone();
         let tx = self.ai_tx.clone();
         thread::spawn(move || {
-            let lines = b.search_multi_pv(3, 3, 480);
+            let lines = b.search_multi_pv(4, 3, 600);
             let eval_cp = lines.first().map(|x| x.1).unwrap_or_else(|| b.evaluate_cp());
             let _ = tx.send(AiReply {
                 mv: None,
@@ -1131,6 +1173,105 @@ impl ChivalryApp {
                 multi_pv: lines,
             });
         });
+    }
+
+    fn start_game_review(&mut self) {
+        if self.is_online_active() {
+            self.show_toast("Game Review unlocks as soon as your live Lichess match finishes (Fair Play)!");
+            return;
+        }
+        if self.history.is_empty() {
+            self.show_toast("Play or load a game first to run Deep Coach Review!");
+            return;
+        }
+        if self.review_running {
+            return;
+        }
+        self.review_running = true;
+        self.review_progress = (0, self.history.len());
+        let hist = self.history.clone();
+        let tx = self.review_tx.clone();
+        self.show_toast(format!(
+            "Running Deep Coach Review ({} plies)...",
+            hist.len()
+        ));
+        thread::spawn(move || {
+            let report = analyze_full_game(&hist, |cur, tot| {
+                let _ = tx.send(ReviewMsg::Progress(cur, tot));
+            });
+            let _ = tx.send(ReviewMsg::Done(report));
+        });
+    }
+
+    fn active_move_review(&self) -> Option<&MoveReview> {
+        let report = self.game_review.as_ref()?;
+        let cur_ply = self.review_ply.unwrap_or(self.history.len());
+        if cur_ply == 0 {
+            return None;
+        }
+        report.moves.get(cur_ply - 1)
+    }
+
+    fn jump_key_moment(&mut self, forward: bool) {
+        let Some(report) = self.game_review.as_ref() else {
+            return;
+        };
+        if report.key_moments.is_empty() {
+            self.show_toast("No blunders or turning points found — super clean game!");
+            return;
+        }
+        let cur = self.review_ply.unwrap_or(self.history.len());
+        let target = if forward {
+            report
+                .key_moments
+                .iter()
+                .copied()
+                .find(|&p| p > cur)
+                .unwrap_or(report.key_moments[0])
+        } else {
+            report
+                .key_moments
+                .iter()
+                .rev()
+                .copied()
+                .find(|&p| p < cur)
+                .unwrap_or(*report.key_moments.last().unwrap())
+        };
+        self.review_ply = if target >= self.history.len() {
+            None
+        } else {
+            Some(target)
+        };
+        if let Some(mr) = report.moves.get(target.saturating_sub(1)) {
+            self.eval_cp = mr.eval_after_cp;
+        }
+        self.shadow_dirty = true;
+    }
+
+    fn retry_reviewed_mistake(&mut self, ply: usize) {
+        if ply == 0 || ply > self.history.len() {
+            return;
+        }
+        let bad_san = self.history[ply - 1].1.clone();
+        let target_board = self.history[ply - 1].0.clone();
+        self.lichess.stop_tv();
+        self.lichess.stop_game_stream();
+        self.online_game_id = None;
+        self.cinema_playing = false;
+        self.game_mode = GameMode::Sandbox;
+        self.history.truncate(ply - 1);
+        self.eval_history.truncate(ply);
+        self.review_ply = None;
+        self.game_review = None;
+        self.board = target_board;
+        self.selected_sq = None;
+        self.legal_for_selected.clear();
+        self.recompute_captures();
+        self.refresh_opening_and_book();
+        self.shadow_dirty = true;
+        self.show_toast(format!(
+            "Retry Mode: Find a stronger move than {bad_san}!"
+        ));
     }
 
     fn next_vision_target(&mut self) {
@@ -1692,10 +1833,22 @@ impl ChivalryApp {
         }
         self.ai_thinking = true;
         let b = self.board.clone();
-        let depth = if is_hint { 4 } else { self.ai_depth };
+        let depth = if is_hint { 5 } else { self.ai_depth.clamp(1, 6) };
+        let time_ms = if is_hint {
+            550
+        } else {
+            match depth {
+                1 => 100,
+                2 => 170,
+                3 => 280,
+                4 => 450,
+                5 => 750,
+                _ => 1100,
+            }
+        };
         let tx = self.ai_tx.clone();
         thread::spawn(move || {
-            let res = b.search_best_move(depth, if is_hint { 450 } else { 320 });
+            let res = b.search_best_move(depth, time_ms);
             let (mv, eval_cp) = match res {
                 Some((m, e)) => (Some(m), e),
                 None => (None, b.evaluate_cp()),
@@ -1768,6 +1921,8 @@ impl ChivalryApp {
             self.board = b;
             self.history = new_hist;
             self.review_ply = None;
+            self.game_review = None;
+            self.review_running = false;
             self.redo_stack.clear();
             self.recompute_captures();
             self.last_move = self.history.last().map(|x| (x.2.from, x.2.to));
@@ -1845,6 +2000,8 @@ impl ChivalryApp {
         self.book_moves.clear();
         self.vision_active = false;
         self.archived_current_game = false;
+        self.game_review = None;
+        self.review_running = false;
         self.white_time = self.clock_base_sec;
         self.black_time = self.clock_base_sec;
         self.fen_input = self.board.to_fen();
@@ -2385,6 +2542,25 @@ impl ChivalryApp {
                 } else {
                     self.cinema_playing = false;
                     self.show_toast(format!("Cinema Complete: {}", cg.title));
+                }
+            }
+        }
+
+        // Poll async Deep Coach Game Review messages
+        while let Ok(rmsg) = self.review_rx.try_recv() {
+            match rmsg {
+                ReviewMsg::Progress(cur, tot) => {
+                    self.review_progress = (cur, tot);
+                }
+                ReviewMsg::Done(report) => {
+                    self.review_running = false;
+                    self.eval_history = report.eval_curve.clone();
+                    let toast = format!(
+                        "Coach Review Ready! Agatha {:.1}% (~{}) vs Mason {:.1}% (~{})",
+                        report.white_acc, report.white_est_elo, report.black_acc, report.black_est_elo
+                    );
+                    self.game_review = Some(report);
+                    self.show_toast(toast);
                 }
             }
         }
@@ -3705,8 +3881,8 @@ impl ChivalryApp {
             push_glass_acc(glass, rect, radius_dp, alpha, tint, 0.0);
         };
 
-        // Build Multi-PV Candidate Arrows (Gold #1, Cyan #2, Violet #3)
-        let pv_arrows: Vec<Arrow2D> = if self.show_pv_arrows && !self.multi_pv.is_empty() {
+        // Build Multi-PV Candidate Arrows (Gold #1, Cyan #2, Violet #3) OR Coach Best-Move Arrow during Review!
+        let mut pv_arrows: Vec<Arrow2D> = if self.show_pv_arrows && !self.multi_pv.is_empty() {
             let pv_cols = [
                 egui::Color32::from_rgba_unmultiplied(248, 206, 86, 210),
                 egui::Color32::from_rgba_unmultiplied(88, 224, 248, 178),
@@ -3724,6 +3900,20 @@ impl ChivalryApp {
         } else {
             Vec::new()
         };
+        if let Some(mr) = self.active_move_review() {
+            if mr.played_move != mr.best_move
+                && matches!(
+                    mr.class,
+                    MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
+                )
+            {
+                pv_arrows.push(Arrow2D {
+                    from: mr.best_move.from,
+                    to: mr.best_move.to,
+                    color: egui::Color32::from_rgba_unmultiplied(92, 244, 168, 225),
+                });
+            }
+        }
 
         let disp_for_ui = self.displayed_board().clone();
 
@@ -4954,9 +5144,16 @@ impl ChivalryApp {
                             if ui.button("Review").clicked() {
                                 self.review_ply = Some(0);
                                 self.show_ledger = true;
+                                self.ledger_tab = LedgerTab::Moves;
+                                if self.game_review.is_none() && !self.review_running {
+                                    self.start_game_review();
+                                }
                             }
-                            if ui.button("Accuracy").clicked() {
+                            if ui.button("Coach Report").clicked() {
                                 self.show_accuracy = true;
+                                if self.game_review.is_none() && !self.review_running {
+                                    self.start_game_review();
+                                }
                             }
                             if ui.button("Lobby").clicked() {
                                 self.show_lobby = true;
@@ -5278,8 +5475,11 @@ impl ChivalryApp {
                                         self.review_ply = None;
                                         self.shadow_dirty = true;
                                     }
-                                    if !self.history.is_empty() && ui.small_button("Accuracy").clicked() {
+                                    if !self.history.is_empty() && ui.small_button("Coach").clicked() {
                                         self.show_accuracy = true;
+                                        if self.game_review.is_none() && !self.review_running {
+                                            self.start_game_review();
+                                        }
                                     }
                                     if self.is_reviewing() && ui.small_button("Branch").clicked() {
                                         if let Some(ply) = self.review_ply.take() {
@@ -5290,6 +5490,7 @@ impl ChivalryApp {
                                             };
                                             self.history.truncate(ply);
                                             self.eval_history.truncate(ply + 1);
+                                            self.game_review = None;
                                             self.board = target_board;
                                             self.recompute_captures();
                                             self.refresh_opening_and_book();
@@ -5298,14 +5499,108 @@ impl ChivalryApp {
                                         }
                                     }
                                 });
+
+                                // LIVE BLUNDER COACH CARD (Progress Bar / Active Move Feedback / Key Moment Navigator!)
+                                if self.review_running {
+                                    let (cur, tot) = self.review_progress;
+                                    let frac = if tot > 0 { cur as f32 / tot as f32 } else { 0.0 };
+                                    ui.add_space(3.0);
+                                    ui.add(
+                                        egui::ProgressBar::new(frac)
+                                            .text(format!("Coach scanning ply {cur}/{tot}..."))
+                                            .desired_height(14.0),
+                                    );
+                                } else if let Some(mr) = self.active_move_review().cloned() {
+                                    let ccol = move_class_color(mr.class);
+                                    let mut do_prev_key = false;
+                                    let mut do_next_key = false;
+                                    let mut do_retry = false;
+                                    ui.add_space(3.0);
+                                    ui.group(|ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "{} {}  ({})",
+                                                    mr.class.symbol(),
+                                                    mr.class.label(),
+                                                    mr.played_san
+                                                ))
+                                                .strong()
+                                                .size(11.5)
+                                                .color(ccol),
+                                            );
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "{} -> {}",
+                                                    fmt_cp_eval(mr.eval_before_cp),
+                                                    fmt_cp_eval(mr.eval_after_cp)
+                                                ))
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(egui::Color32::from_rgb(190, 206, 228)),
+                                            );
+                                        });
+                                        ui.label(
+                                            egui::RichText::new(&mr.coach_note)
+                                                .size(11.0)
+                                                .color(egui::Color32::from_rgb(232, 238, 248)),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            if ui.small_button("< Key").clicked() {
+                                                do_prev_key = true;
+                                            }
+                                            if ui.small_button("Key >").clicked() {
+                                                do_next_key = true;
+                                            }
+                                            if matches!(
+                                                mr.class,
+                                                MoveClass::Inaccuracy | MoveClass::Mistake | MoveClass::Blunder
+                                            ) && ui.small_button("Retry Mistake").clicked()
+                                            {
+                                                do_retry = true;
+                                            }
+                                        });
+                                    });
+                                    if do_prev_key {
+                                        self.jump_key_moment(false);
+                                    }
+                                    if do_next_key {
+                                        self.jump_key_moment(true);
+                                    }
+                                    if do_retry {
+                                        self.retry_reviewed_mistake(mr.ply);
+                                    }
+                                } else if self.game_review.is_some() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Coach Review Ready:")
+                                                .size(11.0)
+                                                .color(egui::Color32::from_rgb(132, 245, 194)),
+                                        );
+                                        if ui.small_button("First Key Moment").clicked() {
+                                            self.jump_key_moment(true);
+                                        }
+                                    });
+                                }
+
                                 ui.add_space(4.0);
                                 let mut jump_ply: Option<usize> = None;
-                                egui::ScrollArea::vertical().max_height(250.0).show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(215.0).show(ui, |ui| {
                                     let mut idx = 0;
                                     while idx < self.history.len() {
                                         let num = idx / 2 + 1;
                                         let w_san = self.history[idx].1.clone();
                                         let b_san = self.history.get(idx + 1).map(|x| x.1.clone());
+                                        let w_cls = self
+                                            .game_review
+                                            .as_ref()
+                                            .and_then(|r| r.moves.get(idx))
+                                            .map(|m| m.class);
+                                        let b_cls = self
+                                            .game_review
+                                            .as_ref()
+                                            .and_then(|r| r.moves.get(idx + 1))
+                                            .map(|m| m.class);
                                         ui.horizontal(|ui| {
                                             ui.label(
                                                 egui::RichText::new(format!("{num:>2}."))
@@ -5313,12 +5608,34 @@ impl ChivalryApp {
                                                     .color(egui::Color32::from_rgb(175, 185, 205)),
                                             );
                                             let w_sel = self.review_ply == Some(idx + 1);
-                                            if ui.selectable_label(w_sel, w_san).clicked() {
+                                            let w_lbl = if let Some(c) = w_cls {
+                                                let sym = if matches!(c, MoveClass::Best | MoveClass::Good | MoveClass::Book) {
+                                                    ""
+                                                } else {
+                                                    c.symbol()
+                                                };
+                                                egui::RichText::new(format!("{w_san}{sym}"))
+                                                    .color(if sym.is_empty() { egui::Color32::WHITE } else { move_class_color(c) })
+                                            } else {
+                                                egui::RichText::new(w_san)
+                                            };
+                                            if ui.selectable_label(w_sel, w_lbl).clicked() {
                                                 jump_ply = Some(idx + 1);
                                             }
                                             if let Some(bs) = b_san {
                                                 let b_sel = self.review_ply == Some(idx + 2);
-                                                if ui.selectable_label(b_sel, bs).clicked() {
+                                                let b_lbl = if let Some(c) = b_cls {
+                                                    let sym = if matches!(c, MoveClass::Best | MoveClass::Good | MoveClass::Book) {
+                                                        ""
+                                                    } else {
+                                                        c.symbol()
+                                                    };
+                                                    egui::RichText::new(format!("{bs}{sym}"))
+                                                        .color(if sym.is_empty() { egui::Color32::WHITE } else { move_class_color(c) })
+                                                } else {
+                                                    egui::RichText::new(bs)
+                                                };
+                                                if ui.selectable_label(b_sel, b_lbl).clicked() {
                                                     jump_ply = Some(idx + 2);
                                                 }
                                             }
@@ -5740,13 +6057,15 @@ impl ChivalryApp {
                                 .text("Lichess 2D Zoom"),
                         );
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Native Rust AI Depth:").strong().color(egui::Color32::WHITE));
-                        ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new("Native Rust Grandmaster Engine Tier:").strong().color(egui::Color32::WHITE));
+                        ui.horizontal_wrapped(|ui| {
                             for (d, lbl) in [
                                 (1, "Squire"),
                                 (2, "Vanguard"),
                                 (3, "Knight"),
                                 (4, "Marshal"),
+                                (5, "Grandmaster"),
+                                (6, "Legend"),
                             ] {
                                 if ui.selectable_label(self.ai_depth == d, lbl).clicked() {
                                     self.ai_depth = d;
@@ -6210,63 +6529,216 @@ impl ChivalryApp {
             push_glass(glass, r, 24.0, 0.84, deep_tint);
         }
 
-        // 14. GAME ACCURACY SUMMARY MODAL
+        // 14. PRO GAME REVIEW & BLUNDER COACH MODAL (DEEP ASYNC ENGINE ANALYSIS!)
         if self.show_accuracy {
-            let (w_acc, b_acc, wc, bc) = self.compute_accuracy_report();
+            let modal_w = (screen.width() - 32.0).min(410.0);
+            let mut want_run_review = false;
+            let mut jump_to_ply: Option<usize> = None;
             let r = egui::Area::new(egui::Id::new("accuracy_modal"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
-                        ui.set_width(360.0);
+                        ui.set_width(modal_w);
                         ui.horizontal(|ui| {
-                            ui.label(egui::RichText::new("Battle Accuracy Report").strong().size(15.5));
+                            ui.label(
+                                egui::RichText::new("Game Review & Blunder Coach")
+                                    .strong()
+                                    .size(15.5)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("X").clicked() {
+                                if ui.small_button("Close").clicked() {
                                     self.show_accuracy = false;
+                                }
+                                if !self.review_running
+                                    && !self.history.is_empty()
+                                    && !self.is_online_active()
+                                    && ui.small_button("Run Deep Scan").clicked()
+                                {
+                                    want_run_review = true;
                                 }
                             });
                         });
                         ui.separator();
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new(format!("Agatha: {:.1}%", w_acc))
-                                    .strong()
-                                    .size(16.0)
-                                    .color(egui::Color32::from_rgb(138, 206, 255)),
+
+                        if self.review_running {
+                            let (cur, tot) = self.review_progress;
+                            let frac = if tot > 0 { cur as f32 / tot as f32 } else { 0.0 };
+                            ui.add(
+                                egui::ProgressBar::new(frac)
+                                    .text(format!("Deep Engine Analyzing Ply {cur} / {tot}..."))
+                                    .desired_height(18.0),
                             );
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(
-                                    egui::RichText::new(format!("Mason: {:.1}%", b_acc))
-                                        .strong()
-                                        .size(16.0)
-                                        .color(egui::Color32::from_rgb(255, 138, 138)),
-                                );
-                            });
-                        });
-                        ui.add_space(6.0);
-                        let labels = [
-                            ("Best", egui::Color32::from_rgb(104, 245, 178)),
-                            ("Good", egui::Color32::from_rgb(148, 212, 255)),
-                            ("Inaccuracy", egui::Color32::from_rgb(250, 214, 102)),
-                            ("Mistake", egui::Color32::from_rgb(255, 152, 76)),
-                            ("Blunder", egui::Color32::from_rgb(255, 86, 98)),
-                        ];
-                        for (i, &(lbl, col)) in labels.iter().enumerate() {
+                            ui.add_space(6.0);
+                        }
+
+                        if let Some(rep) = self.game_review.clone() {
                             ui.horizontal(|ui| {
-                                ui.label(egui::RichText::new(format!("{:>3}", wc[i])).monospace().strong());
-                                ui.add_space(16.0);
-                                ui.label(egui::RichText::new(lbl).strong().color(col));
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("Agatha: {:.1}%", rep.white_acc))
+                                            .strong()
+                                            .size(16.0)
+                                            .color(egui::Color32::from_rgb(138, 206, 255)),
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!("Est. Rating ~{}", rep.white_est_elo))
+                                            .size(11.5)
+                                            .color(egui::Color32::from_rgb(186, 218, 255)),
+                                    );
+                                });
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                    ui.label(egui::RichText::new(format!("{:>3}", bc[i])).monospace().strong());
+                                    ui.vertical(|ui| {
+                                        ui.label(
+                                            egui::RichText::new(format!("Mason: {:.1}%", rep.black_acc))
+                                                .strong()
+                                                .size(16.0)
+                                                .color(egui::Color32::from_rgb(255, 138, 138)),
+                                        );
+                                        ui.label(
+                                            egui::RichText::new(format!("Est. Rating ~{}", rep.black_est_elo))
+                                                .size(11.5)
+                                                .color(egui::Color32::from_rgb(255, 186, 186)),
+                                        );
+                                    });
                                 });
                             });
+                            ui.add_space(6.0);
+                            let classes = [
+                                MoveClass::Brilliant,
+                                MoveClass::Great,
+                                MoveClass::Best,
+                                MoveClass::Good,
+                                MoveClass::Book,
+                                MoveClass::Inaccuracy,
+                                MoveClass::Mistake,
+                                MoveClass::Blunder,
+                            ];
+                            for cls in classes {
+                                let bi = cls.bucket_idx();
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(format!("{:>3}", rep.white_counts[bi])).monospace().strong());
+                                    ui.add_space(14.0);
+                                    ui.label(
+                                        egui::RichText::new(format!("{}  {}", cls.symbol(), cls.label()))
+                                            .strong()
+                                            .color(move_class_color(cls)),
+                                    );
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(egui::RichText::new(format!("{:>3}", rep.black_counts[bi])).monospace().strong());
+                                    });
+                                });
+                            }
+                            if !rep.key_moments.is_empty() {
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "Key Turning Points ({}) — Tap to inspect on board:",
+                                        rep.key_moments.len()
+                                    ))
+                                    .strong()
+                                    .size(12.0)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                                );
+                                egui::ScrollArea::vertical().max_height(145.0).show(ui, |ui| {
+                                    for &ply in &rep.key_moments {
+                                        if let Some(mr) = rep.moves.get(ply - 1) {
+                                            let mnum = (ply + 1) / 2;
+                                            let dots = if mr.mover == Color::White { "." } else { "..." };
+                                            let text = if mr.played_move != mr.best_move
+                                                && matches!(mr.class, MoveClass::Mistake | MoveClass::Blunder)
+                                            {
+                                                format!(
+                                                    "{mnum}{dots} {}{}  ->  Better: {}",
+                                                    mr.played_san,
+                                                    mr.class.symbol(),
+                                                    mr.best_san
+                                                )
+                                            } else {
+                                                format!(
+                                                    "{mnum}{dots} {}{}  ({})",
+                                                    mr.played_san,
+                                                    mr.class.symbol(),
+                                                    mr.class.label()
+                                                )
+                                            };
+                                            if ui
+                                                .selectable_label(
+                                                    false,
+                                                    egui::RichText::new(text)
+                                                        .size(11.5)
+                                                        .color(move_class_color(mr.class)),
+                                                )
+                                                .clicked()
+                                            {
+                                                jump_to_ply = Some(ply);
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        } else {
+                            let (w_acc, b_acc, wc, bc) = self.compute_accuracy_report();
+                            ui.label(
+                                egui::RichText::new("Quick Static Preview — tap 'Run Deep Scan' for move-by-move Blunder Coach, Brilliant moves & Best-Move arrows!")
+                                    .size(11.0)
+                                    .color(egui::Color32::from_rgb(190, 206, 228)),
+                            );
+                            ui.add_space(4.0);
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(format!("Agatha: {:.1}%", w_acc))
+                                        .strong()
+                                        .size(15.5)
+                                        .color(egui::Color32::from_rgb(138, 206, 255)),
+                                );
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("Mason: {:.1}%", b_acc))
+                                            .strong()
+                                            .size(15.5)
+                                            .color(egui::Color32::from_rgb(255, 138, 138)),
+                                    );
+                                });
+                            });
+                            let labels = [
+                                ("Best", egui::Color32::from_rgb(104, 245, 178)),
+                                ("Good", egui::Color32::from_rgb(148, 212, 255)),
+                                ("Inaccuracy", egui::Color32::from_rgb(250, 214, 102)),
+                                ("Mistake", egui::Color32::from_rgb(255, 152, 76)),
+                                ("Blunder", egui::Color32::from_rgb(255, 86, 98)),
+                            ];
+                            for (i, &(lbl, col)) in labels.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(format!("{:>3}", wc[i])).monospace().strong());
+                                    ui.add_space(16.0);
+                                    ui.label(egui::RichText::new(lbl).strong().color(col));
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(egui::RichText::new(format!("{:>3}", bc[i])).monospace().strong());
+                                    });
+                                });
+                            }
                         }
                     });
                 })
                 .response
                 .rect;
             push_glass(glass, r, 24.0, 0.84, deep_tint);
+            if want_run_review {
+                self.start_game_review();
+            }
+            if let Some(ply) = jump_to_ply {
+                self.show_accuracy = false;
+                self.show_ledger = true;
+                self.ledger_tab = LedgerTab::Moves;
+                self.review_ply = if ply >= self.history.len() { None } else { Some(ply) };
+                if let Some(mr) = self.game_review.as_ref().and_then(|r| r.moves.get(ply - 1)) {
+                    self.eval_cp = mr.eval_after_cp;
+                }
+                self.shadow_dirty = true;
+            }
         }
 
         // 15. FLOATING NON-BLOCKING LIQUID GLASS TOAST CALLOUT (DYNAMICALLY STACKS ABOVE DOCK/SHELF/GAMEOVER!)
@@ -6302,7 +6774,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v7.2 — Persistent Settings & Game Archive")
+            .with_title("Chivalry Chess v7.3 — Grandmaster Engine & Blunder Coach")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

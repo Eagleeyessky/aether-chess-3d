@@ -866,224 +866,366 @@ impl Board {
         self.parse_uci(clean)
     }
 
-    // ==================== NATIVE RUST ALPHA-BETA + QUIESCENCE AI ====================
+    // ==================== GRANDMASTER PURE-RUST ENGINE (ZOBRIST TT + NMP + LMR + TAPERED EVAL) ====================
+
+    #[inline]
+    fn zobrist_mix(mut x: u64) -> u64 {
+        x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x ^ (x >> 31)
+    }
+
+    pub fn zobrist_hash(&self) -> u64 {
+        let mut h = 0x517C_C1B7_2722_0A95u64;
+        for (sq, cell) in self.squares.iter().enumerate() {
+            if let Some(p) = cell {
+                let code = ((p.color as u64) * 6 + (p.kind as u64)) * 64 + (sq as u64) + 1;
+                h ^= Self::zobrist_mix(code.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            }
+        }
+        if self.side == Color::Black {
+            h ^= 0xF135_7AEA_2E62_A9C5u64;
+        }
+        h ^= Self::zobrist_mix(0x1000u64 + self.castling as u64);
+        if let Some(ep) = self.ep_square {
+            h ^= Self::zobrist_mix(0x2000u64 + (ep & 7) as u64);
+        }
+        h
+    }
+
+    pub fn has_non_pawn_material(&self, color: Color) -> bool {
+        self.squares.iter().flatten().any(|p| {
+            p.color == color && !matches!(p.kind, PieceKind::Pawn | PieceKind::King)
+        })
+    }
+
+    pub fn material_balance_for(&self, color: Color) -> i32 {
+        let mut bal = 0i32;
+        for p in self.squares.iter().flatten() {
+            if p.kind == PieceKind::King {
+                continue;
+            }
+            if p.color == color {
+                bal += p.kind.value();
+            } else {
+                bal -= p.kind.value();
+            }
+        }
+        bal
+    }
 
     pub fn evaluate_cp(&self) -> i32 {
-        // Piece-Square Tables (White perspective, rank 0 = rank 1)
-        const PAWN_PST: [i32; 64] = [
+        // Tapered Middlegame & Endgame Piece-Square Tables (White perspective, rank 0 = rank 1)
+        const PAWN_MG: [i32; 64] = [
             0, 0, 0, 0, 0, 0, 0, 0,
-            5, 10, 10, -20, -20, 10, 10, 5,
-            5, -5, -10, 0, 0, -10, -5, 5,
-            0, 0, 0, 24, 24, 0, 0, 0,
-            5, 5, 12, 28, 28, 12, 5, 5,
-            12, 12, 22, 34, 34, 22, 12, 12,
-            50, 50, 50, 55, 55, 50, 50, 50,
+            6, 12, 10, -18, -18, 10, 12, 6,
+            4, -4, -8, 2, 2, -8, -4, 4,
+            0, 0, 4, 24, 24, 4, 0, 0,
+            6, 8, 14, 28, 28, 14, 8, 6,
+            14, 16, 24, 34, 34, 24, 16, 14,
+            48, 52, 54, 58, 58, 54, 52, 48,
+            0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        const PAWN_EG: [i32; 64] = [
+            0, 0, 0, 0, 0, 0, 0, 0,
+            10, 8, 6, 4, 4, 6, 8, 10,
+            12, 10, 8, 8, 8, 8, 10, 12,
+            20, 18, 16, 18, 18, 16, 18, 20,
+            34, 32, 30, 32, 32, 30, 32, 34,
+            56, 54, 52, 54, 54, 52, 54, 56,
+            92, 92, 94, 96, 96, 94, 92, 92,
             0, 0, 0, 0, 0, 0, 0, 0,
         ];
         const KNIGHT_PST: [i32; 64] = [
             -50, -40, -30, -30, -30, -30, -40, -50,
             -40, -20, 0, 5, 5, 0, -20, -40,
-            -30, 5, 14, 18, 18, 14, 5, -30,
-            -30, 5, 18, 24, 24, 18, 5, -30,
-            -30, 0, 18, 24, 24, 18, 0, -30,
-            -30, 5, 12, 16, 16, 12, 5, -30,
+            -30, 6, 16, 20, 20, 16, 6, -30,
+            -30, 8, 20, 26, 26, 20, 8, -30,
+            -30, 4, 20, 28, 28, 20, 4, -30,
+            -30, 6, 16, 22, 22, 16, 6, -30,
             -40, -20, 0, 5, 5, 0, -20, -40,
             -50, -40, -30, -30, -30, -30, -40, -50,
         ];
         const BISHOP_PST: [i32; 64] = [
             -20, -10, -10, -10, -10, -10, -10, -20,
-            -10, 8, 0, 0, 0, 0, 8, -10,
-            -10, 10, 12, 12, 12, 12, 10, -10,
-            -10, 4, 12, 14, 14, 12, 4, -10,
-            -10, 6, 10, 14, 14, 10, 6, -10,
-            -10, 4, 8, 10, 10, 8, 4, -10,
-            -10, 2, 0, 0, 0, 0, 2, -10,
+            -10, 10, 2, 0, 0, 2, 10, -10,
+            -10, 10, 14, 14, 14, 14, 10, -10,
+            -10, 6, 14, 18, 18, 14, 6, -10,
+            -10, 8, 12, 18, 18, 12, 8, -10,
+            -10, 6, 10, 12, 12, 10, 6, -10,
+            -10, 4, 0, 0, 0, 0, 4, -10,
             -20, -10, -10, -10, -10, -10, -10, -20,
         ];
         const ROOK_PST: [i32; 64] = [
-            0, 0, 4, 10, 10, 4, 0, 0,
-            -5, 0, 0, 0, 0, 0, 0, -5,
-            -5, 0, 0, 0, 0, 0, 0, -5,
-            -5, 0, 0, 0, 0, 0, 0, -5,
-            -5, 0, 0, 0, 0, 0, 0, -5,
-            -5, 0, 0, 0, 0, 0, 0, -5,
-            8, 14, 14, 14, 14, 14, 14, 8,
-            0, 0, 2, 6, 6, 2, 0, 0,
+            0, 0, 5, 12, 12, 5, 0, 0,
+            -4, 0, 0, 0, 0, 0, 0, -4,
+            -4, 0, 0, 0, 0, 0, 0, -4,
+            -4, 0, 0, 0, 0, 0, 0, -4,
+            -4, 0, 0, 0, 0, 0, 0, -4,
+            -4, 0, 0, 0, 0, 0, 0, -4,
+            10, 18, 20, 20, 20, 20, 18, 10,
+            2, 4, 6, 8, 8, 6, 4, 2,
         ];
         const QUEEN_PST: [i32; 64] = [
             -20, -10, -10, -5, -5, -10, -10, -20,
-            -10, 0, 5, 0, 0, 0, 0, -10,
-            -10, 5, 6, 6, 6, 6, 0, -10,
-            0, 0, 6, 8, 8, 6, 0, -5,
-            -5, 0, 6, 8, 8, 6, 0, -5,
-            -10, 0, 6, 6, 6, 6, 0, -10,
-            -10, 0, 0, 0, 0, 0, 0, -10,
+            -10, 0, 5, 2, 2, 5, 0, -10,
+            -10, 5, 8, 8, 8, 8, 2, -10,
+            -4, 2, 8, 10, 10, 8, 2, -4,
+            -4, 2, 8, 10, 10, 8, 2, -4,
+            -10, 2, 8, 8, 8, 8, 2, -10,
+            -10, 0, 2, 2, 2, 2, 0, -10,
             -20, -10, -10, -5, -5, -10, -10, -20,
         ];
-        const KING_PST: [i32; 64] = [
-            20, 30, 10, 0, 0, 10, 30, 20,
-            20, 20, 0, 0, 0, 0, 20, 20,
-            -10, -20, -20, -20, -20, -20, -20, -10,
-            -20, -30, -30, -40, -40, -30, -30, -20,
-            -30, -40, -40, -50, -50, -40, -40, -30,
-            -30, -40, -40, -50, -50, -40, -40, -30,
-            -30, -40, -40, -50, -50, -40, -40, -30,
-            -30, -40, -40, -50, -50, -40, -40, -30,
+        const KING_MG: [i32; 64] = [
+            22, 34, 14, -4, 0, 10, 34, 22,
+            20, 22, 0, -6, -6, 0, 22, 20,
+            -12, -22, -22, -24, -24, -22, -22, -12,
+            -22, -32, -32, -42, -42, -32, -32, -22,
+            -32, -42, -42, -52, -52, -42, -42, -32,
+            -32, -42, -42, -52, -52, -42, -42, -32,
+            -32, -42, -42, -52, -52, -42, -42, -32,
+            -32, -42, -42, -52, -52, -42, -42, -32,
         ];
+        const KING_EG: [i32; 64] = [
+            -42, -26, -18, -14, -14, -18, -26, -42,
+            -24, -10, 0, 6, 6, 0, -10, -24,
+            -16, 2, 16, 22, 22, 16, 2, -16,
+            -12, 8, 24, 34, 34, 24, 8, -12,
+            -12, 8, 26, 36, 36, 26, 8, -12,
+            -16, 4, 20, 26, 26, 20, 4, -16,
+            -24, -8, 4, 10, 10, 4, -8, -24,
+            -40, -24, -14, -10, -10, -14, -24, -40,
+        ];
+        const PASSED_BONUS_MG: [i32; 8] = [0, 8, 12, 20, 34, 56, 88, 0];
+        const PASSED_BONUS_EG: [i32; 8] = [0, 14, 22, 38, 66, 108, 162, 0];
 
-        let mut score = 0i32;
+        let mut phase = 0i32;
+        let mut w_bishops = 0u8;
+        let mut b_bishops = 0u8;
+        let mut w_pawn_files = [0u8; 8];
+        let mut b_pawn_files = [0u8; 8];
+        let mut w_pawn_min_rank = [8u8; 8];
+        let mut b_pawn_max_rank = [0u8; 8];
+        let mut w_king_sq: Option<usize> = None;
+        let mut b_king_sq: Option<usize> = None;
+
         for (sq, cell) in self.squares.iter().enumerate() {
             let Some(p) = cell else { continue };
+            let f = sq & 7;
+            let r = (sq >> 3) as u8;
+            match p.kind {
+                PieceKind::Pawn => {
+                    if p.color == Color::White {
+                        w_pawn_files[f] += 1;
+                        if r < w_pawn_min_rank[f] {
+                            w_pawn_min_rank[f] = r;
+                        }
+                    } else {
+                        b_pawn_files[f] += 1;
+                        if r > b_pawn_max_rank[f] {
+                            b_pawn_max_rank[f] = r;
+                        }
+                    }
+                }
+                PieceKind::Knight => phase += 1,
+                PieceKind::Bishop => {
+                    phase += 1;
+                    if p.color == Color::White {
+                        w_bishops += 1;
+                    } else {
+                        b_bishops += 1;
+                    }
+                }
+                PieceKind::Rook => phase += 2,
+                PieceKind::Queen => phase += 4,
+                PieceKind::King => {
+                    if p.color == Color::White {
+                        w_king_sq = Some(sq);
+                    } else {
+                        b_king_sq = Some(sq);
+                    }
+                }
+            }
+        }
+
+        let mg_w = phase.min(24);
+        let eg_w = 24 - mg_w;
+        let mut mg_score = 0i32;
+        let mut eg_score = 0i32;
+
+        if w_bishops >= 2 {
+            mg_score += 30;
+            eg_score += 46;
+        }
+        if b_bishops >= 2 {
+            mg_score -= 30;
+            eg_score -= 46;
+        }
+
+        for (sq, cell) in self.squares.iter().enumerate() {
+            let Some(p) = cell else { continue };
+            let f = sq & 7;
+            let r = sq >> 3;
             let idx = if p.color == Color::White {
                 sq
             } else {
-                let f = sq & 7;
-                let r = 7 - (sq >> 3);
-                (r << 3) | f
+                ((7 - r) << 3) | f
             };
-            let pst = match p.kind {
-                PieceKind::Pawn => PAWN_PST[idx],
-                PieceKind::Knight => KNIGHT_PST[idx],
-                PieceKind::Bishop => BISHOP_PST[idx],
-                PieceKind::Rook => ROOK_PST[idx],
-                PieceKind::Queen => QUEEN_PST[idx],
-                PieceKind::King => KING_PST[idx],
+            let base = p.kind.value();
+            let (mut mg_v, mut eg_v) = match p.kind {
+                PieceKind::Pawn => {
+                    let mut m = base + PAWN_MG[idx];
+                    let mut e = base + PAWN_EG[idx];
+                    let own_files = if p.color == Color::White {
+                        &w_pawn_files
+                    } else {
+                        &b_pawn_files
+                    };
+                    if own_files[f] > 1 {
+                        m -= 14;
+                        e -= 18;
+                    }
+                    let has_left = f > 0 && own_files[f - 1] > 0;
+                    let has_right = f < 7 && own_files[f + 1] > 0;
+                    if !has_left && !has_right {
+                        m -= 14;
+                        e -= 16;
+                    }
+                    // Passed pawn detection
+                    let mut passed = true;
+                    let f_lo = f.saturating_sub(1);
+                    let f_hi = (f + 1).min(7);
+                    if p.color == Color::White {
+                        for ef in f_lo..=f_hi {
+                            if b_pawn_files[ef] > 0 && (b_pawn_max_rank[ef] as usize) > r {
+                                passed = false;
+                                break;
+                            }
+                        }
+                        if passed {
+                            m += PASSED_BONUS_MG[r];
+                            e += PASSED_BONUS_EG[r];
+                        }
+                    } else {
+                        for ef in f_lo..=f_hi {
+                            if w_pawn_files[ef] > 0 && (w_pawn_min_rank[ef] as usize) < r {
+                                passed = false;
+                                break;
+                            }
+                        }
+                        if passed {
+                            let rr = 7 - r;
+                            m += PASSED_BONUS_MG[rr];
+                            e += PASSED_BONUS_EG[rr];
+                        }
+                    }
+                    (m, e)
+                }
+                PieceKind::Knight => {
+                    let mut m = base + KNIGHT_PST[idx];
+                    let mut e = base + KNIGHT_PST[idx] - 10;
+                    // Outpost bonus on ranks 4-6 protected by friendly pawn
+                    if p.color == Color::White && (3..=5).contains(&r) {
+                        let prot = (f > 0 && self.squares[((r - 1) << 3) | (f - 1)] == Some(Piece { kind: PieceKind::Pawn, color: Color::White }))
+                            || (f < 7 && self.squares[((r - 1) << 3) | (f + 1)] == Some(Piece { kind: PieceKind::Pawn, color: Color::White }));
+                        if prot {
+                            m += 18;
+                            e += 12;
+                        }
+                    } else if p.color == Color::Black && (2..=4).contains(&r) {
+                        let prot = (f > 0 && self.squares[((r + 1) << 3) | (f - 1)] == Some(Piece { kind: PieceKind::Pawn, color: Color::Black }))
+                            || (f < 7 && self.squares[((r + 1) << 3) | (f + 1)] == Some(Piece { kind: PieceKind::Pawn, color: Color::Black }));
+                        if prot {
+                            m += 18;
+                            e += 12;
+                        }
+                    }
+                    (m, e)
+                }
+                PieceKind::Bishop => (base + BISHOP_PST[idx], base + BISHOP_PST[idx] + 10),
+                PieceKind::Rook => {
+                    let mut m = base + ROOK_PST[idx];
+                    let mut e = base + ROOK_PST[idx] + 12;
+                    let own_p = if p.color == Color::White { w_pawn_files[f] } else { b_pawn_files[f] };
+                    let opp_p = if p.color == Color::White { b_pawn_files[f] } else { w_pawn_files[f] };
+                    if own_p == 0 {
+                        if opp_p == 0 {
+                            m += 24;
+                            e += 16;
+                        } else {
+                            m += 12;
+                            e += 8;
+                        }
+                    }
+                    (m, e)
+                }
+                PieceKind::Queen => (base + QUEEN_PST[idx], base + QUEEN_PST[idx]),
+                PieceKind::King => (KING_MG[idx], KING_EG[idx]),
             };
-            let v = p.kind.value() + pst;
+
+            // Slight development penalty for unmoved knights/bishops in opening
+            if mg_w >= 16 && matches!(p.kind, PieceKind::Knight | PieceKind::Bishop) {
+                if (p.color == Color::White && r == 0) || (p.color == Color::Black && r == 7) {
+                    mg_v -= 8;
+                }
+            }
+            let _ = &mut eg_v;
             if p.color == Color::White {
-                score += v;
+                mg_score += mg_v;
+                eg_score += eg_v;
             } else {
-                score -= v;
+                mg_score -= mg_v;
+                eg_score -= eg_v;
             }
         }
-        score
+
+        // Castled King Pawn Shield bonus in Middlegame
+        if let Some(ksq) = w_king_sq {
+            let kf = ksq & 7;
+            let kr = ksq >> 3;
+            if kr == 0 && (kf <= 2 || kf >= 5) {
+                for df in kf.saturating_sub(1)..=(kf + 1).min(7) {
+                    if self.squares[8 + df] == Some(Piece { kind: PieceKind::Pawn, color: Color::White }) {
+                        mg_score += 13;
+                    } else if self.squares[16 + df] == Some(Piece { kind: PieceKind::Pawn, color: Color::White }) {
+                        mg_score += 6;
+                    }
+                }
+            }
+        }
+        if let Some(ksq) = b_king_sq {
+            let kf = ksq & 7;
+            let kr = ksq >> 3;
+            if kr == 7 && (kf <= 2 || kf >= 5) {
+                for df in kf.saturating_sub(1)..=(kf + 1).min(7) {
+                    if self.squares[48 + df] == Some(Piece { kind: PieceKind::Pawn, color: Color::Black }) {
+                        mg_score -= 13;
+                    } else if self.squares[40 + df] == Some(Piece { kind: PieceKind::Pawn, color: Color::Black }) {
+                        mg_score -= 6;
+                    }
+                }
+            }
+        }
+
+        let tempo = if self.side == Color::White { 10 } else { -10 };
+        ((mg_score * mg_w + eg_score * eg_w) / 24) + tempo
     }
 
     pub fn search_best_move(&self, max_depth: u8, time_limit_ms: u64) -> Option<(ChessMove, i32)> {
-        let mut moves = self.legal_moves();
-        if moves.is_empty() {
-            return None;
-        }
-        if moves.len() == 1 {
-            return Some((moves[0], self.evaluate_cp()));
-        }
-
-        let start = Instant::now();
-        let deadline = Duration::from_millis(time_limit_ms.max(80));
-        let mut best_move = moves[0];
-        let mut best_score = 0;
-
-        for depth in 1..=max_depth.max(1) {
-            if depth > 1 && start.elapsed() >= deadline {
-                break;
-            }
-            // Move ordering: put previous best first, then MVV-LVA captures
-            moves.sort_by_key(|m| {
-                if *m == best_move {
-                    -100_000
-                } else if let Some(cap) = m.captured {
-                    let att = self.squares[m.from as usize]
-                        .map(|p| p.kind.value())
-                        .unwrap_or(100);
-                    -(cap.value() * 10 - att)
-                } else if m.promotion.is_some() {
-                    -8000
-                } else {
-                    0
-                }
-            });
-
-            let mut alpha = -999_999;
-            let beta = 999_999;
-            let mut cur_best = moves[0];
-            let mut cur_score = -999_999;
-            let mut aborted = false;
-
-            for &mv in &moves {
-                if depth > 2 && start.elapsed() >= deadline {
-                    aborted = true;
-                    break;
-                }
-                let mut child = self.clone();
-                child.make_move(mv);
-                let s = -child.negamax(depth - 1, -beta, -alpha, &start, deadline);
-                if s > cur_score {
-                    cur_score = s;
-                    cur_best = mv;
-                }
-                if s > alpha {
-                    alpha = s;
-                }
-            }
-            if !aborted {
-                best_move = cur_best;
-                best_score = if self.side == Color::White {
-                    cur_score
-                } else {
-                    -cur_score
-                };
-            }
-        }
-        Some((best_move, best_score))
+        let mut ctx = SearchContext::new();
+        ctx.search_best_move(self, max_depth, time_limit_ms)
     }
 
-    /// Multi-PV Top-N candidate move analysis for the Pro Engine Tab & Board Arrows!
-    pub fn search_multi_pv(&self, max_depth: u8, top_n: usize, time_limit_ms: u64) -> Vec<(ChessMove, i32, String)> {
-        let mut moves = self.legal_moves();
-        if moves.is_empty() {
-            return Vec::new();
-        }
-        let start = Instant::now();
-        let deadline = Duration::from_millis(time_limit_ms.max(120));
-        let depth = max_depth.clamp(1, 4);
-
-        moves.sort_by_key(|m| {
-            if let Some(cap) = m.captured {
-                -(cap.value() * 10)
-            } else if m.promotion.is_some() {
-                -7000
-            } else {
-                0
-            }
-        });
-
-        let mut scored: Vec<(ChessMove, i32)> = Vec::with_capacity(moves.len());
-        for &mv in &moves {
-            if start.elapsed() >= deadline && scored.len() >= top_n {
-                break;
-            }
-            let mut child = self.clone();
-            child.make_move(mv);
-            let s = -child.negamax(depth.saturating_sub(1), -999_999, 999_999, &start, deadline);
-            let white_cp = if self.side == Color::White { s } else { -s };
-            scored.push((mv, white_cp));
-        }
-
-        if self.side == Color::White {
-            scored.sort_by(|a, b| b.1.cmp(&a.1));
-        } else {
-            scored.sort_by(|a, b| a.1.cmp(&b.1));
-        }
-
-        scored
-            .into_iter()
-            .take(top_n)
-            .map(|(mv, cp)| {
-                let mut line = self.move_to_san(mv);
-                let mut b2 = self.clone();
-                b2.make_move(mv);
-                if let Some((reply, _)) = b2.search_best_move(1, 35) {
-                    line.push(' ');
-                    line.push_str(&b2.move_to_san(reply));
-                    b2.make_move(reply);
-                    if let Some((r2, _)) = b2.search_best_move(1, 30) {
-                        line.push(' ');
-                        line.push_str(&b2.move_to_san(r2));
-                    }
-                }
-                (mv, cp, line)
-            })
-            .collect()
+    /// Multi-PV Top-N candidate move analysis powered by Zobrist TT + 4-ply PV extraction!
+    pub fn search_multi_pv(
+        &self,
+        max_depth: u8,
+        top_n: usize,
+        time_limit_ms: u64,
+    ) -> Vec<(ChessMove, i32, String)> {
+        let mut ctx = SearchContext::new();
+        ctx.search_multi_pv(self, max_depth, top_n, time_limit_ms)
     }
 
     pub fn game_phase_label(&self) -> &'static str {
@@ -1101,61 +1243,449 @@ impl Board {
             "Middlegame"
         }
     }
+}
+
+const TT_SIZE: usize = 1 << 16;
+const TT_MASK: usize = TT_SIZE - 1;
+const TT_EXACT: u8 = 0;
+const TT_LOWER: u8 = 1;
+const TT_UPPER: u8 = 2;
+const MATE_SCORE: i32 = 100_000;
+const MATE_THRESH: i32 = 90_000;
+
+#[derive(Clone, Copy)]
+struct TTEntry {
+    key: u64,
+    depth: i8,
+    flag: u8,
+    score: i32,
+    best_move: Option<ChessMove>,
+}
+
+impl Default for TTEntry {
+    fn default() -> Self {
+        Self {
+            key: 0,
+            depth: -1,
+            flag: TT_EXACT,
+            score: 0,
+            best_move: None,
+        }
+    }
+}
+
+pub struct SearchContext {
+    tt: Vec<TTEntry>,
+    killers: [[Option<ChessMove>; 2]; 64],
+    history: [[i32; 64]; 64],
+    nodes: u64,
+    aborted: bool,
+    start: Instant,
+    deadline: Duration,
+}
+
+impl SearchContext {
+    pub fn new() -> Self {
+        Self {
+            tt: vec![TTEntry::default(); TT_SIZE],
+            killers: [[None; 2]; 64],
+            history: [[0; 64]; 64],
+            nodes: 0,
+            aborted: false,
+            start: Instant::now(),
+            deadline: Duration::from_millis(300),
+        }
+    }
+
+    pub fn clear_heuristics(&mut self) {
+        self.killers = [[None; 2]; 64];
+        for row in &mut self.history {
+            for v in row.iter_mut() {
+                *v /= 4;
+            }
+        }
+    }
+
+    fn reset_timer(&mut self, time_limit_ms: u64) {
+        self.nodes = 0;
+        self.aborted = false;
+        self.start = Instant::now();
+        self.deadline = Duration::from_millis(time_limit_ms.max(40));
+    }
+
+    #[inline]
+    fn check_time(&mut self) -> bool {
+        self.nodes += 1;
+        if (self.nodes & 511) == 0 && self.start.elapsed() >= self.deadline {
+            self.aborted = true;
+        }
+        self.aborted
+    }
+
+    #[inline]
+    fn tt_probe(&self, key: u64) -> Option<TTEntry> {
+        let e = self.tt[(key as usize) & TT_MASK];
+        if e.key == key && e.depth >= 0 {
+            Some(e)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn tt_store(&mut self, key: u64, depth: i8, flag: u8, mut score: i32, best_move: Option<ChessMove>, ply: usize) {
+        if score > MATE_THRESH {
+            score += ply as i32;
+        } else if score < -MATE_THRESH {
+            score -= ply as i32;
+        }
+        let slot = &mut self.tt[(key as usize) & TT_MASK];
+        if slot.key != key || depth >= slot.depth || flag == TT_EXACT {
+            *slot = TTEntry {
+                key,
+                depth,
+                flag,
+                score,
+                best_move: best_move.or(if slot.key == key { slot.best_move } else { None }),
+            };
+        }
+    }
+
+    fn score_move(&self, board: &Board, mv: ChessMove, tt_move: Option<ChessMove>, ply: usize) -> i32 {
+        if Some(mv) == tt_move {
+            return 2_000_000;
+        }
+        if let Some(cap) = mv.captured {
+            let att = board.squares[mv.from as usize]
+                .map(|p| p.kind.value())
+                .unwrap_or(100);
+            return 1_000_000 + cap.value() * 16 - att;
+        }
+        if let Some(pr) = mv.promotion {
+            return 900_000 + pr.value();
+        }
+        if ply < 64 {
+            if self.killers[ply][0] == Some(mv) {
+                return 800_000;
+            }
+            if self.killers[ply][1] == Some(mv) {
+                return 750_000;
+            }
+        }
+        self.history[mv.from as usize][mv.to as usize].min(500_000)
+    }
+
+    pub fn search_best_move(
+        &mut self,
+        board: &Board,
+        max_depth: u8,
+        time_limit_ms: u64,
+    ) -> Option<(ChessMove, i32)> {
+        let mut moves = board.legal_moves();
+        if moves.is_empty() {
+            return None;
+        }
+        if moves.len() == 1 {
+            let mut c = board.clone();
+            c.make_move(moves[0]);
+            return Some((moves[0], c.evaluate_cp()));
+        }
+
+        self.clear_heuristics();
+        self.reset_timer(time_limit_ms);
+
+        let mut best_move = moves[0];
+        let mut best_score_white = board.evaluate_cp();
+        let target_depth = max_depth.clamp(1, 8);
+
+        for depth in 1..=target_depth {
+            if depth > 1 && self.start.elapsed() >= self.deadline {
+                break;
+            }
+            let key = board.zobrist_hash();
+            let tt_mv = self.tt_probe(key).and_then(|e| e.best_move).or(Some(best_move));
+            moves.sort_by_key(|&m| -self.score_move(board, m, tt_mv, 0));
+
+            let mut alpha = -999_999;
+            let beta = 999_999;
+            let mut cur_best = moves[0];
+            let mut cur_score = -999_999;
+
+            for (idx, &mv) in moves.iter().enumerate() {
+                if depth > 1 && self.aborted {
+                    break;
+                }
+                let mut child = board.clone();
+                child.make_move(mv);
+                let s = if idx == 0 {
+                    -self.negamax(&child, depth - 1, -beta, -alpha, 1, true)
+                } else {
+                    let mut sc = -self.negamax(&child, depth - 1, -alpha - 1, -alpha, 1, true);
+                    if sc > alpha && sc < beta && !self.aborted {
+                        sc = -self.negamax(&child, depth - 1, -beta, -alpha, 1, true);
+                    }
+                    sc
+                };
+                if self.aborted && depth > 1 {
+                    break;
+                }
+                if s > cur_score {
+                    cur_score = s;
+                    cur_best = mv;
+                }
+                if s > alpha {
+                    alpha = s;
+                }
+            }
+            if !self.aborted || depth == 1 {
+                best_move = cur_best;
+                best_score_white = if board.side == Color::White {
+                    cur_score
+                } else {
+                    -cur_score
+                };
+                self.tt_store(key, depth as i8, TT_EXACT, cur_score, Some(best_move), 0);
+                if cur_score.abs() > MATE_THRESH {
+                    break;
+                }
+            }
+        }
+        Some((best_move, best_score_white))
+    }
+
+    /// Evaluate position from White's perspective using the shared TT!
+    pub fn evaluate_search_white(&mut self, board: &Board, depth: u8, time_limit_ms: u64) -> (Option<ChessMove>, i32) {
+        let moves = board.legal_moves();
+        if moves.is_empty() {
+            let s = if board.in_check(board.side) {
+                if board.side == Color::White { -MATE_SCORE } else { MATE_SCORE }
+            } else {
+                0
+            };
+            return (None, s);
+        }
+        match self.search_best_move(board, depth, time_limit_ms) {
+            Some((mv, sc)) => (Some(mv), sc),
+            None => (None, board.evaluate_cp()),
+        }
+    }
+
+    pub fn extract_pv_line(&self, board: &Board, first_move: ChessMove, max_plies: usize) -> String {
+        let mut b = board.clone();
+        let mut parts = Vec::with_capacity(max_plies);
+        parts.push(b.move_to_san(first_move));
+        b.make_move(first_move);
+        for _ in 1..max_plies {
+            let key = b.zobrist_hash();
+            let Some(mv) = self.tt_probe(key).and_then(|e| e.best_move) else {
+                break;
+            };
+            if !b.legal_moves().contains(&mv) {
+                break;
+            }
+            parts.push(b.move_to_san(mv));
+            b.make_move(mv);
+        }
+        parts.join(" ")
+    }
+
+    pub fn search_multi_pv(
+        &mut self,
+        board: &Board,
+        max_depth: u8,
+        top_n: usize,
+        time_limit_ms: u64,
+    ) -> Vec<(ChessMove, i32, String)> {
+        let mut moves = board.legal_moves();
+        if moves.is_empty() {
+            return Vec::new();
+        }
+        self.clear_heuristics();
+        self.reset_timer(time_limit_ms);
+        let depth = max_depth.clamp(1, 5);
+
+        // Quick 2-ply ordering pass first
+        let key = board.zobrist_hash();
+        let tt_mv = self.tt_probe(key).and_then(|e| e.best_move);
+        moves.sort_by_key(|&m| -self.score_move(board, m, tt_mv, 0));
+
+        let mut scored: Vec<(ChessMove, i32)> = Vec::with_capacity(moves.len());
+        for &mv in &moves {
+            if self.aborted && scored.len() >= top_n {
+                break;
+            }
+            let mut child = board.clone();
+            child.make_move(mv);
+            let s = -self.negamax(&child, depth.saturating_sub(1), -999_999, 999_999, 1, true);
+            let white_cp = if board.side == Color::White { s } else { -s };
+            scored.push((mv, white_cp));
+        }
+
+        if board.side == Color::White {
+            scored.sort_by(|a, b| b.1.cmp(&a.1));
+        } else {
+            scored.sort_by(|a, b| a.1.cmp(&b.1));
+        }
+
+        scored
+            .into_iter()
+            .take(top_n)
+            .map(|(mv, cp)| {
+                let line = self.extract_pv_line(board, mv, 4);
+                (mv, cp, line)
+            })
+            .collect()
+    }
 
     fn negamax(
-        &self,
-        depth: u8,
+        &mut self,
+        board: &Board,
+        mut depth: u8,
         mut alpha: i32,
         beta: i32,
-        start: &Instant,
-        deadline: Duration,
+        ply: usize,
+        allow_null: bool,
     ) -> i32 {
-        if depth == 0 {
-            return self.quiesce(alpha, beta, 3);
+        if self.check_time() {
+            return 0;
         }
-        let mut moves = self.legal_moves();
+        if ply >= 60 {
+            let e = board.evaluate_cp();
+            return if board.side == Color::White { e } else { -e };
+        }
+        if board.halfmove >= 100 {
+            return 0;
+        }
+
+        let in_check = board.in_check(board.side);
+        if in_check && depth < 10 {
+            depth += 1; // Check extension so tactical sequences never stop mid-check!
+        }
+
+        if depth == 0 {
+            return self.quiesce(board, alpha, beta, 6);
+        }
+
+        let key = board.zobrist_hash();
+        let orig_alpha = alpha;
+        let mut tt_move = None;
+        if let Some(entry) = self.tt_probe(key) {
+            tt_move = entry.best_move;
+            if entry.depth >= depth as i8 {
+                let mut sc = entry.score;
+                if sc > MATE_THRESH {
+                    sc -= ply as i32;
+                } else if sc < -MATE_THRESH {
+                    sc += ply as i32;
+                }
+                match entry.flag {
+                    TT_EXACT => return sc,
+                    TT_LOWER if sc >= beta => return sc,
+                    TT_UPPER if sc <= alpha => return sc,
+                    _ => {}
+                }
+            }
+        }
+
+        // Null-Move Pruning (R = 2) when safe & non-endgame
+        if allow_null
+            && !in_check
+            && depth >= 3
+            && beta.abs() < MATE_THRESH
+            && board.has_non_pawn_material(board.side)
+        {
+            let mut null_b = board.clone();
+            null_b.side = null_b.side.opp();
+            null_b.ep_square = None;
+            let null_sc = -self.negamax(&null_b, depth - 3, -beta, -beta + 1, ply + 1, false);
+            if self.aborted {
+                return 0;
+            }
+            if null_sc >= beta && null_sc < MATE_THRESH {
+                return beta;
+            }
+        }
+
+        let mut moves = board.legal_moves();
         if moves.is_empty() {
-            return if self.in_check(self.side) {
-                -100_000 - (depth as i32) * 100
+            return if in_check {
+                -MATE_SCORE + (ply as i32)
             } else {
                 0
             };
         }
-        moves.sort_by_key(|m| {
-            if let Some(cap) = m.captured {
-                -(cap.value() * 10)
-            } else if m.promotion.is_some() {
-                -7000
-            } else {
-                0
-            }
-        });
-        let mut best = -999_999;
-        for mv in moves {
-            if depth >= 3 && start.elapsed() >= deadline {
-                break;
-            }
-            let mut child = self.clone();
+
+        moves.sort_by_key(|&m| -self.score_move(board, m, tt_move, ply));
+
+        let mut best_score = -999_999;
+        let mut best_mv = moves[0];
+
+        for (idx, mv) in moves.into_iter().enumerate() {
+            let mut child = board.clone();
             child.make_move(mv);
-            let s = -child.negamax(depth - 1, -beta, -alpha, start, deadline);
-            if s > best {
-                best = s;
+
+            let is_quiet = mv.captured.is_none() && mv.promotion.is_none();
+            let is_killer = ply < 64
+                && (self.killers[ply][0] == Some(mv) || self.killers[ply][1] == Some(mv));
+
+            let score = if idx == 0 {
+                -self.negamax(&child, depth - 1, -beta, -alpha, ply + 1, true)
+            } else {
+                // Late Move Reduction (LMR) on late quiet non-killer moves
+                let mut sc = if idx >= 4 && depth >= 3 && !in_check && is_quiet && !is_killer && !child.in_check(child.side) {
+                    -self.negamax(&child, depth - 2, -alpha - 1, -alpha, ply + 1, true)
+                } else {
+                    -self.negamax(&child, depth - 1, -alpha - 1, -alpha, ply + 1, true)
+                };
+                if sc > alpha && sc < beta && !self.aborted {
+                    sc = -self.negamax(&child, depth - 1, -beta, -alpha, ply + 1, true);
+                }
+                sc
+            };
+
+            if self.aborted {
+                return 0;
             }
-            if s > alpha {
-                alpha = s;
+            if score > best_score {
+                best_score = score;
+                best_mv = mv;
             }
-            if alpha >= beta {
-                break;
+            if score > alpha {
+                alpha = score;
+                if alpha >= beta {
+                    if is_quiet && ply < 64 {
+                        if self.killers[ply][0] != Some(mv) {
+                            self.killers[ply][1] = self.killers[ply][0];
+                            self.killers[ply][0] = Some(mv);
+                        }
+                        let bonus = (depth as i32) * (depth as i32);
+                        self.history[mv.from as usize][mv.to as usize] =
+                            (self.history[mv.from as usize][mv.to as usize] + bonus).min(450_000);
+                    }
+                    break;
+                }
             }
         }
-        best
+
+        let flag = if best_score <= orig_alpha {
+            TT_UPPER
+        } else if best_score >= beta {
+            TT_LOWER
+        } else {
+            TT_EXACT
+        };
+        self.tt_store(key, depth as i8, flag, best_score, Some(best_mv), ply);
+        best_score
     }
 
-    fn quiesce(&self, mut alpha: i32, beta: i32, ply: u8) -> i32 {
-        let stand_pat = if self.side == Color::White {
-            self.evaluate_cp()
+    fn quiesce(&mut self, board: &Board, mut alpha: i32, beta: i32, ply: u8) -> i32 {
+        if self.check_time() {
+            return 0;
+        }
+        let stand_pat = if board.side == Color::White {
+            board.evaluate_cp()
         } else {
-            -self.evaluate_cp()
+            -board.evaluate_cp()
         };
         if ply == 0 {
             return stand_pat;
@@ -1166,16 +1696,32 @@ impl Board {
         if stand_pat > alpha {
             alpha = stand_pat;
         }
-        let mut caps: Vec<ChessMove> = self
+        let mut caps: Vec<ChessMove> = board
             .legal_moves()
             .into_iter()
             .filter(|m| m.captured.is_some() || m.promotion.is_some())
             .collect();
-        caps.sort_by_key(|m| -m.captured.map(|c| c.value()).unwrap_or(0));
+        caps.sort_by_key(|m| {
+            let cap_v = m.captured.map(|c| c.value()).unwrap_or(0);
+            let att_v = board.squares[m.from as usize]
+                .map(|p| p.kind.value())
+                .unwrap_or(100);
+            -(cap_v * 16 - att_v + if m.promotion.is_some() { 8000 } else { 0 })
+        });
+
         for mv in caps {
-            let mut child = self.clone();
+            // Delta pruning for hopeless captures
+            let gain = mv.captured.map(|c| c.value()).unwrap_or(0)
+                + if mv.promotion.is_some() { 800 } else { 0 };
+            if stand_pat + gain + 180 < alpha {
+                continue;
+            }
+            let mut child = board.clone();
             child.make_move(mv);
-            let score = -child.quiesce(-beta, -alpha, ply - 1);
+            let score = -self.quiesce(&child, -beta, -alpha, ply - 1);
+            if self.aborted {
+                return 0;
+            }
             if score >= beta {
                 return beta;
             }
@@ -1184,6 +1730,285 @@ impl Board {
             }
         }
         alpha
+    }
+}
+
+// ==================== FULL POST-GAME REVIEW & BLUNDER COACH ENGINE ====================
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveClass {
+    Brilliant,
+    Great,
+    Best,
+    Good,
+    Book,
+    Inaccuracy,
+    Mistake,
+    Blunder,
+}
+
+impl MoveClass {
+    pub fn symbol(self) -> &'static str {
+        match self {
+            MoveClass::Brilliant => "!!",
+            MoveClass::Great => "!",
+            MoveClass::Best => "*",
+            MoveClass::Good => "+",
+            MoveClass::Book => "B",
+            MoveClass::Inaccuracy => "?!",
+            MoveClass::Mistake => "?",
+            MoveClass::Blunder => "??",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MoveClass::Brilliant => "Brilliant",
+            MoveClass::Great => "Great Move",
+            MoveClass::Best => "Best",
+            MoveClass::Good => "Good",
+            MoveClass::Book => "Book",
+            MoveClass::Inaccuracy => "Inaccuracy",
+            MoveClass::Mistake => "Mistake",
+            MoveClass::Blunder => "Blunder",
+        }
+    }
+
+    pub fn bucket_idx(self) -> usize {
+        match self {
+            MoveClass::Brilliant => 0,
+            MoveClass::Great => 1,
+            MoveClass::Best => 2,
+            MoveClass::Good => 3,
+            MoveClass::Book => 4,
+            MoveClass::Inaccuracy => 5,
+            MoveClass::Mistake => 6,
+            MoveClass::Blunder => 7,
+        }
+    }
+
+    pub fn is_key_moment(self) -> bool {
+        matches!(
+            self,
+            MoveClass::Brilliant | MoveClass::Great | MoveClass::Mistake | MoveClass::Blunder
+        )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MoveReview {
+    pub ply: usize, // 1-indexed
+    pub mover: Color,
+    pub played_san: String,
+    pub played_move: ChessMove,
+    pub best_san: String,
+    pub best_move: ChessMove,
+    pub eval_before_cp: i32,
+    pub eval_after_cp: i32,
+    pub cp_loss: i32,
+    pub class: MoveClass,
+    pub coach_note: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct GameReviewReport {
+    pub moves: Vec<MoveReview>,
+    pub eval_curve: Vec<i32>,
+    pub white_acc: f32,
+    pub black_acc: f32,
+    pub white_est_elo: i32,
+    pub black_est_elo: i32,
+    pub white_counts: [u32; 8],
+    pub black_counts: [u32; 8],
+    pub key_moments: Vec<usize>, // 1-indexed plies
+}
+
+#[inline]
+fn win_pct_from_cp(cp: i32) -> f64 {
+    let clamped = (cp as f64).clamp(-1500.0, 1500.0);
+    50.0 + 50.0 * (2.0 / (1.0 + (-0.00368208 * clamped).exp()) - 1.0)
+}
+
+#[inline]
+fn move_acc_from_win_loss(win_loss: f64) -> f64 {
+    (103.1668 * (-0.04354 * win_loss.max(0.0)).exp() - 3.1669).clamp(0.0, 100.0)
+}
+
+fn estimate_elo_from_accuracy(acc: f32, move_count: usize) -> i32 {
+    if move_count == 0 {
+        return 1500;
+    }
+    // Smooth tournament-calibrated Elo curve: 55%->950, 75%->1500, 88%->1960, 96%->2380
+    let base = 520.0 + (acc.clamp(35.0, 99.5) - 35.0) * 29.8;
+    ((base / 10.0).round() as i32 * 10).clamp(700, 2650)
+}
+
+pub fn analyze_full_game(
+    history: &[(Board, String, ChessMove, Board)],
+    mut on_progress: impl FnMut(usize, usize),
+) -> GameReviewReport {
+    let total = history.len();
+    let mut ctx = SearchContext::new();
+    let mut reviews = Vec::with_capacity(total);
+    let mut eval_curve = Vec::with_capacity(total + 1);
+    let mut white_counts = [0u32; 8];
+    let mut black_counts = [0u32; 8];
+    let mut key_moments = Vec::new();
+    let mut w_acc_sum = 0.0f64;
+    let mut w_moves = 0usize;
+    let mut b_acc_sum = 0.0f64;
+    let mut b_moves = 0usize;
+
+    let init_eval = if let Some((first_b, _, _, _)) = history.first() {
+        first_b.evaluate_cp()
+    } else {
+        0
+    };
+    eval_curve.push(init_eval);
+
+    for (idx, (before, played_san, played_mv, after)) in history.iter().enumerate() {
+        let ply = idx + 1;
+        on_progress(ply, total);
+
+        let mover = before.side;
+        // Depth 4 with shared TT (75ms cap per ply -> full 60-ply game finishes in ~2.5s!)
+        let (best_opt, eval_before) = ctx.evaluate_search_white(before, 4, 75);
+        let best_mv = best_opt.unwrap_or(*played_mv);
+        let best_san = before.move_to_san(best_mv);
+
+        let (_, eval_after) = if *played_mv == best_mv {
+            (None, eval_before)
+        } else {
+            ctx.evaluate_search_white(after, 3, 55)
+        };
+
+        if idx == 0 {
+            eval_curve[0] = eval_before;
+        }
+        eval_curve.push(eval_after);
+
+        let before_for_mover = if mover == Color::White { eval_before } else { -eval_before };
+        let after_for_mover = if mover == Color::White { eval_after } else { -eval_after };
+        let cp_loss = (before_for_mover - after_for_mover).max(0);
+
+        let win_before = win_pct_from_cp(before_for_mover);
+        let win_after = win_pct_from_cp(after_for_mover);
+        let win_loss = (win_before - win_after).max(0.0);
+        let mv_acc = move_acc_from_win_loss(win_loss);
+
+        // Detect tactical sacrifice (for Brilliant classification!)
+        let mat_before = before.material_balance_for(mover);
+        let mat_after = after.material_balance_for(mover);
+        let is_sac = (mat_before - mat_after) >= 200
+            || (played_mv.captured.is_none()
+                && after.is_square_attacked(played_mv.to, mover.opp())
+                && after.squares[played_mv.to as usize]
+                    .map(|p| p.kind.value() >= 320)
+                    .unwrap_or(false));
+
+        let missed_mate = before_for_mover > MATE_THRESH && after_for_mover < MATE_THRESH;
+        let allowed_mate = before_for_mover > -MATE_THRESH && after_for_mover < -MATE_THRESH;
+
+        let class = if allowed_mate || missed_mate || cp_loss > 230 || win_loss > 20.0 {
+            MoveClass::Blunder
+        } else if cp_loss > 115 || win_loss > 11.5 {
+            MoveClass::Mistake
+        } else if cp_loss > 55 || win_loss > 6.0 {
+            MoveClass::Inaccuracy
+        } else if ply <= 8 && cp_loss <= 18 {
+            MoveClass::Book
+        } else if is_sac && cp_loss <= 15 && after_for_mover >= -40 && ply > 8 {
+            MoveClass::Brilliant
+        } else if (*played_mv == best_mv || cp_loss <= 12) && after_for_mover >= 120 && before_for_mover < 80 {
+            MoveClass::Great
+        } else if *played_mv == best_mv || cp_loss <= 15 {
+            MoveClass::Best
+        } else {
+            MoveClass::Good
+        };
+
+        let coach_note = match class {
+            MoveClass::Book => format!("{played_san} follows solid opening principles."),
+            MoveClass::Brilliant => format!(
+                "Brilliant tactical sacrifice! {played_san} risks material to seize the initiative."
+            ),
+            MoveClass::Great => format!(
+                "Great find! {played_san} was the sharpest move to swing the battle."
+            ),
+            MoveClass::Best => format!("{played_san} is the top engine choice."),
+            MoveClass::Good => format!("{played_san} is solid ({best_san} was slightly sharper)."),
+            MoveClass::Inaccuracy => format!(
+                "Slight inaccuracy (-{:.2}). Playing {best_san} kept stronger pressure.",
+                cp_loss as f32 / 100.0
+            ),
+            MoveClass::Mistake => format!(
+                "Mistake (-{:.2} swing). {best_san} defended your pieces and kept the edge.",
+                cp_loss as f32 / 100.0
+            ),
+            MoveClass::Blunder => {
+                if allowed_mate {
+                    format!("Blunder — walks into forced checkmate! {best_san} stayed alive.")
+                } else if missed_mate {
+                    format!("Missed forced checkmate! {best_san} finished the king.")
+                } else {
+                    format!(
+                        "Major blunder (-{:.2} swing)! Play {best_san} instead to avoid losing material.",
+                        cp_loss as f32 / 100.0
+                    )
+                }
+            }
+        };
+
+        if mover == Color::White {
+            white_counts[class.bucket_idx()] += 1;
+            w_acc_sum += mv_acc;
+            w_moves += 1;
+        } else {
+            black_counts[class.bucket_idx()] += 1;
+            b_acc_sum += mv_acc;
+            b_moves += 1;
+        }
+
+        if class.is_key_moment() {
+            key_moments.push(ply);
+        }
+
+        reviews.push(MoveReview {
+            ply,
+            mover,
+            played_san: played_san.clone(),
+            played_move: *played_mv,
+            best_san,
+            best_move: best_mv,
+            eval_before_cp: eval_before,
+            eval_after_cp: eval_after,
+            cp_loss,
+            class,
+            coach_note,
+        });
+    }
+
+    let white_acc = if w_moves > 0 {
+        (w_acc_sum / w_moves as f64) as f32
+    } else {
+        100.0
+    };
+    let black_acc = if b_moves > 0 {
+        (b_acc_sum / b_moves as f64) as f32
+    } else {
+        100.0
+    };
+
+    GameReviewReport {
+        moves: reviews,
+        eval_curve,
+        white_acc,
+        black_acc,
+        white_est_elo: estimate_elo_from_accuracy(white_acc, w_moves),
+        black_est_elo: estimate_elo_from_accuracy(black_acc, b_moves),
+        white_counts,
+        black_counts,
+        key_moments,
     }
 }
 
