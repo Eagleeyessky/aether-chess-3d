@@ -16,6 +16,7 @@ use winit::window::{Window, WindowAttributes, WindowId};
 use crate::audio::SoundEngine;
 use crate::board2d::{
     render_lichess_board_2d, Anim2D, Arrow2D, Board2DAction, Board2DState, LichessPieceAtlas,
+    LICHESS_PALETTES,
 };
 use crate::chess_core::{
     detect_opening_name, make_sq, sq_file, sq_name, sq_rank, Board, ChessMove, Color, GameStatus,
@@ -27,12 +28,12 @@ use crate::pixel_art::{
     ov_capture_swords_uv, ov_check_sigil_uv, ov_last_move_uv, ov_legal_gem_uv,
     ov_selection_rune_uv, ov_slash_burst_uv, ov_torch_glow_uv, prop_arch_gate_b_uv,
     prop_arch_gate_w_uv, prop_banner_b_uv, prop_banner_w_uv, prop_bird_uv,
-    prop_boulder_flowers_uv, prop_campfire_uv, prop_castle_b_uv, prop_castle_w_uv,
-    prop_cottage_b_uv, prop_cottage_w_uv, prop_crystal_shrine_uv, prop_flame_uv, prop_galley_b_uv,
-    prop_galley_w_uv, prop_oak_uv, prop_palisade_uv, prop_pine_uv, prop_runestone_uv,
-    prop_shadow_uv, prop_statue_b_uv, prop_statue_w_uv, prop_stone_well_uv, prop_tent_b_uv,
-    prop_tent_w_uv, prop_trebuchet_uv, prop_watchtower_b_uv, prop_watchtower_w_uv,
-    prop_weapon_rack_uv, prop_windmill_uv, warrior_uv,
+    prop_boulder_flowers_uv, prop_butterfly_uv, prop_campfire_uv, prop_castle_b_uv,
+    prop_castle_w_uv, prop_cottage_b_uv, prop_cottage_w_uv, prop_crystal_shrine_uv, prop_flame_uv,
+    prop_galley_b_uv, prop_galley_w_uv, prop_lantern_post_uv, prop_oak_uv, prop_palisade_uv,
+    prop_pine_uv, prop_runestone_uv, prop_shadow_uv, prop_statue_b_uv, prop_statue_w_uv,
+    prop_stone_well_uv, prop_tent_b_uv, prop_tent_w_uv, prop_trebuchet_uv, prop_watchtower_b_uv,
+    prop_watchtower_w_uv, prop_weapon_rack_uv, prop_windmill_uv, warrior_uv,
 };
 use crate::renderer::{
     CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
@@ -333,6 +334,7 @@ pub struct ChivalryApp {
     visual_mode: VisualMode,
     move_style: MoveStyle,
     theme_idx: usize,
+    lichess_palette_idx: usize,
     cam_preset_idx: usize,
     orientation: Color,
     cam_dist: f32,
@@ -544,6 +546,7 @@ impl ChivalryApp {
             visual_mode: VisualMode::Mode3D,
             move_style: MoveStyle::March,
             theme_idx: 0,
+            lichess_palette_idx: 0,
             cam_preset_idx: 0,
             orientation: Color::White,
             cam_dist: CAM_PRESETS[0].dist,
@@ -610,7 +613,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v6.1 — Grand Citadel Living World (120Hz)".to_string(),
+            toast_msg: "Chivalry Chess v6.2 — Grand Citadel Masterpiece (120Hz)".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2180,10 +2183,10 @@ impl ChivalryApp {
 
             // 3. DOUBLED Songs of Conquest Surrounding Pixel-Art Diorama Props!
             // Agatha Western Gatehouse Keep (South) & Mason Ottoman Palace (North)
-            push_bb(Vec3::new(0.0, 0.0, 9.2), 4.2, 6.2, prop_castle_w_uv(), 1.0);
+            // South Keep & Arch Gate positioned cleanly south of A-H rim so all 8 file plaques remain 100% unobstructed!
+            push_bb(Vec3::new(0.0, 0.0, 10.1), 4.2, 6.2, prop_castle_w_uv(), 1.0);
             push_bb(Vec3::new(0.0, 0.0, -9.2), 4.2, 6.2, prop_castle_b_uv(), 1.0);
-            // 2 Carved Stone Causeway Triumphal Bridge Arch Gates (positioned cleanly outside the A-H brass board rim!)
-            push_bb(Vec3::new(0.0, 0.0, 7.55), 2.6, 2.55, prop_arch_gate_w_uv(), 1.0);
+            push_bb(Vec3::new(0.0, 0.0, 8.45), 2.6, 2.55, prop_arch_gate_w_uv(), 1.0);
             push_bb(Vec3::new(0.0, 0.0, -6.95), 2.8, 2.85, prop_arch_gate_b_uv(), 1.0);
             // 4 Towering Stone Siege Watchtowers flanking the Agatha & Mason Keeps!
             for (wx, wz, is_w) in [
@@ -2220,15 +2223,29 @@ impl ChivalryApp {
             ] {
                 push_bb(Vec3::new(px, 0.0, pz), 1.65, 1.65, prop_palisade_uv(), 1.0);
             }
-            // 4 Flanking Agatha & Mason Fluttering Banners!
-            for (bx, bz, is_w) in [
+            // 4 Flanking Live-Fluttering Agatha & Mason War-Banners (2-Frame Wind Wave!)
+            let ban_f = ((elapsed * 3.4) as usize) & 1;
+            for (bi, &(bx, bz, is_w)) in [
                 (-5.6f32, 3.6f32, true),
                 (5.6, 3.6, true),
                 (-5.6, -3.6, false),
                 (5.6, -3.6, false),
-            ] {
-                let uv = if is_w { prop_banner_w_uv() } else { prop_banner_b_uv() };
+            ].iter().enumerate() {
+                let bf = ban_f ^ (bi & 1);
+                let uv = if is_w { prop_banner_w_uv(bf) } else { prop_banner_b_uv(bf) };
                 push_bb(Vec3::new(bx, 0.0, bz), 1.25, 2.50, uv, 1.0);
+            }
+            // 8 Wrought-Iron Medieval Courtyard Lantern Posts lining the Causeways with Warm Flickering Glow Pools!
+            for &(lx, lz) in &[
+                (-1.65f32, 5.85f32), (1.65, 5.85), (-1.65, -5.85), (1.65, -5.85),
+                (-5.65, 0.95), (5.65, 0.95), (-5.65, -0.95), (5.65, -0.95),
+            ] {
+                lists.hd2d_shadows.push(SpriteInstance {
+                    pos_size: [lx, 0.017, lz, 1.75],
+                    params: [1.75, 1.0, 0.0, torch_pulse * 0.62],
+                    uv_rect: ov_torch_glow_uv(),
+                });
+                push_bb(Vec3::new(lx, 0.0, lz), 0.72, 1.68, prop_lantern_post_uv(), 1.0);
             }
             // 4 Glowing Cyan Runestone Obelisks flanking the East & West arena approaches!
             for (rx, rz) in [(-6.1f32, -1.8f32), (-6.1, 1.8), (6.1, -1.8), (6.1, 1.8)] {
@@ -2326,6 +2343,16 @@ impl ChivalryApp {
                 let by = 3.4 + (elapsed * 1.4 + fb).sin() * 0.35 + (b % 3) as f32 * 0.55;
                 let flap = ((elapsed * 6.5 + fb * 1.7) as usize) & 1;
                 push_bb(Vec3::new(ang.cos() * rx, by, ang.sin() * rz), 0.92, 0.62, prop_bird_uv(flap), 0.95);
+            }
+            // 6 Fluttering Golden & Cyan Meadow Butterflies dancing over the wildflower clearings!
+            for bi in 0..6u32 {
+                let fb = bi as f32;
+                let a = elapsed * (0.45 + (bi % 3) as f32 * 0.08) + fb * 1.05;
+                let bx = a.cos() * (6.2 + (bi % 2) as f32 * 1.6);
+                let bz = a.sin() * (5.6 + ((bi + 1) % 2) as f32 * 1.8);
+                let by = 0.65 + (elapsed * 3.8 + fb * 2.1).sin().abs() * 0.45;
+                let bf = ((elapsed * 9.5 + fb) as usize) & 1;
+                push_bb(Vec3::new(bx, by, bz), 0.36, 0.36, prop_butterfly_uv(bf), 0.95);
             }
 
             // Drifting Golden Sun-Fireflies & Brazier Embers floating over the HD-2D Clearing!
@@ -2818,6 +2845,41 @@ impl ChivalryApp {
                     Mat4::from_scale_rotation_translation(Vec3::splat(1.2 + tm * 1.4), Quat::IDENTITY, mp),
                     [0.72, 0.94, 1.0, (1.0 - tm) * 0.34],
                 ));
+                // Expanding Shimmering Water Wake Rings around the 2 Moored War-Galleys & Viaduct Cascades!
+                let tw = (elapsed * 0.52 + wi as f32 * 0.5) % 1.0;
+                let w_sc = 2.4 + tw * 3.2;
+                lists.vfx_rings.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::new(w_sc, 1.0, w_sc * 1.45),
+                        Quat::IDENTITY,
+                        Vec3::new(sx * 22.4, -3.02, -sx * 2.5),
+                    ),
+                    [0.72, 0.95, 1.0, (1.0 - tw) * 0.36],
+                ));
+                let ta = (elapsed * 0.68 + wi as f32 * 0.35) % 1.0;
+                let a_sc = 1.4 + ta * 2.6;
+                lists.vfx_rings.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::new(a_sc, 1.0, a_sc),
+                        Quat::IDENTITY,
+                        Vec3::new(sx * 24.8, -3.00, 0.0),
+                    ),
+                    [0.82, 0.97, 1.0, (1.0 - ta) * 0.42],
+                ));
+            }
+            // Rising Warm Torch Embers drifting up from the 4 Courtyard Pavilion & Gatehouse Braziers!
+            for (ci, &(cx, cz)) in [(-9.6f32, 5.8f32), (9.6, 5.8), (-9.6, -5.8), (9.6, -5.8)].iter().enumerate() {
+                let tc = (elapsed * 0.62 + ci as f32 * 0.23) % 1.0;
+                let cp = Vec3::new(cx + (elapsed * 1.8 + ci as f32).sin() * 0.25, -0.4 + tc * 2.4, cz);
+                let col = if cz > 0.0 {
+                    [0.42, 0.88, 1.0, (1.0 - tc) * 0.62]
+                } else {
+                    [1.0, 0.48, 0.16, (1.0 - tc) * 0.72]
+                };
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(0.24 * (1.0 - tc * 0.45)), Quat::IDENTITY, cp),
+                    col,
+                ));
             }
         }
 
@@ -2931,7 +2993,7 @@ impl ChivalryApp {
                     board: &disp_for_ui,
                     atlas,
                     orientation: self.orientation,
-                    theme_idx: self.theme_idx,
+                    theme_idx: self.lichess_palette_idx,
                     board_zoom: self.board2d_zoom,
                     selected_sq: self.selected_sq,
                     legal_moves: &self.legal_for_selected,
@@ -4627,11 +4689,20 @@ impl ChivalryApp {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new("3D / 2D Realm Theme [T]:").strong().color(egui::Color32::WHITE));
+                        ui.label(egui::RichText::new("3D Realm Theme [T]:").strong().color(egui::Color32::WHITE));
                         ui.horizontal_wrapped(|ui| {
                             for (ti, th) in THEMES.iter().enumerate() {
                                 if ui.selectable_label(self.theme_idx == ti, th.name).clicked() {
                                     self.theme_idx = ti;
+                                }
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new("Lichess 2D Board Palette:").strong().color(egui::Color32::WHITE));
+                        ui.horizontal_wrapped(|ui| {
+                            for (pi, name) in LICHESS_PALETTES.iter().enumerate() {
+                                if ui.selectable_label(self.lichess_palette_idx == pi, *name).clicked() {
+                                    self.lichess_palette_idx = pi;
                                 }
                             }
                         });
@@ -5012,7 +5083,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v6.1 — Grand Citadel Living World")
+            .with_title("Chivalry Chess v6.2 — Grand Citadel Masterpiece")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -5310,8 +5381,13 @@ impl ApplicationHandler for ChivalryApp {
                             self.apply_cam_preset(self.cam_preset_idx);
                         }
                         KeyCode::KeyT => {
-                            self.theme_idx = (self.theme_idx + 1) % THEMES.len();
-                            self.show_toast(format!("Theme: {}", THEMES[self.theme_idx].name));
+                            if self.visual_mode == VisualMode::LichessFlat {
+                                self.lichess_palette_idx = (self.lichess_palette_idx + 1) % LICHESS_PALETTES.len();
+                                self.show_toast(format!("Lichess Board: {}", LICHESS_PALETTES[self.lichess_palette_idx]));
+                            } else {
+                                self.theme_idx = (self.theme_idx + 1) % THEMES.len();
+                                self.show_toast(format!("Theme: {}", THEMES[self.theme_idx].name));
+                            }
                         }
                         KeyCode::KeyV => {
                             self.show_heatmap = !self.show_heatmap;

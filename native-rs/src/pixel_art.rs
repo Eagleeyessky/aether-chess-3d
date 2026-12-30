@@ -1149,23 +1149,77 @@ fn generate_flame(frame: usize) -> RgbaImage {
     p
 }
 
-fn generate_banner(is_w: bool) -> RgbaImage {
+fn generate_banner_frame(is_w: bool, frame: usize) -> RgbaImage {
     let mut p = RgbaImage::new(32, 64);
     let pal = if is_w { &PAL_WHITE } else { &PAL_BLACK };
+    let phase = if frame == 0 { 0.0f32 } else { std::f32::consts::PI };
     p.vline(15, 4, 58, pal.gold_s);
     p.vline(16, 4, 58, pal.gold);
+    p.rect(14, 2, 4, 3, pal.gold_hi); // Spearhead finial
     p.cyl_bar(4, 11, 24, pal.gold_s, pal.gold_hi, pal.gold, pal.gold_d, pal.deep);
     for y in 13..=50 {
-        let wave = (((y - 13) as f32 * 0.25).sin() * if y > 26 { 2.0 } else { 1.0 }).round() as i32;
+        let wave = (((y - 13) as f32 * 0.25 + phase).sin() * if y > 26 { 2.2 } else { 1.1 }).round() as i32;
         let cut = if y > 42 { y - 42 } else { 0 };
         for i in 0..20i32 {
             if cut > 0 && ((i as f32) - 9.5).abs() < cut as f32 { continue; }
             let border = i < 2 || i >= 18 || y == 13;
-            let c = if border { pal.gold_hi } else if (i + y) % 5 == 0 { pal.cloth_h } else if i > 14 { pal.cloth_d } else { pal.cloth };
+            let emblem = if is_w {
+                ((i == 9 || i == 10) && y >= 21 && y <= 34) || (y >= 25 && y <= 26 && i >= 6 && i <= 13)
+            } else {
+                (y >= 23 && y <= 32) && ((i - 9).abs() == (y - 23) / 2 || (i - 10).abs() == (y - 23) / 2)
+            };
+            let c = if border || emblem {
+                pal.gold_hi
+            } else if (i + y + frame as i32 * 2) % 5 == 0 {
+                pal.cloth_h
+            } else if i > 14 {
+                pal.cloth_d
+            } else {
+                pal.cloth
+            };
             p.px(6 + wave + i, y, c);
         }
     }
     p.apply_outline(pal.outline);
+    p
+}
+
+fn generate_lantern_post() -> RgbaImage {
+    let mut p = RgbaImage::new(24, 56);
+    // Stone Base Plinth + Wrought-Iron Curved Street Lamp Post
+    p.cyl_bar(7, 48, 10, hex(0x88909c), hex(0x626a76), hex(0x424854), hex(0x282d36), hex(0x161920));
+    p.cyl_bar(8, 45, 8, hex(0x9ea6b2), hex(0x707884), hex(0x4c535e), hex(0x2e333c), hex(0x181b22));
+    p.vline(11, 10, 36, hex(0x3a404d));
+    p.vline(12, 10, 36, hex(0x1c2029));
+    // Curved Cross-Arm & Glowing Amber Medieval Lantern Cage!
+    p.hline(11, 11, 8, hex(0x4c5463));
+    p.vline(18, 11, 5, hex(0x3a404d));
+    p.rect(14, 15, 9, 2, hex(0xf2c14e));
+    p.rect(15, 17, 7, 9, hex(0xffb83d));
+    p.rect(16, 18, 5, 7, hex(0xfff0a8));
+    p.rect(17, 20, 3, 3, hex(0xffffff));
+    p.rect(14, 26, 9, 2, hex(0x3a404d));
+    p.rect(10, 7, 4, 4, hex(0xf2c14e));
+    p.apply_outline(hex(0x0a0c12));
+    p
+}
+
+fn generate_butterfly(frame: usize) -> RgbaImage {
+    let mut p = RgbaImage::new(16, 16);
+    let wing = if frame == 0 { hex(0xffdf6b) } else { hex(0x78f5e8) };
+    let rim = if frame == 0 { hex(0xf29f24) } else { hex(0x24b8db) };
+    p.vline(8, 6, 5, hex(0x1e222e));
+    if frame == 0 {
+        p.rect(3, 4, 5, 4, wing);
+        p.rect(9, 4, 5, 4, wing);
+        p.rect(4, 8, 4, 3, rim);
+        p.rect(9, 8, 4, 3, rim);
+    } else {
+        p.rect(5, 3, 3, 5, wing);
+        p.rect(9, 3, 3, 5, wing);
+        p.rect(5, 8, 3, 3, rim);
+        p.rect(9, 8, 3, 3, rim);
+    }
     p
 }
 
@@ -1816,8 +1870,14 @@ pub fn prop_pine_uv() -> [f32; 4] { uv_rect(128, 300, 48, 72) }
 pub fn prop_tent_w_uv() -> [f32; 4] { uv_rect(176, 300, 48, 64) }
 pub fn prop_tent_b_uv() -> [f32; 4] { uv_rect(224, 300, 48, 64) }
 pub fn prop_flame_uv(f: usize) -> [f32; 4] { uv_rect(272 + (f as u32 & 3) * 32, 300, 32, 48) }
-pub fn prop_banner_w_uv() -> [f32; 4] { uv_rect(400, 300, 32, 64) }
-pub fn prop_banner_b_uv() -> [f32; 4] { uv_rect(432, 300, 32, 64) }
+pub fn prop_banner_w_uv(f: usize) -> [f32; 4] {
+    if (f & 1) == 0 { uv_rect(400, 300, 32, 64) } else { uv_rect(928, 300, 32, 64) }
+}
+pub fn prop_banner_b_uv(f: usize) -> [f32; 4] {
+    if (f & 1) == 0 { uv_rect(432, 300, 32, 64) } else { uv_rect(960, 300, 32, 64) }
+}
+pub fn prop_lantern_post_uv() -> [f32; 4] { uv_rect(992, 300, 24, 56) }
+pub fn prop_butterfly_uv(f: usize) -> [f32; 4] { uv_rect(992 + (f as u32 & 1) * 16, 360, 16, 16) }
 pub fn prop_shadow_uv() -> [f32; 4] { uv_rect(464, 300, 32, 24) }
 pub fn ov_selection_rune_uv() -> [f32; 4] { uv_rect(512, 300, 32, 32) }
 pub fn ov_legal_gem_uv() -> [f32; 4] { uv_rect(544, 300, 24, 24) }
@@ -1883,8 +1943,13 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     for f in 0..4usize {
         atlas.blit(&generate_flame(f), 272 + f as u32 * 32, 300);
     }
-    atlas.blit(&generate_banner(true), 400, 300);
-    atlas.blit(&generate_banner(false), 432, 300);
+    atlas.blit(&generate_banner_frame(true, 0), 400, 300);
+    atlas.blit(&generate_banner_frame(false, 0), 432, 300);
+    atlas.blit(&generate_banner_frame(true, 1), 928, 300);
+    atlas.blit(&generate_banner_frame(false, 1), 960, 300);
+    atlas.blit(&generate_lantern_post(), 992, 300);
+    atlas.blit(&generate_butterfly(0), 992, 360);
+    atlas.blit(&generate_butterfly(1), 1008, 360);
     atlas.blit(&generate_shadow(), 464, 300);
     atlas.blit(&generate_ov_selection_rune(), 512, 300);
     atlas.blit(&generate_ov_legal_gem(), 544, 300);
@@ -2135,9 +2200,9 @@ pub fn build_hd2d_courtyard_texture() -> RgbaImage {
             let on_ew = dy.abs() < 0.075 && dist < 0.72;
 
             let col = if dist > 0.96 {
-                void_bg
+                if ((x + y) & 6) == 0 { hex(0x0c1b1c) } else { void_bg }
             } else if dist > 0.87 {
-                if dither { turf[3] } else { void_bg }
+                if dither { turf[3] } else { hex(0x0d1d1c) }
             } else if !on_ns && !on_ew && moat_dist < 0.056 {
                 if moat_dist > 0.047 { hex(0x141318) }
                 else if moat_dist > 0.041 { rim_hi }
@@ -2154,17 +2219,36 @@ pub fn build_hd2d_courtyard_texture() -> RgbaImage {
         }
     }
 
-    // Flagstone Citadel Courtyard Apron around 10x10 War-Table
+    // Flagstone Citadel Courtyard Apron around 10x10 War-Table (with Subtle Cracks, Corner Moss & Fallen Golden Leaves!)
     let amin = 228;
     let amax = S - 228;
     for y in (amin..amax).step_by(16) {
         for x in (amin..amax).step_by(16) {
             if x > 296 && x < S - 312 && y > 296 && y < S - 312 { continue; }
             let chk = (((x + y) >> 4) & 1) == 0;
+            let rv = rng.next();
             img.rect(x, y, 16, 16, hex(0x0d0d10));
             img.rect(x + 1, y + 1, 14, 14, if chk { rim_a } else { rim_b });
             img.hline(x + 1, y + 1, 14, rim_hi);
+            // Subtle flagstone cracks, mossy corner tufts & warm golden courtyard leaves!
+            if rv < 0.14 {
+                img.rect(x + 4, y + 5, 6, 1, hex(0x161416));
+                img.rect(x + 9, y + 6, 1, 5, hex(0x161416));
+            } else if rv > 0.88 {
+                img.rect(x + 2, y + 11, 4, 3, hex(0x3a6e3e));
+                img.rect(x + 3, y + 11, 2, 2, hex(0x62a852));
+            } else if rv > 0.79 && rv <= 0.85 {
+                img.rect(x + 6, y + 7, 3, 2, hex(0xe8a838));
+                img.px(x + 8, y + 6, hex(0xffd266));
+            }
         }
+    }
+    // Inlaid Golden Corner Courtyard Medallions framing the outer flagstone corners!
+    for &(cx, cy) in &[(248, 248), (S - 248, 248), (248, S - 248), (S - 248, S - 248)] {
+        img.rect(cx - 10, cy - 10, 20, 20, hex(0x161314));
+        img.rect(cx - 8, cy - 8, 16, 16, trim_a);
+        img.rect(cx - 6, cy - 6, 12, 12, rim_a);
+        img.rect(cx - 3, cy - 3, 6, 6, hex(0xffdc78));
     }
 
     // North & South Cobblestone Causeway Bridges + Agatha Blue & Mason Red Runners + Braziers!

@@ -84,43 +84,51 @@ pub struct Board2DState<'a> {
     pub right_drag_from: &'a mut Option<u8>,
 }
 
+pub const LICHESS_PALETTES: [&str; 5] = [
+    "Agatha Slate",
+    "Tournament Walnut",
+    "Championship Emerald",
+    "Lichess Blue-Steel",
+    "Royal Obsidian-Gold",
+];
+
 fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
-    // High-Contrast Tournament Lichess Palettes (White & Black pieces pop unmistakably on every square!)
+    // 5 Pro Tournament Lichess Palettes (White & Black pieces pop unmistakably on every square!)
     match theme_idx % 5 {
         0 => (
-            // Agatha vs Mason — Warm Cream-Travertine vs Rich Emerald-Slate
+            // Agatha Slate — Warm Cream-Travertine vs Rich Emerald-Slate
             Color32::from_rgb(238, 228, 206),
             Color32::from_rgb(76, 114, 126),
             Color32::from_rgb(30, 39, 52),
             Color32::from_rgba_unmultiplied(248, 212, 86, 138),
         ),
         1 => (
-            // Songs of Conquest — Classic Warm Lichess Walnut!
+            // Tournament Walnut — Classic Warm Lichess Championship Wood!
             Color32::from_rgb(242, 220, 184),
             Color32::from_rgb(176, 130, 92),
-            Color32::from_rgb(68, 50, 34),
+            Color32::from_rgb(66, 46, 30),
             Color32::from_rgba_unmultiplied(210, 216, 102, 145),
         ),
         2 => (
-            // Cyber Holodeck — Tournament Lichess Emerald Green!
-            Color32::from_rgb(226, 234, 224),
-            Color32::from_rgb(86, 134, 98),
-            Color32::from_rgb(32, 52, 38),
+            // Championship Emerald — Crisp Tournament Green!
+            Color32::from_rgb(232, 238, 226),
+            Color32::from_rgb(84, 136, 98),
+            Color32::from_rgb(28, 48, 36),
             Color32::from_rgba_unmultiplied(248, 226, 92, 138),
         ),
         3 => (
-            // Arcane Sanctum — Warm Parchment vs Deep Slate-Indigo!
-            Color32::from_rgb(232, 228, 236),
-            Color32::from_rgb(108, 116, 148),
-            Color32::from_rgb(38, 42, 58),
-            Color32::from_rgba_unmultiplied(245, 198, 86, 140),
+            // Lichess Blue-Steel — Classic Broadcast Slate-Blue!
+            Color32::from_rgb(226, 232, 240),
+            Color32::from_rgb(104, 126, 158),
+            Color32::from_rgb(34, 44, 62),
+            Color32::from_rgba_unmultiplied(245, 204, 86, 140),
         ),
         _ => (
-            // Grandmaster Walnut — Classic Championship Wood!
-            Color32::from_rgb(242, 220, 184),
-            Color32::from_rgb(176, 130, 92),
-            Color32::from_rgb(62, 42, 26),
-            Color32::from_rgba_unmultiplied(210, 216, 102, 145),
+            // Royal Obsidian-Gold — Warm Ivory Marble vs Deep Charcoal-Bronze!
+            Color32::from_rgb(234, 226, 210),
+            Color32::from_rgb(86, 82, 92),
+            Color32::from_rgb(26, 24, 30),
+            Color32::from_rgba_unmultiplied(242, 194, 72, 145),
         ),
     }
 }
@@ -317,6 +325,11 @@ pub fn render_lichess_board_2d(
                     if let Some((lf, lt)) = state.last_move {
                         if sq == lf || sq == lt {
                             painter.rect_filled(r_sq, Rounding::ZERO, last_c);
+                            painter.rect_stroke(
+                                r_sq.shrink(1.0),
+                                Rounding::ZERO,
+                                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(255, 236, 150, 96)),
+                            );
                         }
                     }
                     if let Some((pf, pt)) = state.premove {
@@ -425,7 +438,10 @@ pub fn render_lichess_board_2d(
                 Stroke::new(1.5_f32, Color32::from_rgba_unmultiplied(8, 10, 16, 110)),
             );
 
-            // 2. Authentic Lichess Legal Move Dots & 4-Corner Capture Wedges!
+            // 2. Authentic Lichess Legal Move Dots, Hover Target Highlight & 4-Corner Capture Wedges!
+            let hover_sq_2d = response
+                .hover_pos()
+                .and_then(|hp| screen_to_sq(board_rect, sq_size, state.orientation, hp));
             for mv in state.legal_moves {
                 let c = sq_to_screen(
                     board_rect,
@@ -434,10 +450,17 @@ pub fn render_lichess_board_2d(
                     sq_file(mv.to) as f32,
                     sq_rank(mv.to) as f32,
                 );
+                let r_sq = Rect::from_center_size(c, Vec2::splat(sq_size));
+                if hover_sq_2d == Some(mv.to) {
+                    painter.rect_filled(
+                        r_sq,
+                        Rounding::ZERO,
+                        Color32::from_rgba_unmultiplied(36, 168, 92, 92),
+                    );
+                }
                 if mv.captured.is_some() || mv.is_en_passant {
-                    let r_sq = Rect::from_center_size(c, Vec2::splat(sq_size));
                     let d = sq_size * 0.22;
-                    let wcol = Color32::from_rgba_unmultiplied(20, 85, 30, 148);
+                    let wcol = Color32::from_rgba_unmultiplied(20, 85, 30, 158);
                     for tri in [
                         vec![r_sq.left_top(), r_sq.left_top() + Vec2::new(d, 0.0), r_sq.left_top() + Vec2::new(0.0, d)],
                         vec![r_sq.right_top(), r_sq.right_top() + Vec2::new(-d, 0.0), r_sq.right_top() + Vec2::new(0.0, d)],
@@ -449,8 +472,8 @@ pub fn render_lichess_board_2d(
                 } else {
                     painter.circle_filled(
                         c,
-                        sq_size * 0.145,
-                        Color32::from_rgba_unmultiplied(20, 85, 30, 125),
+                        sq_size * 0.148,
+                        Color32::from_rgba_unmultiplied(20, 85, 30, 132),
                     );
                 }
             }

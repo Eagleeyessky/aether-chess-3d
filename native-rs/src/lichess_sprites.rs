@@ -231,6 +231,21 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
             if let Some(p) = hi.finish() {
                 stroke_only(&mut pm, &p, hi_stroke, 5.5);
             }
+            // Crisp upper merlon bevel glints + recessed fortress window embrasure
+            let mut mhi = PathBuilder::new();
+            mhi.move_to(78.0, 62.0);
+            mhi.line_to(78.0, 84.0);
+            mhi.move_to(122.0, 62.0);
+            mhi.line_to(122.0, 84.0);
+            if let Some(p) = mhi.finish() {
+                stroke_only(&mut pm, &p, hi_stroke, 4.0);
+            }
+            if let Some(win) = ellipse_path(128.0, 144.0, 6.0, 13.0) {
+                let mut wp = Paint::default();
+                wp.set_color(inner_line);
+                wp.anti_alias = true;
+                pm.fill_path(&win, &wp, FillRule::Winding, Transform::identity(), None);
+            }
         }
         PieceKind::Knight => {
             draw_base_pedestal(&mut pm, 224.0, 74.0, &main_paint, outline, inner_line);
@@ -276,6 +291,16 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
             hi.quad_to(94.0, 72.0, 112.0, 58.0);
             if let Some(p) = hi.finish() {
                 stroke_only(&mut pm, &p, hi_stroke, 4.5);
+            }
+            // Secondary contoured neck specular highlight & golden knight bridle ring!
+            let mut neck_hi = PathBuilder::new();
+            neck_hi.move_to(92.0, 152.0);
+            neck_hi.quad_to(84.0, 176.0, 88.0, 196.0);
+            if let Some(p) = neck_hi.finish() {
+                stroke_only(&mut pm, &p, hi_stroke, 4.0);
+            }
+            if let Some(br) = ellipse_path(78.0, 128.0, 5.0, 5.0) {
+                stroke_only(&mut pm, &br, accent_col, 2.8);
             }
         }
         PieceKind::Bishop => {
@@ -352,6 +377,12 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
                 if let Some(p) = ellipse_path(tx, ty, 11.0, 11.0) {
                     fill_and_stroke(&mut pm, &p, &main_paint, outline, 5.0);
                 }
+                if let Some(gl) = ellipse_path(tx - 3.0, ty - 3.0, 3.2, 3.2) {
+                    let mut gp = Paint::default();
+                    gp.set_color(hi_stroke);
+                    gp.anti_alias = true;
+                    pm.fill_path(&gl, &gp, FillRule::Winding, Transform::identity(), None);
+                }
             }
             let mut bands = PathBuilder::new();
             bands.move_to(76.0, 174.0);
@@ -391,14 +422,10 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
             cross.line_to(136.0, 74.0);
             cross.close();
             if let Some(p) = cross.finish() {
-                if is_w {
-                    fill_and_stroke(&mut pm, &p, &main_paint, outline, 5.5);
-                } else {
-                    let mut ap = Paint::default();
-                    ap.set_color(accent_col);
-                    ap.anti_alias = true;
-                    fill_and_stroke(&mut pm, &p, &ap, outline, 5.5);
-                }
+                let mut ap = Paint::default();
+                ap.set_color(accent_col);
+                ap.anti_alias = true;
+                fill_and_stroke(&mut pm, &p, &ap, outline, 5.5);
             }
             let mut lobes = PathBuilder::new();
             lobes.move_to(72.0, 204.0);

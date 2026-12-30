@@ -406,14 +406,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
         albedo = srgb_to_lin(srgb_c);
     }
-    // 3 = BRUSHED FORGED PLATE ARMOR (High-Contrast: Mirror-Bright Silver for White vs Deep Blackened Iron for Black!)
+    // 3 = BRUSHED FORGED PLATE ARMOR (Hammered Micro-Relief + High-Contrast Mirror Silver vs Blackened Obsidian Iron!)
     else if (mat_kind == 3.0) {
         let is_white_piece = in.tint.a < 0.5;
-        metalness = select(0.76, 0.88, is_white_piece);
-        roughness = select(0.28, 0.19, is_white_piece);
+        let hammer = sin(in.world_pos.x * 26.0 + in.world_pos.y * 22.0) * cos(in.world_pos.z * 26.0 - in.world_pos.y * 18.0) * 0.055;
+        albedo *= (0.98 + hammer);
+        metalness = select(0.78, 0.90, is_white_piece);
+        roughness = clamp(select(0.27, 0.18, is_white_piece) - hammer * 0.65, 0.12, 0.38);
         let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.8);
-        let rim_c = select(vec3<f32>(0.95, 0.24, 0.16), vec3<f32>(0.42, 0.78, 1.0), is_white_piece);
-        emissive += rim_c * fres * select(0.28, 0.24, is_white_piece);
+        let rim_c = select(vec3<f32>(0.96, 0.26, 0.16), vec3<f32>(0.42, 0.78, 1.0), is_white_piece);
+        emissive += rim_c * fres * select(0.30, 0.24, is_white_piece);
     }
     // 4 = POLISHED ROYAL GOLD / WAR-BRONZE TRIM (Pure Physical IBL — ZERO Diagonal Artifacts!)
     else if (mat_kind == 4.0) {
@@ -473,21 +475,29 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let frame_ao = mix(0.78, 1.0, smoothstep(4.02, 3.68, edge_rim));
         extra_ao = piece_ao * grout_ao * frame_ao;
     }
-    // 8 = GILDED SUNLIT SANDSTONE COUNCIL PLAZA MOSAIC FLOOR (Warm Golden-Hour Stone!)
+    // 8 = GILDED SUNLIT SANDSTONE COUNCIL PLAZA MOSAIC FLOOR (Carved Flagstone Mortar + 8-Point Royal Compass Rose!)
     else if (mat_kind == 8.0) {
         let r = length(in.world_pos.xz);
         let ang = atan2(in.world_pos.z, in.world_pos.x);
+        let ring_f = fract(r * 0.65);
+        let spoke_f = fract(ang * 5.09);
         let ring_idx = floor(r * 0.65);
         let checker = fract((ring_idx + floor(ang * 5.09)) * 0.5) > 0.25;
-        let tex_n = (sin(in.world_pos.x * 3.1) * cos(in.world_pos.z * 2.9)) * 0.045;
-        var p_s = select(vec3<f32>(0.50, 0.44, 0.35), vec3<f32>(0.66, 0.59, 0.48), checker) + vec3<f32>(tex_n);
-        let gold_ring = step(abs(r - 11.2), 0.16) + step(abs(r - 8.2), 0.12) + step(abs(r - 5.9), 0.08);
-        let ray = step(abs(sin(ang * 8.0)), 0.06) * step(5.8, r) * step(r, 11.4);
-        let g = clamp(gold_ring + ray * 0.7, 0.0, 1.0);
+        let tex_n = (sin(in.world_pos.x * 3.1) * cos(in.world_pos.z * 2.9)) * 0.048;
+        let mortar = step(ring_f, 0.045) + step(spoke_f, 0.042);
+        var p_s = select(vec3<f32>(0.48, 0.42, 0.34), vec3<f32>(0.67, 0.60, 0.49), checker) + vec3<f32>(tex_n);
+        p_s *= select(1.0, 0.68, mortar > 0.5);
+        let gold_ring = step(abs(r - 11.2), 0.16) + step(abs(r - 8.2), 0.12) + step(abs(r - 5.9), 0.09);
+        let ray = step(abs(sin(ang * 4.0)), 0.045) * step(5.8, r) * step(r, 11.35);
+        let sub_ray = step(abs(sin(ang * 8.0)), 0.032) * step(8.2, r) * step(r, 11.2);
+        let g = clamp(gold_ring + ray * 0.82 + sub_ray * 0.55, 0.0, 1.0);
         p_s = mix(p_s, vec3<f32>(0.96, 0.78, 0.34), g);
+        // Warm golden-hour glow pool around the 12 colonnade torch pillars (r = 12.2)!
+        let col_ring = exp(-abs(r - 11.4) * 1.15) * (0.55 + 0.45 * pow(max(0.0, cos(ang * 12.0)), 4.0));
+        emissive += vec3<f32>(0.92, 0.56, 0.20) * col_ring * 0.14;
         albedo = srgb_to_lin(p_s);
-        metalness = g * 0.84;
-        roughness = mix(0.60, 0.20, g);
+        metalness = g * 0.86;
+        roughness = mix(0.62, 0.19, g);
     }
     // 9 = SHIMMERING CRYSTAL TURQUOISE-SAPPHIRE RIVER MOAT WATER (Animated Sunlit Caustics & Shoreline Foam!)
     else if (mat_kind == 9.0) {
@@ -544,22 +554,23 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         metalness = 0.06;
         roughness = 0.82;
     }
-    // 13 = CARVED DARK OAK WOOD TIMBER (Fast Analytic Wood Grain!)
+    // 13 = CARVED DARK OAK WOOD TIMBER (Warm Carved Walnut Grain + Edge Sheen!)
     else if (mat_kind == 13.0) {
-        let wp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 7.5;
-        let streak = sin(wp.y * 2.2 + sin(wp.x * 1.4) * 2.4) * 0.5 + 0.5;
-        albedo *= (0.76 + streak * 0.36);
-        metalness = 0.04;
-        roughness = 0.72;
+        let wp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 8.2;
+        let streak = sin(wp.y * 2.6 + sin(wp.x * 1.6) * 2.5) * 0.5 + 0.5;
+        let knot = exp(-pow(fract(wp.x * 0.18) - 0.5, 2.0) * 40.0) * 0.12;
+        albedo *= (0.74 + streak * 0.38 - knot);
+        metalness = 0.06;
+        roughness = 0.66;
     }
-    // 14 = RIPPLED DAMASCUS FORGED STEEL BLADE (Pure Razor Specular Edge + Subtle Steel Sheen!)
+    // 14 = RIPPLED DAMASCUS FORGED STEEL BLADE (Folded Watered-Steel Wave Pattern + Razor Specular Edge!)
     else if (mat_kind == 14.0) {
         metalness = 0.96;
-        roughness = 0.12;
-        let dam = sin(in.world_pos.y * 30.0 + in.world_pos.x * 14.0) * 0.5 + 0.5;
-        albedo *= (0.88 + dam * 0.18);
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
-        emissive += vec3<f32>(0.78, 0.90, 1.0) * fres * 0.34;
+        roughness = 0.11;
+        let dam = sin(in.world_pos.y * 34.0 + sin(in.world_pos.x * 22.0 + in.world_pos.z * 22.0) * 2.2) * 0.5 + 0.5;
+        albedo *= (0.84 + dam * 0.24);
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.5);
+        emissive += vec3<f32>(0.82, 0.92, 1.0) * fres * 0.38;
     }
 
     // Calibrated Cinematic Linear PBR Sun + Analytical IBL + Multi-Layer Ambient Occlusion + 4-Tap PCF Shadows!
