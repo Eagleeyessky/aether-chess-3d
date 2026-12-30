@@ -599,11 +599,14 @@ mod android_backend {
                 return None;
             }
             let vm = unsafe { jni::JavaVM::from_raw(vm_ptr as *mut jni::sys::JavaVM) }.ok()?;
-            let env = vm.attach_current_thread().ok()?;
-            let local = unsafe { jni::objects::JObject::from_raw(activity_ptr as jni::sys::jobject) };
-            let global = env.new_global_ref(&local).ok();
-            std::mem::forget(local);
-            let activity = global?;
+            let activity = {
+                let env = vm.attach_current_thread().ok()?;
+                let local =
+                    unsafe { jni::objects::JObject::from_raw(activity_ptr as jni::sys::jobject) };
+                let global = env.new_global_ref(&local).ok();
+                std::mem::forget(local);
+                global?
+            };
             Some(Self { vm, activity })
         }
 
