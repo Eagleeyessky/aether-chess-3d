@@ -1142,7 +1142,7 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
 
     // 2. Barding / Heraldic Caparison & High-Cantle Medieval War-Saddle!
     if is_destrier {
-        // Steel Peytral Chest Armor + Draped Royal Cobalt & Gold Caparison Skirt!
+        // Steel Peytral Chest Armor + Embossed Royal Gold Cross Medallion + Draped Royal Cobalt Caparison Skirt!
         m.add_elliptical_lathe(
             &[
                 (0.134, 0.162, 0.10),
@@ -1154,6 +1154,9 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
             tf(Vec3::new(0.0, 0.50, 0.0), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE),
             fc.armor,
         );
+        m.add_torus(0.128, 0.011, 14, 5, tf(Vec3::new(0.0, 0.50, 0.22), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+        m.add_box(Vec3::new(0.014, 0.075, 0.014), tr(0.0, 0.50, 0.335), fc.gold);
+        m.add_box(Vec3::new(0.056, 0.014, 0.014), tr(0.0, 0.51, 0.335), fc.gold);
         // Flowing front & flank cloth caparison skirts with gilded scalloped hem
         for sx in [-1.0f32, 1.0] {
             m.add_box(Vec3::new(0.018, 0.155, 0.28), tr(sx * 0.136, 0.42, -0.02), fc.cloth);
@@ -1162,7 +1165,11 @@ fn add_anatomical_horse(m: &mut MeshData, is_destrier: bool, fc: &FactionColors)
         m.add_box(Vec3::new(0.125, 0.135, 0.020), tf(Vec3::new(0.0, 0.36, 0.31), Vec3::new(-0.18, 0.0, 0.0), Vec3::ONE), fc.cloth);
         m.add_box(Vec3::new(0.128, 0.018, 0.022), tf(Vec3::new(0.0, 0.23, 0.33), Vec3::new(-0.18, 0.0, 0.0), Vec3::ONE), fc.gold);
     } else {
-        // Agile Steppe Cossack Embroidered Crimson Saddle-Cloth (Cheprak) cleared cleanly outside horse barrel (ZERO clipping!)
+        // Agile Steppe Cossack Embroidered Crimson Saddle-Cloth (Cheprak) + Brass-Studded Crimson Breastcollar!
+        m.add_torus(0.126, 0.012, 14, 5, tf(Vec3::new(0.0, 0.50, 0.22), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.cloth);
+        for bx in [-0.075f32, 0.0, 0.075] {
+            m.add_sphere(0.018, 6, 5, tr(bx, 0.48, 0.32 - bx.abs() * 0.55), fc.gold);
+        }
         for sx in [-1.0f32, 1.0] {
             m.add_box(Vec3::new(0.016, 0.115, 0.23), tr(sx * 0.144, 0.47, -0.02), fc.cloth);
             m.add_box(Vec3::new(0.018, 0.015, 0.24), tr(sx * 0.146, 0.355, -0.02), fc.gold);
@@ -1295,20 +1302,23 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.set_bone(BONE_HEAD, Vec3::new(0.0, 0.94, 0.0));
                 add_sculpted_head(&mut m, 1.00, 0.96, &fc);
                 add_tail_sallet_helm(&mut m, 1.00, 1.00, &fc);
-                // Short navy crest plume trailing behind the sallet tail
-                m.add_cone(0.020, 0.12, 6, tf(Vec3::new(0.0, 1.09, -0.09), Vec3::new(-1.05, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                // Short royal cobalt crest plume trailing behind the sallet tail + waist belt pouch
+                m.add_cone(0.022, 0.13, 6, tf(Vec3::new(0.0, 1.09, -0.09), Vec3::new(-1.05, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                m.add_box(Vec3::new(0.032, 0.042, 0.024), tr(0.115, 0.56, 0.04), fc.wood);
                 // Left Arm holding Curved Gothic Heater Shield
                 m.set_bone(BONE_LEFT_ARM, Vec3::new(-0.15, 0.86, 0.0));
                 let sh_hand = Vec3::new(-0.15, 0.72, 0.14);
                 m.add_armored_arm(Vec3::new(-0.15, 0.86, 0.0), Vec3::new(-0.20, 0.75, 0.05), sh_hand, 0.78, fc.armor, fc.gold, fc.cloth);
                 let sh_tf = tf(Vec3::new(-0.15, 0.72, 0.20), Vec3::new(-0.06, -0.32, 0.05), Vec3::ONE);
                 m.add_heater_shield(0.145, 0.36, sh_tf, fc.cloth, fc.gold, fc.core);
-                // Right Arm gripping Ashwood Swiss Halberd resting directly on y = 0.0!
+                // Right Arm gripping Ashwood Swiss Halberd resting directly on y = 0.0 (+ royal cobalt-gold tassel!)
                 m.set_bone(BONE_RIGHT_ARM, Vec3::new(0.15, 0.86, 0.0));
                 let wp_hand = Vec3::new(0.20, 0.78, 0.10);
                 m.add_armored_arm(Vec3::new(0.15, 0.86, 0.0), Vec3::new(0.21, 0.75, 0.04), wp_hand, 0.78, fc.armor, fc.gold, fc.cloth);
                 m.add_cylinder(0.015, 0.013, 1.38, 8, tr(0.20, 0.73, 0.10), fc.wood);
                 m.add_cone(0.020, 0.075, 6, tr(0.20, 0.038, 0.10), fc.gold);
+                m.add_torus(0.022, 0.008, 8, 4, tr(0.20, 1.28, 0.10), fc.gold);
+                m.add_cone(0.024, 0.10, 6, tf(Vec3::new(0.20, 1.22, 0.08), Vec3::new(0.22, 0.0, 0.0), Vec3::ONE), fc.cloth);
                 m.add_halberd_head(tf(Vec3::new(0.20, 1.40, 0.10), Vec3::new(0.0, 0.58, 0.0), Vec3::ONE), fc.blade, fc.gold);
             } else {
                 // MASON BLACK PAWN — 16th-Century Barbary Corsair / Ottoman Levend Sea-Raider!
@@ -1332,12 +1342,14 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     Mat4::IDENTITY,
                     linen_dark,
                 );
-                // Open-front embroidered crimson Yelek vest panels cleared strictly outside shirt (ZERO Z-fighting!)
+                // Open-front embroidered crimson Yelek vest panels + crossed brass-buckled leather baldric strap (ZERO Z-fighting!)
                 for sx in [-1.0f32, 1.0] {
                     m.add_box(Vec3::new(0.050, 0.145, 0.022), tf(Vec3::new(sx * 0.082, 0.80, 0.092), Vec3::new(0.0, sx * 0.36, 0.0), Vec3::ONE), fc.cloth);
                     m.add_box(Vec3::new(0.010, 0.148, 0.024), tf(Vec3::new(sx * 0.036, 0.80, 0.108), Vec3::new(0.0, sx * 0.18, 0.0), Vec3::ONE), fc.gold);
                 }
-                // Thick multi-wrap crimson Zenner waist cummerbund sash with trailing side tail!
+                m.add_box(Vec3::new(0.018, 0.18, 0.014), tf(Vec3::new(0.0, 0.79, 0.108), Vec3::new(0.0, 0.0, 0.58), Vec3::ONE), fc.wood);
+                m.add_box(Vec3::new(0.026, 0.026, 0.018), tr(0.0, 0.79, 0.114), fc.gold);
+                // Thick multi-wrap crimson Zenner waist cummerbund sash with gilded clasp & trailing side tail!
                 m.add_elliptical_lathe(
                     &[
                         (0.118, 0.090, 0.54),
@@ -1393,9 +1405,13 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
             if is_w {
                 // AGATHA WHITE ROOK — Authentic 15th-Century Weathered Gothic Stone Donjon Keep!
                 let keep_stone = [0.68, 0.66, 0.62, MAT_STONE_MASONRY];
-                // Battered plinth foundation resting squarely at y = 0.0
+                // Battered plinth foundation + 4 stepped Gothic corner buttresses resting squarely at y = 0.0
                 m.add_box(Vec3::new(0.295, 0.08, 0.295), tr(0.0, 0.08, 0.0), keep_stone);
                 m.add_box(Vec3::new(0.305, 0.018, 0.305), tr(0.0, 0.165, 0.0), fc.gold);
+                for (bx, bz) in [(-0.26f32, 0.0f32), (0.26, 0.0), (0.0, -0.26)] {
+                    m.add_box(Vec3::new(0.052, 0.19, 0.052), tr(bx, 0.19, bz), keep_stone);
+                    m.add_cone(0.058, 0.11, 4, tr(bx, 0.43, bz), fc.cloth);
+                }
                 // Tall slender Gothic square keep shaft
                 m.add_box(Vec3::new(0.220, 0.46, 0.220), tr(0.0, 0.60, 0.0), keep_stone);
                 // Projecting corbelled machicolation parapet crown
@@ -1484,10 +1500,11 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_flowing_cloak(0.20, 0.36, 0.48, 0.06, true, tr(0.0, axle_y + 0.68, -0.095), fc.cloak);
                 m.set_bone(BONE_HEAD, Vec3::new(0.0, axle_y + 0.74, 0.0));
                 add_sculpted_head(&mut m, axle_y + 0.80, 0.82, &fc);
-                // Authentic Pointed Ottoman Chichak Iron Conical Helmet with Nasal Bar!
+                // Authentic Pointed Ottoman Chichak Iron Conical Helmet with Nasal Bar & Flowing Crimson Horsehair Plume!
                 m.add_cone(0.072, 0.155, 12, tr(0.0, axle_y + 0.90, 0.0), fc.armor);
                 m.add_torus(0.072, 0.010, 12, 4, tr(0.0, axle_y + 0.83, 0.0), fc.gold);
                 m.add_box(Vec3::new(0.009, 0.060, 0.012), tr(0.0, axle_y + 0.81, 0.070), fc.gold);
+                m.add_cone(0.024, 0.18, 6, tf(Vec3::new(0.0, axle_y + 0.99, -0.04), Vec3::new(-0.92, 0.0, 0.0), Vec3::ONE), fc.cloth);
                 // Right Arm thrusting War-Spear forward; Left Arm gripping reins
                 m.set_bone(BONE_RIGHT_ARM, Vec3::new(0.12, axle_y + 0.63, 0.0));
                 m.add_armored_arm(Vec3::new(0.12, axle_y + 0.63, 0.0), Vec3::new(0.18, axle_y + 0.55, 0.05), Vec3::new(0.20, axle_y + 0.62, 0.14), 0.70, fc.armor, fc.gold, fc.cloth);
@@ -1726,8 +1743,9 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     tf(Vec3::new(0.0, 0.0, -0.015), Vec3::new(0.08, 0.0, 0.0), Vec3::ONE),
                     fc.body,
                 );
-                // Crimson-trimmed cowl hem framing the shadowed face + natural drooping liripipe hood tail behind (-Z)!
-                m.add_torus(0.088, 0.012, 14, 5, tf(Vec3::new(0.0, 1.19, 0.072), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                // Crimson-trimmed & gold-edged cowl hem framing the shadowed face + shoulder gold stole + natural drooping liripipe hood tail behind (-Z)!
+                m.add_torus(0.088, 0.013, 14, 5, tf(Vec3::new(0.0, 1.19, 0.072), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                m.add_torus(0.095, 0.007, 14, 4, tf(Vec3::new(0.0, 1.19, 0.066), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), fc.gold);
                 m.add_cone(0.068, 0.22, 8, tf(Vec3::new(0.0, 1.27, -0.12), Vec3::new(-1.12, 0.0, 0.0), Vec3::ONE), fc.body);
                 // Shadowed Face Void + Faint Glowing Ember Eyes beneath the Cowl!
                 m.add_sphere(0.066, 10, 8, tr(0.0, 1.18, 0.015), [0.02, 0.02, 0.03, MAT_MATTE]);
@@ -1796,11 +1814,16 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     m.add_cylinder(0.026, 0.020, 0.24, 7, tf(Vec3::new(sx * 0.072, 1.18, -0.015), Vec3::new(0.12, 0.0, -sx * 0.12), Vec3::ONE), queen_hair);
                 }
                 m.add_flowing_cloak(0.14, 0.24, 0.40, 0.045, false, tr(0.0, 1.32, -0.074), fc.body);
+                // Royal Gold-Laced Bodice Stomacher + Fitted Gothic 8-Point Fleur-de-Lis Crown with Pearl Finials!
+                m.add_box(Vec3::new(0.036, 0.145, 0.018), tr(0.0, 0.96, 0.086), fc.gold);
                 m.add_torus(0.080, 0.014, 18, 5, tr(0.0, 1.32, 0.0), fc.gold);
                 for i in 0..8 {
                     let a = (i as f32 / 8.0) * TAU;
-                    let spire_h = if i % 2 == 0 { 0.125 } else { 0.075 };
+                    let spire_h = if i % 2 == 0 { 0.130 } else { 0.078 };
                     m.add_cone(0.018, spire_h, 5, tf(Vec3::new(a.cos() * 0.080, 1.33 + spire_h * 0.5, a.sin() * 0.080), Vec3::new(a.sin() * 0.16, 0.0, -a.cos() * 0.16), Vec3::ONE), fc.gold);
+                    if i % 2 == 0 {
+                        m.add_sphere(0.014, 6, 4, tr(a.cos() * 0.088, 1.34 + spire_h, a.sin() * 0.088), ermine_fur);
+                    }
                 }
                 // Slender Arms holding Sovereign Orb & Grounded Fleur-de-Lis Royal Scepter!
                 m.set_bone(BONE_LEFT_ARM, Vec3::new(-0.12, 1.11, 0.0));
@@ -1879,6 +1902,8 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     fc.cloth,
                 );
                 m.add_torus(0.080, 0.013, 14, 5, tr(0.0, 1.32, 0.0), fc.gold);
+                m.add_sphere(0.024, 7, 5, tr(0.0, 1.48, 0.056), fc.gold);
+                m.add_sphere(0.014, 6, 4, tr(0.0, 1.48, 0.072), fc.core);
                 m.add_box(Vec3::new(0.084, 0.020, 0.058), tr(0.0, 1.64, 0.0), fc.gold);
                 // Realistic Dark-Bronze & Deep-Teal Pheasant Plume Feathers (NON-emissive!)
                 let plume_dark = [0.09, 0.18, 0.16, MAT_MATTE];
@@ -1940,9 +1965,11 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                     fc.armor,
                 );
                 m.add_torus(0.098, 0.018, 18, 6, tr(0.0, 1.43, 0.0), fc.gold);
+                // Royal Agatha Velvet Cap of Maintenance nested cleanly inside the Imperial Arched Crown!
+                m.add_sphere(0.082, 12, 8, tf(Vec3::new(0.0, 1.54, 0.0), Vec3::ZERO, Vec3::new(1.0, 0.85, 1.0)), fc.cloth);
                 for i in 0..8 {
                     let a = (i as f32 / 8.0) * TAU;
-                    let ph = if i % 2 == 0 { 0.125 } else { 0.078 };
+                    let ph = if i % 2 == 0 { 0.130 } else { 0.082 };
                     m.add_cone(0.020, ph, 5, tr(a.cos() * 0.098, 1.44 + ph * 0.5, a.sin() * 0.098), fc.gold);
                 }
                 for k in 0..4 {
@@ -1976,11 +2003,12 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 // Gleaming Blackened-Steel & Gold-Damascened Ottoman Krug Mirror-Armor Cuirass underneath the open Kaftan!
                 m.set_bone(BONE_TORSO, Vec3::new(0.0, 0.68, 0.0));
                 add_gothic_cuirass(&mut m, 0.66, 1.12, false, &fc);
-                // Iconic Circular Ottoman Krug (Chahar-Aina) Polished Mirror-Steel Breast Disc with Gold Rim & Ruby Core!
+                // Iconic Circular Ottoman Krug (Chahar-Aina) Polished Mirror-Steel Breast Disc with Gold Sunburst Rim & Ruby Core!
                 let krug_tf = tf(Vec3::new(0.0, 1.02, 0.124), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE);
-                m.add_cylinder(0.095, 0.095, 0.018, 16, krug_tf, fc.blade);
-                m.add_torus(0.096, 0.012, 16, 5, krug_tf, fc.gold);
-                m.add_sphere(0.026, 8, 6, tr(0.0, 1.02, 0.136), fc.core);
+                m.add_cylinder(0.098, 0.098, 0.018, 16, krug_tf, fc.blade);
+                m.add_torus(0.098, 0.013, 16, 5, krug_tf, fc.gold);
+                m.add_torus(0.056, 0.008, 14, 4, tf(Vec3::new(0.0, 1.02, 0.132), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+                m.add_sphere(0.028, 8, 6, tr(0.0, 1.02, 0.138), fc.core);
                 // Magnificent Open-Front Imperial Crimson Brocade Kaftan Side & Rear Panels with Sable-Fur Lapels!
                 for sx in [-1.0f32, 1.0] {
                     m.add_box(Vec3::new(0.072, 0.52, 0.125), tf(Vec3::new(sx * 0.165, 0.56, -0.02), Vec3::new(0.0, 0.0, -sx * 0.12), Vec3::ONE), fc.cloth);
@@ -2063,19 +2091,34 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
     m
 }
 
-// 2-Tier Sculpted Chamfered Marble Chessboard Tile (1 mesh instanced 32x Light + 32x Dark!)
+// 2-Tier Museum-Grade 45° Chamfered Marble Chessboard Tile (true beveled stone edges catch gleaming sunlight & rain glints!)
 pub fn build_tile_mesh(is_light: bool) -> MeshData {
     let mut m = MeshData::new();
     let mat = if is_light { MAT_TILE_LIGHT } else { MAT_TILE_DARK };
-    let col = [1.0, 1.0, 1.0, mat + 0.95];
-    let gold = [0.64, 0.49, 0.22, MAT_GOLD_GLINT + 0.88];
-    m.add_box(Vec3::new(0.485, 0.035, 0.485), tr(0.0, -0.065, 0.0), gold);
-    m.add_box(Vec3::new(0.468, 0.052, 0.468), tr(0.0, -0.018, 0.0), col);
-    let a = Vec3::new(-0.454, 0.038, -0.454);
-    let b = Vec3::new( 0.454, 0.038, -0.454);
-    let c = Vec3::new( 0.454, 0.038,  0.454);
-    let d = Vec3::new(-0.454, 0.038,  0.454);
-    m.push_quad(a, b, c, d, Vec3::Y, col);
+    let col = [1.0, 1.0, 1.0, mat + 0.96];
+    let bevel_col = [1.0, 1.0, 1.0, mat + 0.88];
+    let gold = [0.70, 0.55, 0.25, MAT_GOLD_GLINT + 0.90];
+    // Recessed gilded brass grout bed & stone plinth base
+    m.add_box(Vec3::new(0.490, 0.030, 0.490), tr(0.0, -0.068, 0.0), gold);
+    m.add_box(Vec3::new(0.474, 0.040, 0.474), tr(0.0, -0.024, 0.0), bevel_col);
+    // True 4-sided 45° beveled marble chamfer rising cleanly from y = 0.016 (0.474) to flat playing top y = 0.040 (0.448)!
+    let o = 0.474f32;
+    let i = 0.448f32;
+    let y0 = 0.016f32;
+    let y1 = 0.040f32;
+    let t0 = Vec3::new(-i, y1, -i);
+    let t1 = Vec3::new( i, y1, -i);
+    let t2 = Vec3::new( i, y1,  i);
+    let t3 = Vec3::new(-i, y1,  i);
+    let b0 = Vec3::new(-o, y0, -o);
+    let b1 = Vec3::new( o, y0, -o);
+    let b2 = Vec3::new( o, y0,  o);
+    let b3 = Vec3::new(-o, y0,  o);
+    m.push_quad(t0, t1, t2, t3, Vec3::Y, col);
+    m.push_quad(b0, b1, t1, t0, Vec3::new(0.0, 0.72, -0.70).normalize(), bevel_col);
+    m.push_quad(b1, b2, t2, t1, Vec3::new(0.70, 0.72, 0.0).normalize(), bevel_col);
+    m.push_quad(b2, b3, t3, t2, Vec3::new(0.0, 0.72, 0.70).normalize(), bevel_col);
+    m.push_quad(b3, b0, t0, t3, Vec3::new(-0.70, 0.72, 0.0).normalize(), bevel_col);
     m
 }
 
@@ -2105,35 +2148,37 @@ pub fn build_chivalry_world_mesh() -> MeshData {
     let banner_w = [1.0, 1.0, 1.0, MAT_CLOAK_AGATHA];
     let banner_b = [1.0, 1.0, 1.0, MAT_CLOAK_MASON];
 
-    // ==================== 1. ORNATE GOTHIC WAR-TABLE CHASSIS (ZERO Z-FIGHTING, FLUSH BRASS MOLDING!) ====================
-    // Main stepped obsidian-slate frame cleanly below tiles (top y = -0.07)
-    m.add_box(Vec3::new(4.78, 0.22, 4.78), tr(0.0, -0.29, 0.0), frame);
-    m.add_box(Vec3::new(4.36, 0.15, 4.36), tr(0.0, -0.62, 0.0), stone_dark);
-    m.add_cylinder(3.3, 5.4, 0.86, 20, tr(0.0, -1.12, 0.0), stone_dark);
-    m.add_torus(4.38, 0.055, 24, 6, tr(0.0, -0.76, 0.0), gold);
+    // ==================== 1. POLISHED MUSEUM WAR-TABLE CHASSIS (STEPPED EBONY-WALNUT + INLAID CHAMPAGNE-BRASS!) ====================
+    // Main stepped obsidian-slate & dark oak heirloom frame cleanly below tiles (top y = -0.07)
+    m.add_box(Vec3::new(4.84, 0.22, 4.84), tr(0.0, -0.29, 0.0), frame);
+    m.add_box(Vec3::new(4.92, 0.065, 4.92), tr(0.0, -0.45, 0.0), timber);
+    m.add_box(Vec3::new(4.42, 0.15, 4.42), tr(0.0, -0.62, 0.0), stone_dark);
+    m.add_cylinder(3.4, 5.6, 0.86, 20, tr(0.0, -1.12, 0.0), stone_dark);
+    m.add_torus(4.44, 0.058, 24, 6, tr(0.0, -0.76, 0.0), gold);
     // Warm recessed brass grout bed underneath tiles (top y = -0.055, clearly above frame top -0.07!)
-    m.add_box(Vec3::new(4.06, 0.015, 4.06), tr(0.0, -0.062, 0.0), gold);
-    // Crisp flush brass perimeter border rails (no coplanar overlap with frame!)
-    for s in [-4.70f32, 4.70] {
-        m.add_box(Vec3::new(4.78, 0.042, 0.055), tr(0.0, -0.045, s), gold);
-        m.add_box(Vec3::new(0.055, 0.042, 4.78), tr(s, -0.045, 0.0), gold);
-        m.add_box(Vec3::new(4.46, 0.016, 0.022), tr(0.0, -0.056, s * 0.942), gold);
-        m.add_box(Vec3::new(0.022, 0.016, 4.46), tr(s * 0.942, -0.056, 0.0), gold);
+    m.add_box(Vec3::new(4.08, 0.015, 4.08), tr(0.0, -0.062, 0.0), gold);
+    // Crisp flush mitered double brass perimeter rails & recessed ebony channel (zero coplanar overlap!)
+    for s in [-4.74f32, 4.74] {
+        m.add_box(Vec3::new(4.84, 0.044, 0.062), tr(0.0, -0.044, s), gold);
+        m.add_box(Vec3::new(0.062, 0.044, 4.84), tr(s, -0.044, 0.0), gold);
+        m.add_box(Vec3::new(4.52, 0.018, 0.026), tr(0.0, -0.054, s * 0.946), gold);
+        m.add_box(Vec3::new(0.026, 0.018, 4.52), tr(s * 0.946, -0.054, 0.0), gold);
+        m.add_box(Vec3::new(4.14, 0.016, 0.020), tr(0.0, -0.052, s * 0.868), gold);
+        m.add_box(Vec3::new(0.020, 0.016, 4.14), tr(s * 0.868, -0.052, 0.0), gold);
     }
-    // Clean sculpted brass corner brackets & flush side pilasters (replaces protruding horizontal hoops!)
+    // Clean sculpted brass corner brackets & flush side pilasters
     for s in [-3.0f32, -1.5, 0.0, 1.5, 3.0] {
-        for side in [-4.79f32, 4.79] {
-            m.add_box(Vec3::new(0.11, 0.16, 0.035), tr(s, -0.29, side), gold);
-            m.add_box(Vec3::new(0.035, 0.16, 0.11), tr(side, -0.29, s), gold);
+        for side in [-4.85f32, 4.85] {
+            m.add_box(Vec3::new(0.12, 0.16, 0.036), tr(s, -0.29, side), gold);
+            m.add_box(Vec3::new(0.036, 0.16, 0.12), tr(side, -0.29, s), gold);
         }
     }
-    // 4 Corner Sculpted Gothic Brazier-Lantern Turrets (with 4 Forged Brass Corner Lantern Struts + Spire Finial — ZERO Floating Cone!)
-    for (cx, cz) in [(-4.68, -4.68), (4.68, -4.68), (-4.68, 4.68), (4.68, 4.68)] {
+    // 4 Corner Sculpted Gothic Brazier-Lantern Turrets (with 4 Forged Brass Corner Lantern Struts + Spire Finial)
+    for (cx, cz) in [(-4.74, -4.74), (4.74, -4.74), (-4.74, 4.74), (4.74, 4.74)] {
         m.add_cylinder(0.46, 0.32, 0.50, 8, tr(cx, -0.10, cz), frame);
         m.add_torus(0.42, 0.036, 12, 5, tr(cx, -0.32, cz), gold);
         m.add_torus(0.30, 0.034, 12, 5, tr(cx, 0.16, cz), gold);
         m.add_cylinder(0.22, 0.25, 0.18, 8, tr(cx, 0.28, cz), frame);
-        // 4 Sculpted Gothic Lantern Cage Corner Pillars uniting base & golden spire roof!
         for k in 0..4 {
             let a = (k as f32 / 4.0) * TAU + PI * 0.25;
             m.add_cylinder(0.024, 0.020, 0.42, 6, tr(cx + a.cos() * 0.20, 0.54, cz + a.sin() * 0.20), gold);
@@ -2143,16 +2188,16 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         m.add_cone(0.25, 0.28, 8, tr(cx, 0.87, cz), gold);
         m.add_sphere(0.055, 6, 5, tr(cx, 1.03, cz), gold);
     }
-    // 8 Towering GPU-Wind Billowing Agatha & Mason War-Banners (4 Inner Courtyard + 4 Outer Approach!)
+    // 8 Towering GPU-Wind Billowing Agatha & Mason War-Banners (generously spaced back from the board!)
     for (bx, bz, is_w, yaw, h_sc) in [
-        (-5.35f32,  4.35f32, true,   0.42f32, 1.0f32),
-        ( 5.35,     4.35,    true,  -0.42,    1.0),
-        (-5.35,    -4.35,    false,  PI - 0.42, 1.0),
-        ( 5.35,    -4.35,    false,  PI + 0.42, 1.0),
-        (-9.60,     8.40,    true,   0.52,    1.35),
-        ( 9.60,     8.40,    true,  -0.52,    1.35),
-        (-9.60,    -8.40,    false,  PI - 0.52, 1.35),
-        ( 9.60,    -8.40,    false,  PI + 0.52, 1.35),
+        (-7.15f32,  5.85f32, true,   0.42f32, 1.05f32),
+        ( 7.15,     5.85,    true,  -0.42,    1.05),
+        (-7.15,    -5.85,    false,  PI - 0.42, 1.05),
+        ( 7.15,    -5.85,    false,  PI + 0.42, 1.05),
+        (-14.20,   11.60,    true,   0.52,    1.42),
+        ( 14.20,   11.60,    true,  -0.52,    1.42),
+        (-14.20,  -11.60,    false,  PI - 0.52, 1.42),
+        ( 14.20,  -11.60,    false,  PI + 0.52, 1.42),
     ] {
         m.add_cylinder(0.036 * h_sc, 0.026 * h_sc, 2.55 * h_sc, 6, tr(bx, 0.85 * h_sc - 0.35, bz), gold);
         m.add_cylinder(0.020 * h_sc, 0.020 * h_sc, 0.66 * h_sc, 6, tf(Vec3::new(bx, 2.02 * h_sc - 0.35, bz), Vec3::new(0.0, yaw, PI * 0.5), Vec3::ONE), gold);
@@ -2168,232 +2213,228 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         );
     }
 
-    // ==================== 2. GRAND SUNLIT COUNCIL TERRACE, VALLEY MEADOWS & SAPPHIRE MOAT ====================
-    // Terrace cylinder top at y = -1.52; plaza mosaic cleanly above at y = -1.46 (ZERO Z-FIGHTING!)
-    m.add_cylinder(13.0, 12.0, 0.60, 24, tr(0.0, -1.82, 0.0), stone);
-    m.add_cylinder(19.8, 18.2, 0.96, 24, tr(0.0, -2.50, 0.0), stone_dark);
-    m.add_ring(0.0, 11.96, 32, tr(0.0, -1.46, 0.0), plaza_c);
-    // Sunlit Highland Valley Basin + Winding Sapphire Moat River Ring + Stone Embankment Curb
-    m.add_ring(25.2, 74.0, 36, tr(0.0, -2.86, 0.0), meadow);
-    m.add_ring(18.6, 26.2, 40, tr(0.0, -3.08, 0.0), water_c);
-    m.add_torus(25.6, 0.42, 32, 5, tr(0.0, -2.76, 0.0), stone_dark);
+    // ==================== 2. EXPANSIVE GRAND SUNLIT COUNCIL TERRACE, WIDE VALLEY MEADOWS & SAPPHIRE MOAT ====================
+    // Sweeping wide royal terrace (r = 17.6 inner, r = 25.4 outer bastion — generous breathing room around the 8x8 board!)
+    m.add_cylinder(18.8, 17.6, 0.60, 28, tr(0.0, -1.82, 0.0), stone);
+    m.add_cylinder(27.0, 25.4, 0.96, 28, tr(0.0, -2.50, 0.0), stone_dark);
+    m.add_ring(0.0, 17.56, 36, tr(0.0, -1.46, 0.0), plaza_c);
+    // Vast Sunlit Highland Valley Basin + Sweeping Sapphire Moat River Ring + Stone Embankment Curb
+    m.add_ring(36.0, 124.0, 40, tr(0.0, -2.86, 0.0), meadow);
+    m.add_ring(25.4, 36.8, 44, tr(0.0, -3.08, 0.0), water_c);
+    m.add_torus(36.4, 0.48, 36, 5, tr(0.0, -2.76, 0.0), stone_dark);
 
-    // 12 Fluted Colonnade Columns with Gold Capitals + Torch Bowls + 24 Crenellated Parapet Merlons!
+    // 12 Grand Fluted Colonnade Columns at r = 17.8 (framing the sweeping arena cleanly!) + 32 Outer Bastion Parapet Merlons at r = 24.8!
     for i in 0..12 {
         let a = (i as f32 / 12.0) * TAU + PI / 12.0;
-        let (cx, cz) = (a.cos() * 12.2, a.sin() * 12.2);
-        m.add_cylinder(0.42, 0.32, 3.4, 10, tr(cx, 0.32, cz), stone);
-        m.add_torus(0.44, 0.08, 12, 6, tr(cx, -1.32, cz), gold);
-        m.add_box(Vec3::new(0.52, 0.16, 0.52), tr(cx, 2.08, cz), stone);
-        m.add_cylinder(0.32, 0.42, 0.24, 10, tr(cx, 2.28, cz), gold);
-        m.add_sphere(0.24, 8, 6, tr(cx, 2.58, cz), if cz > 0.0 { flame } else { ember_forge });
+        let (cx, cz) = (a.cos() * 17.8, a.sin() * 17.8);
+        m.add_cylinder(0.46, 0.35, 3.8, 10, tr(cx, 0.52, cz), stone);
+        m.add_torus(0.48, 0.085, 12, 6, tr(cx, -1.32, cz), gold);
+        m.add_box(Vec3::new(0.58, 0.18, 0.58), tr(cx, 2.48, cz), stone);
+        m.add_cylinder(0.35, 0.46, 0.26, 10, tr(cx, 2.70, cz), gold);
+        m.add_sphere(0.26, 8, 6, tr(cx, 3.02, cz), if cz > 0.0 { flame } else { ember_forge });
     }
-    for i in 0..24 {
-        let a = (i as f32 / 24.0) * TAU;
-        let wt = tf(Vec3::new(a.cos() * 17.8, -1.36, a.sin() * 17.8), Vec3::new(0.0, -a + PI * 0.5, 0.0), Vec3::ONE);
-        m.add_box(Vec3::new(2.2, 0.64, 0.44), wt, stone);
+    for i in 0..32 {
+        let a = (i as f32 / 32.0) * TAU;
+        let wt = tf(Vec3::new(a.cos() * 24.8, -1.36, a.sin() * 24.8), Vec3::new(0.0, -a + PI * 0.5, 0.0), Vec3::ONE);
+        m.add_box(Vec3::new(2.4, 0.68, 0.46), wt, stone);
         if i % 2 == 0 {
-            m.add_box(Vec3::new(0.55, 0.38, 0.48), wt * tr(0.0, 0.52, 0.0), stone);
+            m.add_box(Vec3::new(0.58, 0.40, 0.50), wt * tr(0.0, 0.54, 0.0), stone);
         }
     }
 
-    // ==================== 3. ARCHED CAUSEWAY BRIDGES, GATEHOUSES, WATERMILL & VIADUCTS ====================
+    // ==================== 3. GRAND ARCHED CAUSEWAY BRIDGES, GATEHOUSES, WATERMILL & VIADUCTS ====================
     for sz in [-1.0f32, 1.0] {
-        m.add_box(Vec3::new(2.9, 0.30, 4.6), tr(0.0, -2.24, sz * 21.0), stone);
-        m.add_box(Vec3::new(0.26, 0.52, 4.6), tr(-2.85, -1.72, sz * 21.0), stone);
-        m.add_box(Vec3::new(0.26, 0.52, 4.6), tr( 2.85, -1.72, sz * 21.0), stone);
-        // Sculpted Bridge Piers dipping into Sapphire Moat
-        for bz in [19.4f32, 22.8] {
-            for bx in [-2.85f32, 2.85] {
-                m.add_cylinder(0.44, 0.36, 2.2, 8, tr(bx, -2.4, sz * bz), stone_dark);
-                m.add_cylinder(0.32, 0.22, 1.45, 8, tr(bx, -0.95, sz * bz), stone);
-                m.add_sphere(0.36, 8, 6, tr(bx, 0.08, sz * bz), flame);
+        m.add_box(Vec3::new(3.2, 0.32, 6.2), tr(0.0, -2.24, sz * 29.8), stone);
+        m.add_box(Vec3::new(0.28, 0.56, 6.2), tr(-3.15, -1.70, sz * 29.8), stone);
+        m.add_box(Vec3::new(0.28, 0.56, 6.2), tr( 3.15, -1.70, sz * 29.8), stone);
+        // Sculpted Bridge Piers dipping into Wide Sapphire Moat
+        for bz in [27.4f32, 32.4] {
+            for bx in [-3.15f32, 3.15] {
+                m.add_cylinder(0.48, 0.38, 2.4, 8, tr(bx, -2.4, sz * bz), stone_dark);
+                m.add_cylinder(0.34, 0.24, 1.55, 8, tr(bx, -0.90, sz * bz), stone);
+                m.add_sphere(0.38, 8, 6, tr(bx, 0.16, sz * bz), flame);
             }
         }
-        // Grand Triumphal Causeway Gatehouse with Pointed Turrets & Portcullis Arch
-        let gz = sz * 18.2;
-        for sx in [-3.45f32, 3.45] {
-            m.add_box(Vec3::new(0.95, 2.35, 1.00), tr(sx, 0.15, gz), stone);
-            m.add_cone(1.20, 2.4, 8, tr(sx, 3.55, gz), if sz > 0.0 { agatha_roof } else { mason_roof });
-            m.add_box(Vec3::new(0.24, 0.38, 0.24), tr(sx, 1.25, gz - sz * 1.02), window_glow);
+        // Grand Triumphal Causeway Gatehouse with Pointed Turrets & Portcullis Arch at z = ±25.2
+        let gz = sz * 25.2;
+        for sx in [-3.85f32, 3.85] {
+            m.add_box(Vec3::new(1.05, 2.65, 1.08), tr(sx, 0.28, gz), stone);
+            m.add_cone(1.32, 2.7, 8, tr(sx, 4.05, gz), if sz > 0.0 { agatha_roof } else { mason_roof });
+            m.add_box(Vec3::new(0.26, 0.42, 0.26), tr(sx, 1.45, gz - sz * 1.10), window_glow);
         }
-        m.add_box(Vec3::new(3.75, 0.64, 0.94), tr(0.0, 2.02, gz), stone);
-        for mx in [-2.0f32, -1.0, 0.0, 1.0, 2.0] {
-            m.add_box(Vec3::new(0.30, 0.32, 0.34), tr(mx, 2.80, gz), stone);
+        m.add_box(Vec3::new(4.15, 0.70, 1.00), tr(0.0, 2.30, gz), stone);
+        for mx in [-2.2f32, -1.1, 0.0, 1.1, 2.2] {
+            m.add_box(Vec3::new(0.32, 0.34, 0.36), tr(mx, 3.14, gz), stone);
         }
-        // Monumental Faction Heraldic Shield & Twin GPU-Wind Gatehouse Banners facing the Chessboard!
         let is_ag = sz > 0.0;
         let face_yaw = if is_ag { PI } else { 0.0 };
         m.add_heater_shield(
-            0.78,
-            1.45,
-            tf(Vec3::new(0.0, 2.02, gz - sz * 1.02), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
+            0.86,
+            1.60,
+            tf(Vec3::new(0.0, 2.30, gz - sz * 1.08), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
             if is_ag { agatha_roof } else { mason_roof },
             gold,
             if is_ag { crystal } else { ember_forge },
         );
-        for sx in [-3.45f32, 3.45] {
+        for sx in [-3.85f32, 3.85] {
             m.add_flowing_cloak(
-                0.76,
-                0.56,
-                1.85,
+                0.84,
+                0.62,
+                2.05,
                 0.04,
                 !is_ag,
-                tf(Vec3::new(sx, 2.15, gz - sz * 1.08), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
+                tf(Vec3::new(sx, 2.45, gz - sz * 1.14), Vec3::new(0.0, face_yaw, 0.0), Vec3::ONE),
                 if is_ag { banner_w } else { banner_b },
             );
         }
     }
-    // Medieval Timber Watermill House & Stone Dock along the East River Moat (Wheel spins live as animated PBR prop!)
-    m.add_box(Vec3::new(2.2, 1.8, 1.8), tr(21.2, -1.3, 9.6), stone);
-    m.add_cone(2.6, 2.4, 4, tf(Vec3::new(21.2, 1.6, 9.6), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
-    m.add_box(Vec3::new(0.35, 0.55, 0.15), tr(19.0, -1.1, 9.6), window_glow);
-    m.add_cylinder(0.14, 0.14, 0.9, 6, tf(Vec3::new(19.2, -1.9, 9.6), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
+    // Medieval Timber Watermill House & Stone Dock along the East River Moat
+    m.add_box(Vec3::new(2.4, 2.0, 2.0), tr(29.8, -1.2, 13.2), stone);
+    m.add_cone(2.9, 2.6, 4, tf(Vec3::new(29.8, 1.9, 13.2), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
+    m.add_box(Vec3::new(0.38, 0.60, 0.16), tr(27.4, -1.0, 13.2), window_glow);
+    m.add_cylinder(0.15, 0.15, 1.0, 6, tf(Vec3::new(27.6, -1.9, 13.2), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
     // East & West Roman/Gothic Stone Viaducts + Signal Beacon Watchtowers
     for sx in [-1.0f32, 1.0] {
-        let vx = sx * 28.0;
-        m.add_box(Vec3::new(0.76, 0.55, 11.8), tr(vx, 1.40, 0.0), stone);
-        for vz in [-9.2f32, -4.6, 0.0, 4.6, 9.2] {
-            m.add_box(Vec3::new(0.62, 3.3, 0.62), tr(vx, -1.65, vz), stone);
-            m.add_torus(1.8, 0.22, 10, 6, tf(Vec3::new(vx, 0.1, vz + 2.3), Vec3::new(0.0, PI * 0.5, 0.0), Vec3::ONE), stone);
+        let vx = sx * 40.0;
+        m.add_box(Vec3::new(0.86, 0.62, 16.5), tr(vx, 1.65, 0.0), stone);
+        for vz in [-12.8f32, -6.4, 0.0, 6.4, 12.8] {
+            m.add_box(Vec3::new(0.72, 3.6, 0.72), tr(vx, -1.65, vz), stone);
+            m.add_torus(2.2, 0.26, 10, 6, tf(Vec3::new(vx, 0.15, vz + 3.2), Vec3::new(0.0, PI * 0.5, 0.0), Vec3::ONE), stone);
         }
-        for tz in [-11.8f32, 11.8] {
-            m.add_cylinder(1.75, 1.30, 9.0, 10, tr(vx, 0.95, tz), stone);
-            m.add_cylinder(1.45, 1.66, 1.00, 10, tr(vx, 5.55, tz), gold);
-            m.add_sphere(0.82, 10, 8, tr(vx, 6.60, tz), flame);
+        for tz in [-16.5f32, 16.5] {
+            m.add_cylinder(2.05, 1.50, 10.6, 10, tr(vx, 1.5, tz), stone);
+            m.add_cylinder(1.68, 1.92, 1.15, 10, tr(vx, 6.9, tz), gold);
+            m.add_sphere(0.95, 10, 8, tr(vx, 8.1, tz), flame);
         }
     }
 
-    // ==================== 4. AGATHA SOUTH CATHEDRAL KEEP & MASON NORTH FORGE CITADEL ====================
-    // Agatha Knights Southern Gothic Castle & Cathedral Complex (Twin Bell Towers, Flying Buttresses, Rose Window & Blue Spires!)
-    m.add_box(Vec3::new(15.2, 1.85, 0.85), tr(0.0, -0.75, 26.5), stone);
-    for mx in (-14..=14).step_by(2) {
-        m.add_box(Vec3::new(0.45, 0.42, 0.92), tr(mx as f32, 1.32, 26.5), stone);
+    // ==================== 4. GRAND AGATHA SOUTH CATHEDRAL KEEP & MASON NORTH FORGE CITADEL (z = ±38.5) ====================
+    // Agatha Knights Southern Gothic Castle & Cathedral Complex
+    m.add_box(Vec3::new(19.0, 2.20, 0.95), tr(0.0, -0.55, 38.5), stone);
+    for mx in (-18..=18).step_by(2) {
+        m.add_box(Vec3::new(0.50, 0.48, 1.02), tr(mx as f32, 1.85, 38.5), stone);
     }
-    m.add_box(Vec3::new(5.6, 3.2, 2.4), tr(0.0, 1.9, 28.8), stone);
-    m.add_cone(3.1, 7.6, 10, tr(0.0, 8.6, 28.8), agatha_roof);
-    m.add_sphere(1.08, 14, 10, tr(0.0, 2.4, 26.4), window_glow);
-    m.add_torus(1.12, 0.14, 18, 6, tf(Vec3::new(0.0, 2.4, 26.4), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), gold);
-    // Flying Buttresses bracing the Agatha Cathedral Nave!
+    m.add_box(Vec3::new(6.8, 3.8, 2.9), tr(0.0, 2.4, 41.2), stone);
+    m.add_cone(3.7, 9.2, 10, tr(0.0, 10.4, 41.2), agatha_roof);
+    m.add_sphere(1.28, 14, 10, tr(0.0, 3.0, 38.4), window_glow);
+    m.add_torus(1.32, 0.16, 18, 6, tf(Vec3::new(0.0, 3.0, 38.4), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), gold);
+    for sx in [-7.0f32, 7.0] {
+        m.add_box(Vec3::new(0.65, 2.8, 0.80), tr(sx * 1.15, 1.0, 40.8), stone);
+        m.add_box(Vec3::new(1.8, 0.42, 0.52), tf(Vec3::new(sx * 1.02, 2.9, 40.8), Vec3::new(0.0, 0.0, -sx.signum() * 0.52), Vec3::ONE), stone);
+    }
+    for sx in [-9.2f32, 9.2] {
+        m.add_cylinder(2.45, 1.95, 11.0, 12, tr(sx, 2.6, 37.8), stone);
+        m.add_torus(2.08, 0.19, 14, 6, tr(sx, 7.9, 37.8), gold);
+        m.add_cone(2.55, 6.4, 12, tr(sx, 11.1, 37.8), agatha_roof);
+        m.add_sphere(0.38, 8, 6, tr(sx, 14.5, 37.8), gold);
+        m.add_box(Vec3::new(0.36, 1.05, 0.18), tr(sx, 4.4, 35.6), window_glow);
+    }
+    for sx in [-18.2f32, 18.2] {
+        m.add_cylinder(1.80, 1.48, 8.2, 10, tr(sx, 1.3, 37.5), stone);
+        m.add_cone(1.94, 4.6, 10, tr(sx, 7.6, 37.5), agatha_roof);
+    }
+
+    // Mason Order Northern Spiked Iron Citadel & Imperial War-Palace
+    m.add_box(Vec3::new(19.0, 2.20, 0.95), tr(0.0, -0.55, -38.5), stone_dark);
+    for mx in (-18..=18).step_by(2) {
+        m.add_cone(0.48, 1.25, 4, tr(mx as f32, 2.15, -38.5), frame);
+    }
+    m.add_cylinder(5.8, 5.1, 6.8, 16, tr(0.0, 1.1, -39.8), stone_dark);
+    m.add_sphere(5.1, 18, 12, tr(0.0, 4.4, -39.8), mason_roof);
+    m.add_torus(5.16, 0.24, 20, 6, tr(0.0, 4.5, -39.8), gold);
+    m.add_cone(0.42, 3.0, 8, tr(0.0, 10.6, -39.8), gold);
     for sx in [-5.8f32, 5.8] {
-        m.add_box(Vec3::new(0.55, 2.4, 0.70), tr(sx * 1.15, 0.8, 28.4), stone);
-        m.add_box(Vec3::new(1.5, 0.35, 0.45), tf(Vec3::new(sx * 1.02, 2.4, 28.4), Vec3::new(0.0, 0.0, -sx.signum() * 0.52), Vec3::ONE), stone);
+        m.add_cylinder(1.58, 1.22, 8.8, 10, tr(sx, 1.9, -39.2), stone_dark);
+        m.add_sphere(1.12, 10, 8, tr(sx, 6.6, -39.2), ember_forge);
     }
-    for sx in [-7.4f32, 7.4] {
-        m.add_cylinder(2.05, 1.65, 9.2, 12, tr(sx, 2.0, 26.0), stone);
-        m.add_torus(1.75, 0.16, 14, 6, tr(sx, 6.4, 26.0), gold);
-        m.add_cone(2.15, 5.4, 12, tr(sx, 9.1, 26.0), agatha_roof);
-        m.add_sphere(0.32, 8, 6, tr(sx, 11.9, 26.0), gold);
-        m.add_box(Vec3::new(0.30, 0.88, 0.16), tr(sx, 3.5, 24.1), window_glow);
-    }
-    for sx in [-14.4f32, 14.4] {
-        m.add_cylinder(1.50, 1.25, 6.8, 10, tr(sx, 0.9, 25.8), stone);
-        m.add_cone(1.62, 3.8, 10, tr(sx, 6.1, 25.8), agatha_roof);
+    for (mx, mz, mh) in [(-10.0f32, -37.2f32, 1.18f32), (10.0, -37.2, 1.18), (-18.0, -38.2, 0.98), (18.0, -38.2, 0.98)] {
+        m.add_cylinder(0.88, 0.58, 13.4 * mh, 10, tr(mx, 3.5 * mh, mz), stone_dark);
+        m.add_cone(0.80, 3.8 * mh, 10, tr(mx, 11.8 * mh, mz), mason_roof);
+        m.add_torus(0.90, 0.18, 12, 6, tr(mx, 6.8 * mh, mz), gold);
+        m.add_cylinder(0.76, 0.76, 0.48, 8, tr(mx, 7.1 * mh, mz), ember_forge);
     }
 
-    // Mason Order Northern Spiked Iron Citadel & Imperial War-Palace (Crimson Domes, Forge Chimneys & 4 Minarets!)
-    m.add_box(Vec3::new(15.2, 1.85, 0.85), tr(0.0, -0.75, -26.5), stone_dark);
-    for mx in (-14..=14).step_by(2) {
-        m.add_cone(0.42, 1.10, 4, tr(mx as f32, 1.55, -26.5), frame);
-    }
-    m.add_cylinder(4.8, 4.2, 5.6, 16, tr(0.0, 0.7, -27.6), stone_dark);
-    m.add_sphere(4.2, 18, 12, tr(0.0, 3.45, -27.6), mason_roof);
-    m.add_torus(4.25, 0.20, 20, 6, tr(0.0, 3.55, -27.6), gold);
-    m.add_cone(0.34, 2.5, 8, tr(0.0, 8.6, -27.6), gold);
-    // Flanking Forge Chimneys glowing with molten ember heat!
-    for sx in [-4.8f32, 4.8] {
-        m.add_cylinder(1.35, 1.05, 7.4, 10, tr(sx, 1.4, -27.2), stone_dark);
-        m.add_sphere(0.95, 10, 8, tr(sx, 5.3, -27.2), ember_forge);
-    }
-    for (mx, mz, mh) in [(-8.0f32, -25.4f32, 1.08f32), (8.0, -25.4, 1.08), (-14.2, -26.4, 0.90), (14.2, -26.4, 0.90)] {
-        m.add_cylinder(0.76, 0.50, 11.8 * mh, 10, tr(mx, 2.9 * mh, mz), stone_dark);
-        m.add_cone(0.68, 3.2 * mh, 10, tr(mx, 10.2 * mh, mz), mason_roof);
-        m.add_torus(0.78, 0.16, 12, 6, tr(mx, 5.8 * mh, mz), gold);
-        m.add_cylinder(0.66, 0.66, 0.42, 8, tr(mx, 6.05 * mh, mz), ember_forge);
-    }
-
-    // ==================== 5. SIEGE TREBUCHETS, PALISADES, HILLTOP KEEPS, WAR-CAMPS, FOREST & ALPS ====================
+    // ==================== 5. EXPANSIVE SIEGE TREBUCHETS, PALISADES, HILLTOP KEEPS, WAR-CAMPS, FOREST & TOWERING ALPS ====================
     for (tx, tz, yaw) in [
-        (-17.4f32,  13.8f32, -0.58f32), ( 17.4,  13.8,  0.58),
-        (-17.4,    -13.8,    -2.56),    ( 17.4, -13.8,  2.56),
+        (-25.8f32,  20.5f32, -0.58f32), ( 25.8,  20.5,  0.58),
+        (-25.8,    -20.5,    -2.56),    ( 25.8, -20.5,  2.56),
     ] {
-        m.add_box(Vec3::new(1.4, 0.20, 1.8), tf(Vec3::new(tx, -2.65, tz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE), timber);
-        m.add_box(Vec3::new(0.16, 2.0, 0.16), tf(Vec3::new(tx - 0.85, -0.95, tz), Vec3::new(0.22, yaw, -0.18), Vec3::ONE), timber);
-        m.add_box(Vec3::new(0.16, 2.0, 0.16), tf(Vec3::new(tx + 0.85, -0.95, tz), Vec3::new(0.22, yaw,  0.18), Vec3::ONE), timber);
-        m.add_box(Vec3::new(0.16, 0.16, 2.95), tf(Vec3::new(tx, 0.72, tz), Vec3::new(-0.46, yaw, 0.0), Vec3::ONE), timber);
-        m.add_box(Vec3::new(0.55, 0.55, 0.55), tr(tx, -1.2, tz - if tz > 0.0 { 0.8 } else { -0.8 }), stone_dark);
-        m.add_sphere(0.48, 8, 6, tr(tx, 1.98, tz + if tz > 0.0 { 1.85 } else { -1.85 }), flame);
+        m.add_box(Vec3::new(1.55, 0.22, 2.0), tf(Vec3::new(tx, -2.65, tz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE), timber);
+        m.add_box(Vec3::new(0.18, 2.2, 0.18), tf(Vec3::new(tx - 0.95, -0.85, tz), Vec3::new(0.22, yaw, -0.18), Vec3::ONE), timber);
+        m.add_box(Vec3::new(0.18, 2.2, 0.18), tf(Vec3::new(tx + 0.95, -0.85, tz), Vec3::new(0.22, yaw,  0.18), Vec3::ONE), timber);
+        m.add_box(Vec3::new(0.18, 0.18, 3.30), tf(Vec3::new(tx, 0.95, tz), Vec3::new(-0.46, yaw, 0.0), Vec3::ONE), timber);
+        m.add_box(Vec3::new(0.62, 0.62, 0.62), tr(tx, -1.1, tz - if tz > 0.0 { 0.9 } else { -0.9 }), stone_dark);
+        m.add_sphere(0.54, 8, 6, tr(tx, 2.35, tz + if tz > 0.0 { 2.05 } else { -2.05 }), flame);
     }
-    // Sharpened Timber Siege Palisades ringing the Outer War-Camps!
-    for i in 0..24 {
-        let ang = (i as f32 / 24.0) * TAU;
+    // Sharpened Timber Siege Palisades ringing the Outer War-Camps at r = 42.5!
+    for i in 0..28 {
+        let ang = (i as f32 / 28.0) * TAU;
         if ang.sin().abs() > 0.88 && ang.cos().abs() < 0.25 {
             continue;
         }
-        let r = 29.5;
+        let r = 42.5;
         let (px, pz) = (ang.cos() * r, ang.sin() * r);
         for k in -1..=1 {
-            let off = k as f32 * 0.55;
+            let off = k as f32 * 0.60;
             let tx = px - ang.sin() * off;
             let tz = pz + ang.cos() * off;
-            m.add_cylinder(0.12, 0.04, 1.85, 6, tf(Vec3::new(tx, -2.1, tz), Vec3::new(0.25 * ang.sin(), 0.0, -0.25 * ang.cos()), Vec3::ONE), timber);
+            m.add_cylinder(0.13, 0.04, 2.05, 6, tf(Vec3::new(tx, -2.0, tz), Vec3::new(0.25 * ang.sin(), 0.0, -0.25 * ang.cos()), Vec3::ONE), timber);
         }
     }
     // 4 Distant Alpine Hilltop Signal Fortresses
-    for (kx, kz, is_ag) in [(-35.0f32, 15.8f32, true), (35.0, 15.8, true), (-35.0, -15.8, false), (35.0, -15.8, false)] {
-        m.add_cylinder(2.40, 1.95, 7.6, 10, tr(kx, 2.3, kz), stone);
-        m.add_cone(2.50, 4.8, 10, tr(kx, 8.3, kz), if is_ag { agatha_roof } else { mason_roof });
-        m.add_sphere(0.72, 8, 6, tr(kx, 11.1, kz), flame);
+    for (kx, kz, is_ag) in [(-52.0f32, 23.5f32, true), (52.0, 23.5, true), (-52.0, -23.5, false), (52.0, -23.5, false)] {
+        m.add_cylinder(2.85, 2.30, 9.2, 10, tr(kx, 3.0, kz), stone);
+        m.add_cone(3.00, 5.8, 10, tr(kx, 10.2, kz), if is_ag { agatha_roof } else { mason_roof });
+        m.add_sphere(0.86, 8, 6, tr(kx, 13.6, kz), flame);
     }
-    // 8 War-Camp Campfires + Sculpted Pavilions
+    // 8 Outer War-Camp Campfires + Sculpted Pavilions across the meadows
     for (fx, fz, is_ag) in [
-        (-11.8f32, 16.8f32, true), (11.8, 16.8, true), (-16.2, 19.5, true), (16.2, 19.5, true),
-        (-11.8, -16.8, false), (11.8, -16.8, false), (-16.2, -19.5, false), (16.2, -19.5, false),
+        (-17.5f32, 24.5f32, true), (17.5, 24.5, true), (-24.0, 29.0, true), (24.0, 29.0, true),
+        (-17.5, -24.5, false), (17.5, -24.5, false), (-24.0, -29.0, false), (24.0, -29.0, false),
     ] {
-        m.add_torus(0.72, 0.18, 10, 6, tr(fx, -2.72, fz), stone_dark);
-        m.add_sphere(0.52, 8, 6, tr(fx, -2.20, fz), flame);
-        let tx = fx + if fx < 0.0 { -2.3 } else { 2.3 };
-        m.add_cylinder(1.62, 1.42, 1.42, 10, tr(tx, -2.02, fz), stone);
-        m.add_cone(1.78, 2.05, 10, tr(tx, -0.35, fz), if is_ag { agatha_roof } else { mason_roof });
-        m.add_sphere(0.24, 6, 4, tr(tx, 0.72, fz), gold);
+        m.add_torus(0.78, 0.20, 10, 6, tr(fx, -2.72, fz), stone_dark);
+        m.add_sphere(0.56, 8, 6, tr(fx, -2.18, fz), flame);
+        let tx = fx + if fx < 0.0 { -2.6 } else { 2.6 };
+        m.add_cylinder(1.78, 1.56, 1.56, 10, tr(tx, -1.96, fz), stone);
+        m.add_cone(1.96, 2.25, 10, tr(tx, -0.15, fz), if is_ag { agatha_roof } else { mason_roof });
+        m.add_sphere(0.26, 6, 4, tr(tx, 1.02, fz), gold);
     }
-    // 48 Dense Multi-Tier Nordic Pine & Ancient Cypress Groves (ZERO Cartoon Green Lollipop Spheres!)
-    for i in 0..48 {
+    // 56 Dense Multi-Tier Nordic Pine & Ancient Cypress Groves ringing the expansive valley!
+    for i in 0..56 {
         let side = if i % 2 == 0 { -1.0f32 } else { 1.0 };
-        let a = (if side > 0.0 { 0.0 } else { PI }) + (((i >> 1) as f32 / 24.0) - 0.5) * 2.1;
-        let r = 27.5 + ((i * 7) % 14) as f32;
-        let sc = 0.84 + ((i * 5) % 6) as f32 * 0.16;
+        let a = (if side > 0.0 { 0.0 } else { PI }) + (((i >> 1) as f32 / 28.0) - 0.5) * 2.15;
+        let r = 39.5 + ((i * 7) % 19) as f32;
+        let sc = 0.92 + ((i * 5) % 6) as f32 * 0.18;
         let (tx, tz) = (a.cos() * r, a.sin() * r);
-        m.add_cylinder(0.24 * sc, 0.15 * sc, 2.2 * sc, 6, tr(tx, -2.0 + sc * 0.4, tz), timber);
-        // 4-Tier Jagged Alpine Conifer Silhouette
-        m.add_cone(1.42 * sc, 3.2 * sc, 6, tr(tx, -0.8 + sc * 0.45, tz), pine_dark);
-        m.add_cone(1.16 * sc, 2.8 * sc, 6, tr(tx,  0.4 + sc * 0.72, tz), pine_hi);
-        m.add_cone(0.84 * sc, 2.4 * sc, 6, tr(tx,  1.5 + sc * 0.95, tz), pine_dark);
-        m.add_cone(0.48 * sc, 1.8 * sc, 6, tr(tx,  2.4 + sc * 1.15, tz), pine_hi);
+        m.add_cylinder(0.26 * sc, 0.16 * sc, 2.4 * sc, 6, tr(tx, -2.0 + sc * 0.4, tz), timber);
+        m.add_cone(1.52 * sc, 3.4 * sc, 6, tr(tx, -0.7 + sc * 0.45, tz), pine_dark);
+        m.add_cone(1.24 * sc, 3.0 * sc, 6, tr(tx,  0.6 + sc * 0.72, tz), pine_hi);
+        m.add_cone(0.90 * sc, 2.6 * sc, 6, tr(tx,  1.8 + sc * 0.95, tz), pine_dark);
+        m.add_cone(0.52 * sc, 2.0 * sc, 6, tr(tx,  2.8 + sc * 1.15, tz), pine_hi);
     }
-    // 28 Stratified Snow-Capped Sunlit Alpine Mountain Peaks!
-    for i in 0..28 {
-        let a = (i as f32 / 28.0) * TAU + 0.10;
+    // 32 Monumental Snow-Capped Sunlit Alpine Mountain Peaks forming a vast panoramic horizon (r = 58..92)!
+    for i in 0..32 {
+        let a = (i as f32 / 32.0) * TAU + 0.09;
         let outer = i % 2 == 0;
-        let r = if outer { 47.0 + ((i * 7) % 12) as f32 } else { 36.0 + ((i * 5) % 8) as f32 };
-        let hs = (if outer { 1.18 } else { 0.70 }) + ((i * 11) % 6) as f32 * 0.12;
-        let ws = (if outer { 1.26 } else { 0.90 }) + ((i * 5) % 5) as f32 * 0.12;
-        let (px, py, pz) = (a.cos() * r, -2.6 + hs * 4.6, a.sin() * r);
-        m.add_cone(7.6 * ws, 16.8 * hs, 7, tr(px, py, pz), rock);
+        let r = if outer { 76.0 + ((i * 7) % 16) as f32 } else { 58.0 + ((i * 5) % 11) as f32 };
+        let hs = (if outer { 1.48 } else { 0.92 }) + ((i * 11) % 6) as f32 * 0.15;
+        let ws = (if outer { 1.56 } else { 1.12 }) + ((i * 5) % 5) as f32 * 0.14;
+        let (px, py, pz) = (a.cos() * r, -2.6 + hs * 5.8, a.sin() * r);
+        m.add_cone(9.4 * ws, 21.5 * hs, 7, tr(px, py, pz), rock);
         if outer {
-            m.add_cone(2.85 * ws, 6.2 * hs, 7, tr(px, py + hs * 5.45, pz), snow);
+            m.add_cone(3.55 * ws, 7.9 * hs, 7, tr(px, py + hs * 6.9, pz), snow);
         }
     }
 
-    // ==================== 6. v6.0 GRAND CITADEL LANDMARKS: AVENUE STATUES, MOAT WAR-GALLEYS, WINDMILLS, VILLAGES, FORGES, ARMORY RACKS & WATERFALLS! ====================
+    // ==================== 6. GRAND CITADEL LANDMARKS (SPACIOUSLY FRAMING THE EXPANSIVE ARENA!) ====================
     let obsidian_statue = [0.14, 0.15, 0.18, MAT_STEEL_GLINT];
 
-    // 6a. 4 Ornate Courtyard Armory Weapon & Shield Racks right beside the Council Plaza (visible even zoomed in!)
+    // 6a. 4 Ornate Courtyard Armory Weapon & Shield Racks cleanly set back at x = ±12.4
     for (rx, rz, is_ag, yaw) in [
-        (-7.4f32,  3.2f32, true,   0.45f32),
-        ( 7.4,     3.2,    true,  -0.45),
-        (-7.4,    -3.2,    false,  PI - 0.45),
-        ( 7.4,    -3.2,    false,  PI + 0.45),
+        (-12.4f32,  4.8f32, true,   0.45f32),
+        ( 12.4,     4.8,    true,  -0.45),
+        (-12.4,    -4.8,    false,  PI - 0.45),
+        ( 12.4,    -4.8,    false,  PI + 0.45),
     ] {
         let rt = tf(Vec3::new(rx, -1.46, rz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
         m.add_box(Vec3::new(0.92, 0.10, 0.24), rt * tr(0.0, 0.10, 0.0), timber);
@@ -2414,211 +2455,195 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         );
     }
 
-    // 6b. 8 Weathered Gothic Carved Stone Obelisk Lantern-Pilasters lining South & North Approaches (REPLACES Comical Bowling-Pin Statues on Yellow Blocks!)
+    // 6b. 8 Weathered Gothic Carved Stone Obelisk Lantern-Pilasters lining the Grand South & North Approaches
     for (sx, sz, is_ag, yaw) in [
-        (-4.8f32,  9.8f32, true,  -0.35f32),
-        ( 4.8,     9.8,    true,   0.35),
-        (-4.8,    14.6,    true,  -0.35),
-        ( 4.8,    14.6,    true,   0.35),
-        (-4.8,    -9.8,    false,  PI + 0.35),
-        ( 4.8,    -9.8,    false,  PI - 0.35),
-        (-4.8,   -14.6,    false,  PI + 0.35),
-        ( 4.8,   -14.6,    false,  PI - 0.35),
+        (-5.6f32,  14.4f32, true,  -0.35f32),
+        ( 5.6,     14.4,    true,   0.35),
+        (-5.6,     20.8,    true,  -0.35),
+        ( 5.6,     20.8,    true,   0.35),
+        (-5.6,    -14.4,    false,  PI + 0.35),
+        ( 5.6,    -14.4,    false,  PI - 0.35),
+        (-5.6,    -20.8,    false,  PI + 0.35),
+        ( 5.6,    -20.8,    false,  PI - 0.35),
     ] {
-        let base_y = if sz.abs() < 12.0 { -1.46 } else { -2.02 };
+        let base_y = if sz.abs() < 17.6 { -1.46 } else { -2.02 };
         let st = tf(Vec3::new(sx, base_y, sz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
-        // Stepped Weathered Dark-Granite Plinth + Chiseled Gothic Obelisk Shaft + Iron Fire-Cage!
-        m.add_box(Vec3::new(0.72, 0.24, 0.72), st * tr(0.0, 0.24, 0.0), stone_dark);
-        m.add_box(Vec3::new(0.56, 0.22, 0.56), st * tr(0.0, 0.66, 0.0), stone);
-        m.add_cylinder(0.32, 0.20, 1.95, 8, st * tr(0.0, 1.76, 0.0), stone);
-        m.add_torus(0.24, 0.036, 10, 5, st * tr(0.0, 2.72, 0.0), gold);
-        // Forged Wrought-Iron Caged Fire-Brazier atop Obelisk (realistic dark iron struts + glowing ember core!)
-        m.add_cylinder(0.26, 0.32, 0.18, 8, st * tr(0.0, 2.86, 0.0), frame);
+        m.add_box(Vec3::new(0.76, 0.24, 0.76), st * tr(0.0, 0.24, 0.0), stone_dark);
+        m.add_box(Vec3::new(0.58, 0.22, 0.58), st * tr(0.0, 0.66, 0.0), stone);
+        m.add_cylinder(0.34, 0.22, 2.05, 8, st * tr(0.0, 1.80, 0.0), stone);
+        m.add_torus(0.26, 0.036, 10, 5, st * tr(0.0, 2.82, 0.0), gold);
+        m.add_cylinder(0.26, 0.32, 0.18, 8, st * tr(0.0, 2.96, 0.0), frame);
         for k in 0..4 {
             let a = (k as f32 / 4.0) * TAU + PI * 0.25;
-            m.add_cylinder(0.022, 0.018, 0.44, 6, st * tr(a.cos() * 0.24, 3.16, a.sin() * 0.24), frame);
+            m.add_cylinder(0.022, 0.018, 0.44, 6, st * tr(a.cos() * 0.24, 3.26, a.sin() * 0.24), frame);
         }
-        m.add_cone(0.30, 0.34, 4, st * tr(0.0, 3.52, 0.0), frame);
-        m.add_sphere(0.15, 7, 5, st * tr(0.0, 3.08, 0.0), if is_ag { flame } else { ember_forge });
+        m.add_cone(0.30, 0.34, 4, st * tr(0.0, 3.62, 0.0), frame);
+        m.add_sphere(0.15, 7, 5, st * tr(0.0, 3.18, 0.0), if is_ag { flame } else { ember_forge });
     }
 
-    // 6c. 2 Moored Medieval War-Galleys / Longships with GPU-Wind Billowing Sails & Timber Docks in the Sapphire Moat!
+    // 6c. 2 Moored Medieval War-Galleys / Longships with GPU-Wind Billowing Sails in the Broad Sapphire Moat (x = ±31.0)!
     for (gx, gz, is_ag, yaw) in [
-        ( 22.4f32, -2.5f32, true,  0.14f32),
-        (-22.4,     2.5,    false, PI + 0.14),
+        ( 31.0f32, -3.5f32, true,  0.14f32),
+        (-31.0,     3.5,    false, PI + 0.14),
     ] {
         let gt = tf(Vec3::new(gx, -2.82, gz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
-        // Sculpted Dark Oak Hull + Raised Forecastle & Sterncastle + Gold Dragon/Lion Prow!
-        m.add_box(Vec3::new(1.22, 0.54, 3.40), gt * tr(0.0, 0.28, 0.0), timber);
-        m.add_cone(1.20, 2.2, 6, gt * tf(Vec3::new(0.0, 0.42, 4.3), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
-        m.add_cone(1.10, 1.9, 6, gt * tf(Vec3::new(0.0, 0.46, -4.1), Vec3::new(-PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
-        m.add_sphere(0.34, 7, 5, gt * tr(0.0, 1.15, 5.15), gold); // Gilded figurehead prow
-        // Rows of Colorful Round Viking/Knight Shields along both gunwales!
+        m.add_box(Vec3::new(1.32, 0.58, 3.70), gt * tr(0.0, 0.28, 0.0), timber);
+        m.add_cone(1.30, 2.4, 6, gt * tf(Vec3::new(0.0, 0.42, 4.65), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
+        m.add_cone(1.18, 2.1, 6, gt * tf(Vec3::new(0.0, 0.46, -4.45), Vec3::new(-PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
+        m.add_sphere(0.36, 7, 5, gt * tr(0.0, 1.22, 5.55), gold);
         for k in -2..=2 {
-            let sz = k as f32 * 1.15;
-            for sx in [-1.26f32, 1.26] {
-                m.add_cylinder(0.34, 0.34, 0.08, 8, gt * tf(Vec3::new(sx, 0.72, sz), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), if is_ag { agatha_roof } else { mason_roof });
-                m.add_sphere(0.11, 6, 4, gt * tr(sx + sx.signum() * 0.06, 0.72, sz), gold);
+            let sz = k as f32 * 1.25;
+            for sx in [-1.36f32, 1.36] {
+                m.add_cylinder(0.36, 0.36, 0.08, 8, gt * tf(Vec3::new(sx, 0.74, sz), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), if is_ag { agatha_roof } else { mason_roof });
+                m.add_sphere(0.12, 6, 4, gt * tr(sx + sx.signum() * 0.06, 0.74, sz), gold);
             }
         }
-        // Tall Main Mast + Yardarm + GPU-Wind Billowing Faction Square Sail!
-        m.add_cylinder(0.14, 0.09, 5.8, 7, gt * tr(0.0, 3.1, 0.2), timber);
-        m.add_cylinder(0.08, 0.08, 3.6, 6, gt * tf(Vec3::new(0.0, 4.8, 0.2), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
+        m.add_cylinder(0.15, 0.10, 6.2, 7, gt * tr(0.0, 3.3, 0.2), timber);
+        m.add_cylinder(0.09, 0.09, 3.9, 6, gt * tf(Vec3::new(0.0, 5.1, 0.2), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
         m.add_flowing_cloak(
+            3.5,
             3.2,
-            3.0,
-            2.9,
-            0.32,
+            3.1,
+            0.34,
             !is_ag,
-            gt * tr(0.0, 4.78, 0.28),
+            gt * tr(0.0, 5.08, 0.28),
             if is_ag { banner_w } else { banner_b },
         );
-        m.add_sphere(0.24, 7, 5, gt * tr(0.0, 6.1, 0.2), if is_ag { crystal } else { ember_forge });
-        // Timber Pier Dock & Supply Crates on the Outer Moat Bank beside the ship
-        let dock_x = gx + if gx > 0.0 { 3.1 } else { -3.1 };
-        m.add_box(Vec3::new(2.2, 0.22, 1.5), tr(dock_x, -2.55, gz), timber);
-        m.add_box(Vec3::new(0.45, 0.45, 0.45), tr(dock_x + 0.6, -1.95, gz - 0.5), timber);
-        m.add_box(Vec3::new(0.38, 0.38, 0.38), tr(dock_x - 0.4, -2.02, gz + 0.6), gold);
+        m.add_sphere(0.26, 7, 5, gt * tr(0.0, 6.5, 0.2), if is_ag { crystal } else { ember_forge });
+        let dock_x = gx + if gx > 0.0 { 4.2 } else { -4.2 };
+        m.add_box(Vec3::new(2.5, 0.24, 1.7), tr(dock_x, -2.55, gz), timber);
+        m.add_box(Vec3::new(0.48, 0.48, 0.48), tr(dock_x + 0.65, -1.92, gz - 0.55), timber);
+        m.add_box(Vec3::new(0.40, 0.40, 0.40), tr(dock_x - 0.45, -2.00, gz + 0.65), gold);
     }
 
-    // 6d. 2 Sunlit Medieval Windmill Towers on the Southern Hills (4-Blade Lattice Sails spin live in real time!)
-    for (wx, wz, yaw) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)] {
+    // 6d. 2 Sunlit Medieval Windmill Towers on the Southern Rolling Hills (x = ±45.0, z = 31.5)
+    for (wx, wz, yaw) in [(-45.0f32, 31.5f32, 0.48f32), (45.5, 29.8, -0.52)] {
         let wt = tf(Vec3::new(wx, -2.86, wz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
-        m.add_cylinder(2.2, 1.5, 6.4, 10, wt * tr(0.0, 3.2, 0.0), stone);
-        m.add_cone(2.1, 2.6, 10, wt * tr(0.0, 7.6, 0.0), agatha_roof);
-        m.add_box(Vec3::new(0.42, 0.72, 0.22), wt * tr(0.0, 3.1, 1.85), window_glow);
-        m.add_sphere(0.42, 7, 5, wt * tr(0.0, 6.2, 1.75), timber);
+        m.add_cylinder(2.4, 1.65, 7.0, 10, wt * tr(0.0, 3.5, 0.0), stone);
+        m.add_cone(2.3, 2.9, 10, wt * tr(0.0, 8.3, 0.0), agatha_roof);
+        m.add_box(Vec3::new(0.46, 0.78, 0.24), wt * tr(0.0, 3.4, 2.02), window_glow);
+        m.add_sphere(0.46, 7, 5, wt * tr(0.0, 6.8, 1.92), timber);
     }
 
     // 6e. 4 Agatha Sunlit Highland Village Cottages (South) & 4 Mason Molten Forge Foundries (North)!
     for (cx, cz, yaw) in [
-        (-24.5f32, 26.0f32, 0.35f32), (-19.5, 31.0, -0.22),
-        ( 24.5,    26.0,   -0.35),    ( 19.5, 31.0,  0.22),
+        (-36.0f32, 38.0f32, 0.35f32), (-29.0, 44.5, -0.22),
+        ( 36.0,    38.0,   -0.35),    ( 29.0, 44.5,  0.22),
     ] {
         let ct = tf(Vec3::new(cx, -2.86, cz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
-        m.add_box(Vec3::new(1.85, 1.35, 1.45), ct * tr(0.0, 1.35, 0.0), stone);
-        m.add_cone(2.65, 2.35, 4, ct * tf(Vec3::new(0.0, 3.85, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
-        m.add_box(Vec3::new(0.42, 0.50, 0.16), ct * tr(-0.7, 1.45, 1.48), window_glow);
-        m.add_box(Vec3::new(0.42, 0.50, 0.16), ct * tr( 0.7, 1.45, 1.48), window_glow);
-        m.add_box(Vec3::new(0.36, 1.80, 0.36), ct * tr(1.1, 3.55, -0.5), stone_dark);
+        m.add_box(Vec3::new(2.05, 1.50, 1.60), ct * tr(0.0, 1.50, 0.0), stone);
+        m.add_cone(2.90, 2.60, 4, ct * tf(Vec3::new(0.0, 4.25, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
+        m.add_box(Vec3::new(0.46, 0.54, 0.18), ct * tr(-0.78, 1.60, 1.64), window_glow);
+        m.add_box(Vec3::new(0.46, 0.54, 0.18), ct * tr( 0.78, 1.60, 1.64), window_glow);
+        m.add_box(Vec3::new(0.40, 2.00, 0.40), ct * tr(1.2, 3.90, -0.55), stone_dark);
     }
     for (fx, fz, yaw) in [
-        (-24.5f32, -25.5f32, PI - 0.35f32), (-19.5, -30.5, PI + 0.25),
-        ( 24.5,    -25.5,    PI + 0.35),    ( 19.5, -30.5, PI - 0.25),
+        (-36.0f32, -37.5f32, PI - 0.35f32), (-29.0, -44.0, PI + 0.25),
+        ( 36.0,    -37.5,    PI + 0.35),    ( 29.0, -44.0, PI - 0.25),
     ] {
         let ft = tf(Vec3::new(fx, -2.86, fz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
-        m.add_box(Vec3::new(2.05, 1.45, 1.65), ft * tr(0.0, 1.45, 0.0), stone_dark);
-        m.add_cone(2.80, 2.15, 4, ft * tf(Vec3::new(0.0, 3.90, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), mason_roof);
-        m.add_box(Vec3::new(0.95, 0.75, 0.18), ft * tr(0.0, 1.10, 1.68), ember_forge); // Glowing furnace mouth!
-        m.add_cylinder(0.42, 0.32, 4.4, 7, ft * tr(1.2, 3.8, -0.6), stone_dark);
-        m.add_sphere(0.42, 7, 5, ft * tr(1.2, 6.1, -0.6), ember_forge);
+        m.add_box(Vec3::new(2.25, 1.60, 1.80), ft * tr(0.0, 1.60, 0.0), stone_dark);
+        m.add_cone(3.10, 2.40, 4, ft * tf(Vec3::new(0.0, 4.30, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), mason_roof);
+        m.add_box(Vec3::new(1.05, 0.82, 0.20), ft * tr(0.0, 1.20, 1.84), ember_forge);
+        m.add_cylinder(0.46, 0.35, 4.8, 7, ft * tr(1.3, 4.1, -0.65), stone_dark);
+        m.add_sphere(0.46, 7, 5, ft * tr(1.3, 6.6, -0.65), ember_forge);
     }
 
-    // 6f. 2 Alpine Mountain Waterfall Cascades tumbling shimmering sapphire water into the valley!
+    // 6f. 2 Alpine Mountain Waterfall Cascades tumbling into the broad valley!
     for sx in [-1.0f32, 1.0] {
-        let wx = sx * 37.0;
-        let wz = sx * 4.5;
-        m.add_box(Vec3::new(1.5, 6.4, 0.55), tf(Vec3::new(wx, 1.2, wz), Vec3::new(0.0, sx * 1.45, sx * 0.24), Vec3::ONE), water_c);
-        m.add_sphere(2.2, 8, 5, tr(wx - sx * 2.2, -2.7, wz), [0.85, 0.96, 1.0, MAT_MATTE]); // Foaming splash pool
+        let wx = sx * 55.0;
+        let wz = sx * 6.5;
+        m.add_box(Vec3::new(1.8, 7.6, 0.65), tf(Vec3::new(wx, 1.6, wz), Vec3::new(0.0, sx * 1.45, sx * 0.24), Vec3::ONE), water_c);
+        m.add_sphere(2.6, 8, 5, tr(wx - sx * 2.6, -2.7, wz), [0.85, 0.96, 1.0, MAT_MATTE]);
     }
 
-    // 6g. 16 Weathered Alpine Granite Boulder Outcrops framing the outer moat banks (ZERO Cartoon Green Spheres!)
+    // 6g. 16 Weathered Alpine Granite Boulder Outcrops framing the outer moat banks
     for i in 0..16 {
         let a = (i as f32 / 16.0) * TAU + 0.21;
-        let r = 26.2 + ((i * 3) % 4) as f32 * 0.8;
+        let r = 37.5 + ((i * 3) % 4) as f32 * 1.1;
         let (bx, bz) = (a.cos() * r, a.sin() * r);
-        let sc = 0.72 + ((i * 7) % 5) as f32 * 0.16;
-        m.add_cone(1.10 * sc, 1.35 * sc, 5, tf(Vec3::new(bx, -2.50, bz), Vec3::new(0.14, a, -0.10), Vec3::ONE), rock);
-        m.add_cone(0.76 * sc, 0.95 * sc, 5, tf(Vec3::new(bx + 0.75 * sc, -2.62, bz + 0.45 * sc), Vec3::new(-0.12, a + 1.2, 0.14), Vec3::ONE), stone_dark);
+        let sc = 0.82 + ((i * 7) % 5) as f32 * 0.18;
+        m.add_cone(1.18 * sc, 1.45 * sc, 5, tf(Vec3::new(bx, -2.50, bz), Vec3::new(0.14, a, -0.10), Vec3::ONE), rock);
+        m.add_cone(0.82 * sc, 1.02 * sc, 5, tf(Vec3::new(bx + 0.82 * sc, -2.62, bz + 0.50 * sc), Vec3::new(-0.12, a + 1.2, 0.14), Vec3::ONE), stone_dark);
     }
 
-    // ==================== 7. v6.2 CLOSE-UP COURTYARD STORYTELLING (VISIBLE AT NORMAL CHESS ZOOM!) ====================
+    // ==================== 7. SPACIOUS COURTYARD STORYTELLING (FRAMED CLEANLY WITHOUT CROWDING THE BOARD!) ====================
     // 7a. Ceremonial Stepped Stone Mounting Stairs & Royal Faction Carpet Runners leading up to the War-Table!
     for (sz, is_ag) in [(1.0f32, true), (-1.0f32, false)] {
         let carp = if is_ag { agatha_roof } else { mason_roof };
         for step in 0..4 {
             let f = step as f32;
             let sy = -0.82 - f * 0.17;
-            let sr = 4.98 + f * 0.44;
+            let sr = 5.04 + f * 0.44;
             let sw = 2.05 + f * 0.22;
             m.add_box(Vec3::new(sw, 0.10, 0.28), tr(0.0, sy, sz * sr), stone);
-            // Strictly above stone step top (sy + 0.10) with zero coplanar overlap against stone or brass rails!
             m.add_box(Vec3::new(1.06, 0.014, 0.23), tr(0.0, sy + 0.116, sz * sr), carp);
             for bx in [-1.115f32, 1.115] {
                 m.add_box(Vec3::new(0.042, 0.016, 0.23), tr(bx, sy + 0.118, sz * sr), gold);
             }
         }
-        // Flanking Low Carved Stair Balustrades with Golden Sphere Finials!
         for sx in [-2.35f32, 2.35] {
-            m.add_box(Vec3::new(0.22, 0.36, 0.96), tr(sx, -1.06, sz * 5.65), stone_dark);
-            m.add_sphere(0.18, 8, 6, tr(sx, -0.62, sz * 6.45), gold);
+            m.add_box(Vec3::new(0.22, 0.36, 0.96), tr(sx, -1.06, sz * 5.70), stone_dark);
+            m.add_sphere(0.18, 8, 6, tr(sx, -0.62, sz * 6.50), gold);
         }
     }
 
-    // 7b. 4 Heraldic Courtyard Tournament Command Canopies right on the Council Terrace (framed at normal zoom!)
+    // 7b. 4 Heraldic Courtyard Tournament Command Canopies spaciously set at (±15.0, ±8.8) on the Grand Council Terrace!
     for (tx, tz, is_ag, yaw) in [
-        (-9.6f32,  5.8f32, true,   0.48f32),
-        ( 9.6,     5.8,    true,  -0.48),
-        (-9.6,    -5.8,    false,  PI - 0.48),
-        ( 9.6,    -5.8,    false,  PI + 0.48),
+        (-15.0f32,  8.8f32, true,   0.48f32),
+        ( 15.0,     8.8,    true,  -0.48),
+        (-15.0,    -8.8,    false,  PI - 0.48),
+        ( 15.0,    -8.8,    false,  PI + 0.48),
     ] {
         let ct = tf(Vec3::new(tx, -1.46, tz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
         let roof_c = if is_ag { agatha_roof } else { mason_roof };
-        // 4 Timber Corner Pavilion Posts + Carved Stone Bases
-        for (px, pz) in [(-1.05f32, -0.85f32), (1.05, -0.85), (-1.05, 0.85), (1.05, 0.85)] {
-            m.add_cylinder(0.075, 0.065, 2.15, 6, ct * tr(px, 1.08, pz), timber);
-            m.add_box(Vec3::new(0.14, 0.10, 0.14), ct * tr(px, 0.10, pz), stone_dark);
+        for (px, pz) in [(-1.12f32, -0.92f32), (1.12, -0.92), (-1.12, 0.92), (1.12, 0.92)] {
+            m.add_cylinder(0.080, 0.070, 2.25, 6, ct * tr(px, 1.12, pz), timber);
+            m.add_box(Vec3::new(0.15, 0.10, 0.15), ct * tr(px, 0.10, pz), stone_dark);
         }
-        // Gilded Canopy Eave Valance + Peaked Faction Pavilion Roof + Finial Orb!
-        m.add_box(Vec3::new(1.18, 0.14, 0.98), ct * tr(0.0, 2.16, 0.0), roof_c);
-        m.add_box(Vec3::new(1.20, 0.04, 1.00), ct * tr(0.0, 2.02, 0.0), gold);
-        m.add_cone(1.62, 1.48, 4, ct * tf(Vec3::new(0.0, 2.98, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), roof_c);
-        m.add_sphere(0.18, 7, 5, ct * tr(0.0, 3.78, 0.0), gold);
-        // Back War-Table inside the Pavilion + Lantern!
-        m.add_box(Vec3::new(0.75, 0.36, 0.38), ct * tr(0.0, 0.36, -0.35), timber);
-        m.add_sphere(0.14, 6, 5, ct * tr(0.0, 0.86, -0.35), if is_ag { crystal } else { ember_forge });
+        m.add_box(Vec3::new(1.26, 0.15, 1.05), ct * tr(0.0, 2.26, 0.0), roof_c);
+        m.add_box(Vec3::new(1.28, 0.04, 1.07), ct * tr(0.0, 2.11, 0.0), gold);
+        m.add_cone(1.74, 1.58, 4, ct * tf(Vec3::new(0.0, 3.12, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), roof_c);
+        m.add_sphere(0.20, 7, 5, ct * tr(0.0, 3.98, 0.0), gold);
+        m.add_box(Vec3::new(0.80, 0.38, 0.40), ct * tr(0.0, 0.38, -0.38), timber);
+        m.add_sphere(0.15, 6, 5, ct * tr(0.0, 0.90, -0.38), if is_ag { crystal } else { ember_forge });
     }
 
-    // 7c. 8 Wrought-Iron & Carved Dark-Stone Standing Fire-Braziers ringing the Council Courtyard (REPLACES Comical Green Chia-Pet Bushes!)
+    // 7c. 8 Wrought-Iron & Carved Dark-Stone Standing Fire-Braziers ringing the spacious terrace at r = 14.0!
     for i in 0..8 {
         let a = (i as f32 / 8.0) * TAU + PI / 8.0;
-        let (ux, uz) = (a.cos() * 8.9, a.sin() * 8.9);
-        // Octagonal Chiseled Dark-Granite Pedestal + Wrought-Iron Iron-Banded Coal Cauldron + Glowing Embers!
-        m.add_cylinder(0.42, 0.34, 0.44, 8, tr(ux, -1.24, uz), stone_dark);
-        m.add_cylinder(0.26, 0.22, 0.46, 8, tr(ux, -0.79, uz), stone);
-        m.add_cylinder(0.22, 0.44, 0.30, 8, tr(ux, -0.42, uz), frame);
-        m.add_torus(0.44, 0.036, 12, 5, tr(ux, -0.28, uz), gold);
-        m.add_sphere(0.24, 7, 5, tf(Vec3::new(ux, -0.26, uz), Vec3::ZERO, Vec3::new(1.15, 0.65, 1.15)), ember_forge);
-        m.add_cone(0.18, 0.36, 6, tr(ux, -0.02, uz), flame);
+        let (ux, uz) = (a.cos() * 14.0, a.sin() * 14.0);
+        m.add_cylinder(0.45, 0.36, 0.46, 8, tr(ux, -1.23, uz), stone_dark);
+        m.add_cylinder(0.28, 0.24, 0.48, 8, tr(ux, -0.76, uz), stone);
+        m.add_cylinder(0.24, 0.46, 0.32, 8, tr(ux, -0.38, uz), frame);
+        m.add_torus(0.46, 0.038, 12, 5, tr(ux, -0.24, uz), gold);
+        m.add_sphere(0.26, 7, 5, tf(Vec3::new(ux, -0.22, uz), Vec3::ZERO, Vec3::new(1.15, 0.65, 1.15)), ember_forge);
+        m.add_cone(0.20, 0.40, 6, tr(ux, 0.04, uz), flame);
     }
 
-    // 7d. 4 Courtyard Armorer Supply Clusters (Oak Barrels, Iron-Banded Crates & Forged Anvils beside the Weapon Racks!)
-    for (ax, az, is_ag) in [(-8.3f32, 1.5f32, true), (8.3, 1.5, true), (-8.3, -1.5, false), (8.3, -1.5, false)] {
-        // Oak Supply Barrel with Brass Hoops
-        m.add_cylinder(0.28, 0.28, 0.68, 10, tr(ax, -1.12, az), timber);
-        m.add_torus(0.29, 0.025, 10, 4, tr(ax, -1.28, az), gold);
-        m.add_torus(0.29, 0.025, 10, 4, tr(ax, -0.96, az), gold);
-        // Stacked Supply Crate + Iron Blacksmith Anvil on Oak Stump
-        m.add_box(Vec3::new(0.32, 0.30, 0.32), tr(ax + if ax > 0.0 { 0.62 } else { -0.62 }, -1.16, az + 0.38), timber);
-        let vx = ax - if ax > 0.0 { 0.52 } else { -0.52 };
-        m.add_cylinder(0.22, 0.24, 0.42, 8, tr(vx, -1.25, az - 0.45), timber);
-        m.add_box(Vec3::new(0.30, 0.14, 0.16), tr(vx, -0.92, az - 0.45), obsidian_statue);
-        m.add_cone(0.11, 0.26, 6, tf(Vec3::new(vx + 0.34, -0.88, az - 0.45), Vec3::new(0.0, 0.0, -PI * 0.5), Vec3::ONE), obsidian_statue);
-        m.add_sphere(0.12, 6, 4, tr(vx, -0.76, az - 0.45), if is_ag { crystal } else { ember_forge });
+    // 7d. 4 Courtyard Armorer Supply Clusters set cleanly back at (±13.5, ±2.4)
+    for (ax, az, is_ag) in [(-13.5f32, 2.4f32, true), (13.5, 2.4, true), (-13.5, -2.4, false), (13.5, -2.4, false)] {
+        m.add_cylinder(0.29, 0.29, 0.70, 10, tr(ax, -1.11, az), timber);
+        m.add_torus(0.30, 0.025, 10, 4, tr(ax, -1.28, az), gold);
+        m.add_torus(0.30, 0.025, 10, 4, tr(ax, -0.94, az), gold);
+        m.add_box(Vec3::new(0.34, 0.32, 0.34), tr(ax + if ax > 0.0 { 0.64 } else { -0.64 }, -1.14, az + 0.40), timber);
+        let vx = ax - if ax > 0.0 { 0.54 } else { -0.54 };
+        m.add_cylinder(0.23, 0.25, 0.44, 8, tr(vx, -1.24, az - 0.48), timber);
+        m.add_box(Vec3::new(0.32, 0.15, 0.17), tr(vx, -0.90, az - 0.48), obsidian_statue);
+        m.add_cone(0.12, 0.28, 6, tf(Vec3::new(vx + 0.36, -0.86, az - 0.48), Vec3::new(0.0, 0.0, -PI * 0.5), Vec3::ONE), obsidian_statue);
+        m.add_sphere(0.12, 6, 4, tr(vx, -0.74, az - 0.48), if is_ag { crystal } else { ember_forge });
     }
 
     // 7e. 2 Cascading Stone Aqueduct Waterfall Spouts pouring from the East & West Roman Viaducts into the Sapphire Moat + 2 Moored Timber Rowboats!
     for sx in [-1.0f32, 1.0] {
-        // Viaduct Waterfall Spillway pouring into the outer moat
-        m.add_box(Vec3::new(0.85, 2.35, 0.45), tf(Vec3::new(sx * 26.2, -0.65, 0.0), Vec3::new(0.0, 0.0, sx * 0.32), Vec3::ONE), water_c);
-        m.add_sphere(1.35, 8, 5, tr(sx * 24.8, -2.92, 0.0), [0.86, 0.97, 1.0, MAT_MATTE]);
-        // Moored Wooden Supply Rowboat near each dock
-        let rx = sx * 21.6;
-        let rz = -sx * 7.8;
+        m.add_box(Vec3::new(0.95, 2.55, 0.50), tf(Vec3::new(sx * 37.8, -0.55, 0.0), Vec3::new(0.0, 0.0, sx * 0.32), Vec3::ONE), water_c);
+        m.add_sphere(1.55, 8, 5, tr(sx * 36.2, -2.92, 0.0), [0.86, 0.97, 1.0, MAT_MATTE]);
+        let rx = sx * 29.8;
+        let rz = -sx * 10.6;
         let rt = tf(Vec3::new(rx, -2.92, rz), Vec3::new(0.0, sx * 0.65, 0.0), Vec3::ONE);
-        m.add_box(Vec3::new(0.55, 0.22, 1.25), rt * tr(0.0, 0.12, 0.0), timber);
-        m.add_cone(0.52, 0.85, 5, rt * tf(Vec3::new(0.0, 0.18, 1.62), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
-        m.add_box(Vec3::new(0.46, 0.06, 0.18), rt * tr(0.0, 0.26, 0.0), gold);
+        m.add_box(Vec3::new(0.58, 0.24, 1.32), rt * tr(0.0, 0.12, 0.0), timber);
+        m.add_cone(0.54, 0.90, 5, rt * tf(Vec3::new(0.0, 0.18, 1.72), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
+        m.add_box(Vec3::new(0.48, 0.06, 0.20), rt * tr(0.0, 0.28, 0.0), gold);
     }
 
     m.bake_world_ao();

@@ -1,6 +1,6 @@
 [package]
 name = "chivalry-chess"
-version = "8.5.0"
+version = "8.6.0"
 edition = "2021"
 description = "CHIVALRY CHESS — 100% Pure Native Rust + wgpu (DirectX 12 / Vulkan) 3D Chess & Lichess Client (Zero WebView)"
 

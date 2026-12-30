@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.5.0
+      - name: Publish GitHub Release v8.6.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.5.0"
+          TAG="v8.6.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — DYNAMIC BATTLEFIELD WEATHER SYSTEM (RAIN, STORM, SNOW, MIST & WIND)!" \
-              --notes "CHIVALRY CHESS ${TAG} — DYNAMIC BATTLEFIELD WEATHER SYSTEM FOR 3D & HD-2D (100% Pure Native Rust + wgpu 120Hz)! (1) 5 Weather Presets + Dynamic Battle Auto Mode ([W] or Settings -> Display): Sunlit Clear, Overcast Mist, Siege Rain, Thunderstorm, Highland Snowfall, plus Dynamic Battle (opens in bright Sunlit Clear -> mist gathers in midgame -> Siege Rain when armies clash -> Thunderstorm during Checks/Endgames -> clears on Checkmate!); (2) Unified GPU Wind Coupling: Storm winds drive Agatha & Mason cloaks, banners, GPU-animated warhorse tails, clouds, windmill sails & precipitation in sync; (3) Realistic Wetness, Puddle Ripples, Snow Frost & Lightning: Rain slicks marble tiles & forged armor with live animated puddle ripples while boosting corner fire braziers, Snow dusts battlements, flagstones & pines with sunlit winter frost, and Thunderstorms trigger sheet-lightning sky/scene flashes with delayed procedural thunder; (4) Procedural 48kHz Weather Audio: Built-in zero-asset rain patter, alpine wind & rolling distant thunder synthesized on both PC & Android AAudio (with independent Weather Ambience toggle in Settings -> Audio & Keys)!"
+              --title "CHIVALRY CHESS ${TAG} — EXPANSIVE CITADEL VALLEY, REFINED 3D WARRIORS & POLISHED BOARDS!" \
+              --notes "CHIVALRY CHESS ${TAG} — EXPANSIVE 3D MEDIEVAL VALLEY, REFINED 12 WARRIORS & MUSEUM-POLISHED 3D / 2D BOARDS (100% Pure Native Rust + wgpu 120Hz)! (1) Expansive Grand Siege Valley (+45-55% More Breathing Room Around Board): Widened the Council Terrace from r=12 -> r=17.6 and Outer Bastion to r=25.4, pushed colonnade columns, pavilions, weapon racks, braziers & banners generously back from the 8x8 board, broadened the Sapphire River Moat (r=25.4..36.8), relocated Agatha Cathedral Keep & Mason Forge Citadel to majestic z=±38.5 fortresses, and surrounded the 124-unit meadow valley with 32 towering snow-capped Alpine peaks (r=58..92, z_far=290); (2) Refined All 12 Agatha & Mason 3D Warriors: Added royal velvet Cap of Maintenance inside the White King's arched Imperial Crown, gold-damascened sunburst Krug disc on the Ottoman Sultan, pearl-tipped coronet & gold bodice stomacher on the White Queen, jeweled Boqta medallion on the Mongol Khatun, steel peytral cross & brass-studded steppe breastcollar on the Warhorses, crimson-gold hooded trim on the Dark Inquisitor, stepped buttresses on the White Donjon Rook, crimson horsehair plume on the War Chariot, crossed brass-buckled baldric on the Barbary Corsair, and cobalt-gold halberd tassel on the Agatha Pawn; (3) Polished 3D & 2D Chessboards: Upgraded 3D tiles to true 45° chamfered marble slabs with glossy Calacatta Ivory & Royal Emerald-Slate lacquer sheen, stepped ebony-walnut & triple mitered brass War-Table chassis, and added sunlit top-left micro-bevels + bottom-right depth shading + subtle central-4 tactical dots to Lichess 2D!"
           fi

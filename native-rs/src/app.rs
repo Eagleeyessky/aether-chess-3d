@@ -147,7 +147,7 @@ const THEMES: &[ThemeSpec] = &[
         name: "Agatha vs Mason",
         sky_top: [0.11, 0.28, 0.58, 1.0],
         sky_mid: [0.84, 0.75, 0.62, 1.0],
-        fog: [0.52, 0.56, 0.64, 0.0070],
+        fog: [0.52, 0.56, 0.64, 0.0046],
         light_tint: [1.00, 0.98, 0.94],
         dark_tint: [0.95, 1.00, 1.04],
     },
@@ -155,7 +155,7 @@ const THEMES: &[ThemeSpec] = &[
         name: "Songs of Conquest",
         sky_top: [0.08, 0.28, 0.34, 1.0],
         sky_mid: [0.68, 0.76, 0.58, 1.0],
-        fog: [0.34, 0.50, 0.44, 0.0076],
+        fog: [0.34, 0.50, 0.44, 0.0052],
         light_tint: [0.98, 0.94, 0.82],
         dark_tint: [0.68, 0.98, 0.84],
     },
@@ -762,16 +762,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.5 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.6 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.5 — Dynamic Battlefield Weather ({} Archived)",
+                "Chivalry Chess v8.6 — Expansive Valley & Museum Marble Board ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.5 — Dynamic Battlefield Weather, Glinting Steel & 120Hz 3D".to_string()
+            "Chivalry Chess v8.6 — Expansive Valley, Refined Warriors & Polished Boards".to_string()
         };
 
         let now = Instant::now();
@@ -1629,7 +1629,7 @@ impl ChivalryApp {
             eye.y += (t * 1.3).cos() * self.shake_amp;
         }
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-        let proj = Mat4::perspective_rh(fov_deg.to_radians(), aspect.max(0.1), 0.15, 220.0);
+        let proj = Mat4::perspective_rh(fov_deg.to_radians(), aspect.max(0.1), 0.15, 290.0);
         let vp = proj * view;
         (vp, vp.inverse(), eye)
     }
@@ -4212,11 +4212,11 @@ impl ChivalryApp {
                     ));
                 }
             }
-            // Live-Spinning 3D Medieval Windmill Lattice Sails (coupled to weather wind speed!)
-            for (mi, &(wx, wz, yaw)) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)].iter().enumerate() {
+            // Live-Spinning 3D Medieval Windmill Lattice Sails (synced to expansive Southern Hills at ±45.0!)
+            for (mi, &(wx, wz, yaw)) in [(-45.0f32, 31.5f32, 0.48f32), (45.5, 29.8, -0.52)].iter().enumerate() {
                 let wt = Mat4::from_rotation_translation(Quat::from_rotation_y(yaw), Vec3::new(wx, -2.86, wz));
                 let hub = wt
-                    * Mat4::from_translation(Vec3::new(0.0, 6.2, 1.98))
+                    * Mat4::from_translation(Vec3::new(0.0, 6.8, 2.15))
                     * Mat4::from_rotation_z(elapsed * (0.62 * self.weather_wind.clamp(0.6, 2.2)) + mi as f32 * 0.9);
                 lists.windmill_sails.push(InstanceRaw::from_mat4(hub, [1.0, 1.0, 1.0, 0.0]));
             }
@@ -4279,15 +4279,15 @@ impl ChivalryApp {
                 }
             }
             if self.weather_mist > 0.28 {
-                // Soft low alpine mist wisps drifting outside the board around the moat perimeter (board stays 100% crisp!)
+                // Soft low alpine mist wisps drifting outside the expansive terrace around the broad moat (r = 19..28)!
                 for m_i in 0..14u32 {
                     let fm = m_i as f32;
                     let ang = fm * 0.448 + elapsed * (0.045 * self.weather_wind);
-                    let rad = 11.8 + (m_i % 3) as f32 * 2.8;
+                    let rad = 19.2 + (m_i % 3) as f32 * 3.8;
                     let my = -0.35 + (elapsed * 0.4 + fm).sin() * 0.35;
                     lists.vfx_orbs.push(InstanceRaw::from_mat4(
                         Mat4::from_scale_rotation_translation(
-                            Vec3::new(4.2, 0.95, 4.2),
+                            Vec3::new(5.4, 1.10, 5.4),
                             Quat::IDENTITY,
                             Vec3::new(ang.cos() * rad, my, ang.sin() * rad),
                         ),
@@ -4295,36 +4295,36 @@ impl ChivalryApp {
                     ));
                 }
             }
-            // Live-Spinning 3D Timber River Waterwheel turning in the East Sapphire Moat!
+            // Live-Spinning 3D Timber River Waterwheel turning in the Broad East Sapphire Moat!
             let wh_mat = Mat4::from_rotation_translation(
                 Quat::from_rotation_x(elapsed * 0.95),
-                Vec3::new(18.95, -1.90, 9.6),
+                Vec3::new(27.35, -1.90, 13.2),
             );
             lists.waterwheels.push(InstanceRaw::from_mat4(wh_mat, [1.0, 1.0, 1.0, 0.0]));
-            // Rising Forge Sparks, Village Chimney Smoke & Waterfall Splash Mist!
-            for (fi, &(fx, fz)) in [(-24.5f32, -25.5f32), (24.5, -25.5), (-4.8, -27.2), (4.8, -27.2)].iter().enumerate() {
+            // Rising Forge Sparks, Village Chimney Smoke & Waterfall Splash Mist (synced to expansive coordinates!)
+            for (fi, &(fx, fz)) in [(-36.0f32, -37.5f32), (36.0, -37.5), (-5.8, -39.2), (5.8, -39.2)].iter().enumerate() {
                 let tf_sp = (elapsed * 0.55 + fi as f32 * 0.31) % 1.0;
-                let p = Vec3::new(fx + (elapsed + fi as f32).sin() * 0.5, 5.2 + tf_sp * 4.5, fz);
+                let p = Vec3::new(fx + (elapsed + fi as f32).sin() * 0.5, 6.4 + tf_sp * 5.2, fz);
                 lists.vfx_orbs.push(InstanceRaw::from_mat4(
-                    Mat4::from_scale_rotation_translation(Vec3::splat(0.45 * (1.0 - tf_sp * 0.5)), Quat::IDENTITY, p),
+                    Mat4::from_scale_rotation_translation(Vec3::splat(0.52 * (1.0 - tf_sp * 0.5)), Quat::IDENTITY, p),
                     [1.0, 0.44, 0.14, (1.0 - tf_sp) * 0.68],
                 ));
             }
             for (wi, &sx) in [-1.0f32, 1.0].iter().enumerate() {
                 let tm = (elapsed * 0.45 + wi as f32 * 0.5) % 1.0;
-                let mp = Vec3::new(sx * 34.8, -2.4 + tm * 2.2, sx * 4.5 + (elapsed * 1.4).sin() * 0.4);
+                let mp = Vec3::new(sx * 52.0, -2.4 + tm * 2.5, sx * 6.5 + (elapsed * 1.4).sin() * 0.5);
                 lists.vfx_orbs.push(InstanceRaw::from_mat4(
-                    Mat4::from_scale_rotation_translation(Vec3::splat(1.2 + tm * 1.4), Quat::IDENTITY, mp),
+                    Mat4::from_scale_rotation_translation(Vec3::splat(1.5 + tm * 1.6), Quat::IDENTITY, mp),
                     [0.72, 0.94, 1.0, (1.0 - tm) * 0.34],
                 ));
-                // Expanding Shimmering Water Wake Rings around the 2 Moored War-Galleys & Viaduct Cascades!
+                // Expanding Shimmering Water Wake Rings around the 2 Moored War-Galleys at x = ±31.0!
                 let tw = (elapsed * 0.52 + wi as f32 * 0.5) % 1.0;
-                let w_sc = 2.4 + tw * 3.2;
+                let w_sc = 2.8 + tw * 3.8;
                 lists.vfx_rings.push(InstanceRaw::from_mat4(
                     Mat4::from_scale_rotation_translation(
                         Vec3::new(w_sc, 1.0, w_sc * 1.45),
                         Quat::IDENTITY,
-                        Vec3::new(sx * 22.4, -3.02, -sx * 2.5),
+                        Vec3::new(sx * 31.0, -3.02, -sx * 3.5),
                     ),
                     [0.72, 0.95, 1.0, (1.0 - tw) * 0.36],
                 ));
@@ -7685,7 +7685,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.5 — Dynamic Battlefield Weather & 120Hz 3D")
+            .with_title("Chivalry Chess v8.6 — Expansive Valley, Refined Warriors & Polished Boards")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

@@ -750,38 +750,36 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let pulse = 0.88 + 0.16 * sin(t * 7.5 + in.world_pos.x * 2.1 + in.world_pos.z * 1.7);
         return vec4<f32>(srgb_to_lin(in.color.rgb) * (1.85 * pulse), 1.0);
     }
-    // 6 & 7 = ULTRA-CRISP TOURNAMENT MARBLE + REAL-TIME PIECE CONTACT AO + GROUT & RIM AO!
+    // 6 & 7 = MUSEUM-POLISHED CALACATTA IVORY & VERDE-SLATE MARBLE + REAL-TIME PIECE CONTACT AO + GROUT & BEVEL SHEEN!
     else if (mat_kind == 6.0 || mat_kind == 7.0) {
         let is_light = mat_kind == 6.0;
         let uvt = fract(in.uv);
-        let mp = in.world_pos.xz * 2.4;
+        let mp = in.world_pos.xz * 2.25;
         let w1 = sin(mp.x * 1.9 + cos(mp.y * 1.7) * 1.6);
         let w2 = sin(mp.y * 2.3 - sin(mp.x * 2.1 + w1) * 1.4);
         let n2 = (w1 * 0.5 + w2 * 0.5) * 0.5 + 0.5;
-        let vein = pow(1.0 - abs(sin((mp.x + mp.y * 0.8 + n2 * 2.2) * 2.5)), 12.0);
-        // Aged Warm Limestone-Ivory vs Deep Slate-Obsidian-Teal Marble (high White & Black piece separation!)
-        let base_s = select(vec3<f32>(0.12, 0.18, 0.22), vec3<f32>(0.84, 0.79, 0.69), is_light);
-        let var_s  = select(vec3<f32>(0.18, 0.26, 0.30), vec3<f32>(0.72, 0.66, 0.55), is_light);
-        var tile_s = mix(base_s, var_s, n2 * 0.52) * in.tint.rgb;
-        let gold_s = vec3<f32>(0.74, 0.58, 0.26);
-        tile_s = mix(tile_s, gold_s, vein * 0.26);
+        let vein = pow(1.0 - abs(sin((mp.x + mp.y * 0.8 + n2 * 2.2) * 2.5)), 14.0);
+        // Polished Warm Calacatta Ivory-Cream vs Deep Royal Emerald-Slate Marble (crisp contrast for both Agatha & Mason!)
+        let base_s = select(vec3<f32>(0.11, 0.19, 0.24), vec3<f32>(0.88, 0.83, 0.74), is_light);
+        let var_s  = select(vec3<f32>(0.17, 0.28, 0.33), vec3<f32>(0.76, 0.70, 0.59), is_light);
+        var tile_s = mix(base_s, var_s, n2 * 0.46) * in.tint.rgb;
+        let gold_s = vec3<f32>(0.78, 0.63, 0.30);
+        tile_s = mix(tile_s, select(gold_s, vec3<f32>(0.68, 0.62, 0.52), is_light), vein * 0.24);
 
         let ex = min(uvt.x, 1.0 - uvt.x);
         let ey = min(uvt.y, 1.0 - uvt.y);
         let e = min(ex, ey);
-        let f1 = step(0.032, e) * step(e, 0.042);
-        let f2 = step(0.058, e) * step(e, 0.065);
+        let f1 = step(0.036, e) * step(e, 0.044);
+        let f2 = step(0.062, e) * step(e, 0.068);
         let cdist = length(uvt - vec2<f32>(0.5, 0.5));
-        let ring = step(0.115, cdist) * step(cdist, 0.125);
-        let dp = abs(uvt - vec2<f32>(0.5, 0.5));
-        let diam = step(0.155, dp.x + dp.y) * step(dp.x + dp.y, 0.165);
         let corner_d = length(vec2<f32>(ex, ey) - vec2<f32>(0.088, 0.088));
-        let rosette = step(corner_d, 0.020);
-        let filigree = clamp(f1 + f2 * 0.45 + ring * 0.38 + diam * 0.35 + rosette * 0.55, 0.0, 1.0);
-        tile_s = mix(tile_s, gold_s, filigree * select(0.46, 0.34, is_light));
+        let rosette = step(corner_d, 0.022);
+        let filigree = clamp(f1 + f2 * 0.42 + rosette * 0.62, 0.0, 1.0);
+        tile_s = mix(tile_s, gold_s, filigree * select(0.52, 0.36, is_light));
         albedo = srgb_to_lin(tile_s);
-        metalness = mix(select(0.22, 0.05, is_light), 0.84, filigree);
-        roughness = mix(select(0.28, 0.34, is_light), 0.22, filigree);
+        // Glossy museum-polished marble clearcoat look!
+        metalness = mix(select(0.24, 0.08, is_light), 0.88, filigree);
+        roughness = mix(select(0.18, 0.22, is_light), 0.16, filigree);
 
         // REAL-TIME 64-BIT PIECE CONTACT AMBIENT OCCLUSION + TILE GROUT AO + BORDER RIM AO + BEVELED STONE NORMALS!
         let sq_f = clamp(i32(floor(in.world_pos.x + 4.0)), 0, 7);
@@ -817,12 +815,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let mortar = step(ring_f, 0.045) + step(spoke_f, 0.042);
         var p_s = select(vec3<f32>(0.42, 0.39, 0.34), vec3<f32>(0.56, 0.52, 0.45), checker) + vec3<f32>(grit);
         p_s *= select(1.0, 0.68, mortar > 0.5);
-        // Subtle aged bronze architectural inlay (refined, realistic!)
-        let bronze_ring = step(abs(r - 11.2), 0.075) + step(abs(r - 8.2), 0.055);
-        let ray = step(abs(sin(ang * 4.0)), 0.015) * step(6.2, r) * step(r, 11.2);
+        // Subtle aged bronze architectural inlay sized for expansive r=17.6 terrace!
+        let bronze_ring = step(abs(r - 16.4), 0.095) + step(abs(r - 11.4), 0.065);
+        let ray = step(abs(sin(ang * 4.0)), 0.014) * step(6.8, r) * step(r, 16.4);
         let g = clamp(bronze_ring + ray * 0.65, 0.0, 1.0);
         p_s = mix(p_s, vec3<f32>(0.68, 0.54, 0.28), g * 0.72);
-        let col_ring = exp(-abs(r - 11.2) * 0.95) * (0.55 + 0.45 * pow(max(0.0, cos(ang * 12.0)), 4.0));
+        let col_ring = exp(-abs(r - 16.4) * 0.85) * (0.55 + 0.45 * pow(max(0.0, cos(ang * 12.0)), 4.0));
         emissive += vec3<f32>(0.90, 0.54, 0.20) * col_ring * 0.12;
         albedo = srgb_to_lin(p_s);
         metalness = g * 0.68;
@@ -844,7 +842,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let rip = sin(ph3) * 0.5 + 0.5;
         let caust = pow(abs(sin(wp.x * 3.4 + wp.y * 2.6 + t * 1.7) * cos(wp.x * 2.2 - wp.y * 3.8 - t * 1.4)), 6.0);
         let r_moat = length(in.world_pos.xz);
-        let shore_foam = (exp(-abs(r_moat - 19.1) * 4.5) + exp(-abs(r_moat - 25.3) * 4.5)) * (0.45 + 0.45 * sin(wp.x * 5.0 + t * 2.5));
+        let shore_foam = (exp(-abs(r_moat - 25.8) * 3.8) + exp(-abs(r_moat - 35.8) * 3.8)) * (0.45 + 0.45 * sin(wp.x * 5.0 + t * 2.5));
         var w_srgb = mix(vec3<f32>(0.07, 0.22, 0.34), vec3<f32>(0.15, 0.40, 0.52), wv * 0.6 + rip * 0.4);
         w_srgb = mix(w_srgb, vec3<f32>(0.68, 0.80, 0.84), clamp(caust * 0.32 + shore_foam * 0.34, 0.0, 0.65));
         albedo = srgb_to_lin(w_srgb);

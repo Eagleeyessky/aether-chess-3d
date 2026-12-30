@@ -323,17 +323,37 @@ pub fn render_lichess_board_2d(
 
                     painter.rect_filled(r_sq, Rounding::ZERO, if is_light { light_c } else { dark_c });
 
-                    // Subtle luxury woodgrain & top-left micro-bevel (exact v4.3.0 createLichessBoardTexture!)
+                    // Polished Tournament Tile Surface: subtle wood/stone grain + sunlit top-left micro-bevel + bottom-right inset depth!
                     let grain = if is_light {
-                        Color32::from_rgba_unmultiplied(90, 62, 32, 10)
+                        Color32::from_rgba_unmultiplied(90, 62, 32, 11)
                     } else {
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 9)
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
                     };
                     for k in 0..3i32 {
                         let gy = r_sq.min.y + (((k * 29 + f * 11 + r * 7) % 80) as f32 / 80.0) * sq_size;
                         painter.line_segment(
                             [Pos2::new(r_sq.min.x, gy), Pos2::new(r_sq.max.x, gy)],
                             Stroke::new(1.0_f32, grain),
+                        );
+                    }
+                    painter.line_segment(
+                        [r_sq.left_top(), r_sq.right_top()],
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 250, 236, if is_light { 38 } else { 22 })),
+                    );
+                    painter.line_segment(
+                        [r_sq.left_top(), r_sq.left_bottom()],
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 250, 236, if is_light { 28 } else { 16 })),
+                    );
+                    painter.line_segment(
+                        [r_sq.left_bottom(), r_sq.right_bottom()],
+                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(6, 10, 18, if is_light { 26 } else { 42 })),
+                    );
+                    // Subtle golden tactical dot at the 4 central squares' inner intersection (e4/d4/e5/d5)!
+                    if (f == 3 || f == 4) && (r == 3 || r == 4) {
+                        painter.circle_filled(
+                            c_pos,
+                            sq_size * 0.042,
+                            Color32::from_rgba_unmultiplied(248, 214, 120, if is_light { 38 } else { 30 }),
                         );
                     }
                     painter.line_segment(
