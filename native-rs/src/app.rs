@@ -26,10 +26,13 @@ use crate::lichess::{BookMove, LichessClient, LichessEvent};
 use crate::pixel_art::{
     ov_capture_swords_uv, ov_check_sigil_uv, ov_last_move_uv, ov_legal_gem_uv,
     ov_selection_rune_uv, ov_slash_burst_uv, ov_torch_glow_uv, prop_arch_gate_b_uv,
-    prop_arch_gate_w_uv, prop_banner_b_uv, prop_banner_w_uv, prop_campfire_uv, prop_castle_b_uv,
-    prop_castle_w_uv, prop_flame_uv, prop_oak_uv, prop_palisade_uv, prop_pine_uv,
-    prop_runestone_uv, prop_shadow_uv, prop_tent_b_uv, prop_tent_w_uv, prop_trebuchet_uv,
-    prop_watchtower_b_uv, prop_watchtower_w_uv, warrior_uv,
+    prop_arch_gate_w_uv, prop_banner_b_uv, prop_banner_w_uv, prop_bird_uv,
+    prop_boulder_flowers_uv, prop_campfire_uv, prop_castle_b_uv, prop_castle_w_uv,
+    prop_cottage_b_uv, prop_cottage_w_uv, prop_crystal_shrine_uv, prop_flame_uv, prop_galley_b_uv,
+    prop_galley_w_uv, prop_oak_uv, prop_palisade_uv, prop_pine_uv, prop_runestone_uv,
+    prop_shadow_uv, prop_statue_b_uv, prop_statue_w_uv, prop_tent_b_uv, prop_tent_w_uv,
+    prop_trebuchet_uv, prop_watchtower_b_uv, prop_watchtower_w_uv, prop_weapon_rack_uv,
+    prop_windmill_uv, warrior_uv,
 };
 use crate::renderer::{
     CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
@@ -607,7 +610,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.9 — Grounded Biped 3D Warriors + 120Hz AO".to_string(),
+            toast_msg: "Chivalry Chess v6.0 — Grand Citadel Edition (120Hz Native)".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2263,6 +2266,64 @@ impl ChivalryApp {
                 }
             }
 
+            // v6.0 GRAND CITADEL HD-2D LIVING WORLD LANDMARKS!
+            // 2 Gently Bobbing War-Galleys floating in the East & West Shimmering Moat!
+            let ship_bob_e = (elapsed * 2.1).sin() * 0.07;
+            let ship_bob_w = (elapsed * 2.1 + 1.9).sin() * 0.07;
+            push_bb(Vec3::new( 8.15, ship_bob_e, -2.4), 2.45, 2.15, prop_galley_w_uv(), 1.0);
+            push_bb(Vec3::new(-8.15, ship_bob_w,  2.4), 2.45, 2.15, prop_galley_b_uv(), 1.0);
+            // 4 Carved Heraldic Knight & Warlord Statues flanking the North & South Causeway Gates!
+            for (sx, sz, is_w) in [
+                (-2.05f32, 6.95f32, true), (2.05, 6.95, true),
+                (-2.05, -6.55, false), (2.05, -6.55, false),
+            ] {
+                let uv = if is_w { prop_statue_w_uv() } else { prop_statue_b_uv() };
+                push_bb(Vec3::new(sx, 0.0, sz), 1.12, 2.12, uv, 1.0);
+            }
+            // 2 Sunlit Medieval Windmills on the Southern Highland Meadows!
+            push_bb(Vec3::new(-9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(), 1.0);
+            push_bb(Vec3::new( 9.6, 0.0, 7.6), 2.45, 3.35, prop_windmill_uv(), 1.0);
+            // 2 Agatha Stone Cottages (South) & 2 Glowing Mason Iron Smithy Forges (North)!
+            for (cx, cz, is_w) in [
+                (-8.6f32, 4.2f32, true), (8.6, 4.2, true),
+                (-8.6, -4.2, false), (8.6, -4.2, false),
+            ] {
+                let uv = if is_w { prop_cottage_w_uv() } else { prop_cottage_b_uv() };
+                push_bb(Vec3::new(cx, 0.0, cz), 2.15, 2.15, uv, 1.0);
+                if !is_w {
+                    lists.hd2d_shadows.push(SpriteInstance {
+                        pos_size: [cx, 0.017, cz + 0.4, 2.1],
+                        params: [2.1, 1.0, 0.0, torch_pulse * 0.72],
+                        uv_rect: ov_torch_glow_uv(),
+                    });
+                }
+            }
+            // 4 Medieval Armory Weapon & Shield Racks beside the War-Camp Pavilions!
+            for (rx, rz) in [(-5.4f32, 5.2f32), (5.4, 5.2), (-5.4, -5.2), (5.4, -5.2)] {
+                push_bb(Vec3::new(rx, 0.0, rz), 1.25, 1.25, prop_weapon_rack_uv(), 1.0);
+            }
+            // 2 Mystical Levitating Arcane Crystal Shrines pulsing softly in the outer East & West glades!
+            let shrine_bob = (elapsed * 2.8).sin() * 0.06;
+            push_bb(Vec3::new(-9.6, shrine_bob, -0.2), 1.55, 2.38, prop_crystal_shrine_uv(), 1.0);
+            push_bb(Vec3::new( 9.6, -shrine_bob, 0.2), 1.55, 2.38, prop_crystal_shrine_uv(), 1.0);
+            // 8 Mossy Granite Boulder & Blooming Wildflower Clusters dotting the meadow clearing!
+            for (bx, bz) in [
+                (-6.2f32, 8.8f32), (6.2, 8.8), (-6.2, -8.8), (6.2, -8.8),
+                (-7.2, 1.4), (7.2, -1.4), (-3.8, 7.6), (3.8, -7.6),
+            ] {
+                push_bb(Vec3::new(bx, 0.0, bz), 1.28, 1.02, prop_boulder_flowers_uv(), 1.0);
+            }
+            // 6 Animated Flapping Pixel-Art Hawks gliding smoothly over the twilight clearing!
+            for b in 0..6u32 {
+                let fb = b as f32;
+                let ang = elapsed * (0.28 + (b % 3) as f32 * 0.06) + fb * 1.047;
+                let rx = 7.4 + (b % 2) as f32 * 2.6;
+                let rz = 6.2 + ((b + 1) % 2) as f32 * 2.8;
+                let by = 3.4 + (elapsed * 1.4 + fb).sin() * 0.35 + (b % 3) as f32 * 0.55;
+                let flap = ((elapsed * 6.5 + fb * 1.7) as usize) & 1;
+                push_bb(Vec3::new(ang.cos() * rx, by, ang.sin() * rz), 0.92, 0.62, prop_bird_uv(flap), 0.95);
+            }
+
             // Drifting Golden Sun-Fireflies & Brazier Embers floating over the HD-2D Clearing!
             for k in 0..16u32 {
                 let fk = k as f32;
@@ -2422,22 +2483,34 @@ impl ChivalryApp {
                 }
             }
 
-            // 2. Standing Pieces
+            // 2. Standing Pieces (with subtle living idle breathing & combat-ready sway on bipeds/horses!)
             for sq in 0..64u8 {
                 let Some(p) = disp_board.squares[sq as usize] else { continue };
                 if !self.is_reviewing() && self.move_anims.iter().any(|a| a.dest_sq == sq) {
                     continue;
                 }
                 let mut pos = sq_to_world(sq);
-                if self.dragging_sq == Some(sq) {
+                let is_drag = self.dragging_sq == Some(sq);
+                let is_sel = self.selected_sq == Some(sq);
+                if is_drag {
                     pos = self.drag_world_pos;
-                } else if self.selected_sq == Some(sq) {
+                } else if is_sel {
                     pos.y += 0.22 + (elapsed * 5.2).sin() * 0.045;
                 }
                 let base_yaw = if p.color == Color::White { PI } else { 0.0 };
+                let is_static_stone = p.kind == PieceKind::Rook && p.color == Color::White;
+                let (idle_scale, idle_yaw) = if is_static_stone || is_drag {
+                    (Vec3::ONE, base_yaw)
+                } else {
+                    let phase = sq as f32 * 1.67 + if p.color == Color::White { 0.0 } else { 2.1 };
+                    let breath = (elapsed * 2.1 + phase).sin() * 0.013;
+                    let sway_amp = if p.kind == PieceKind::Knight { 0.036 } else { 0.022 };
+                    let sway = (elapsed * 1.35 + phase * 1.3).sin() * sway_amp;
+                    (Vec3::new(1.0 - breath * 0.25, 1.0 + breath, 1.0 - breath * 0.25), base_yaw + sway)
+                };
                 let mat = Mat4::from_scale_rotation_translation(
-                    Vec3::ONE,
-                    Quat::from_rotation_y(base_yaw),
+                    idle_scale,
+                    Quat::from_rotation_y(idle_yaw),
                     pos,
                 );
                 let bucket = (p.color as usize) * 6 + (p.kind as usize);
@@ -2670,6 +2743,45 @@ impl ChivalryApp {
                         Vec3::new(ang.cos() * rad, y, ang.sin() * rad),
                     ),
                     ember_col,
+                ));
+            }
+            // Rising Warm Fire-Sparks drifting gently up from the 4 Corner War-Table Lantern Braziers!
+            for (bi, &(bx, bz)) in [(-4.68f32, -4.68f32), (4.68, -4.68), (-4.68, 4.68), (4.68, 4.68)].iter().enumerate() {
+                let t_sp = (elapsed * 0.72 + bi as f32 * 0.27) % 1.0;
+                let sp_pos = Vec3::new(
+                    bx + (elapsed * 2.4 + bi as f32).sin() * 0.14 * t_sp,
+                    0.56 + t_sp * 1.45,
+                    bz + (elapsed * 2.1 + bi as f32 * 1.5).cos() * 0.14 * t_sp,
+                );
+                let sp_col = if bz > 0.0 {
+                    [0.40, 0.88, 1.0, (1.0 - t_sp) * 0.78]
+                } else {
+                    [1.0, 0.62, 0.22, (1.0 - t_sp) * 0.85]
+                };
+                lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(Vec3::splat(0.20 * (1.0 - t_sp * 0.5)), Quat::IDENTITY, sp_pos),
+                    sp_col,
+                ));
+            }
+            // 8 Golden-Hour Soaring Hawks / Eagles circling gracefully over the Twin Castles & Siege Valley!
+            for b in 0..8u32 {
+                let fb = b as f32;
+                let spd = 0.16 + (b % 3) as f32 * 0.035;
+                let ang = elapsed * spd + fb * 0.785;
+                let rad = 16.5 + (b % 4) as f32 * 4.2;
+                let bx = ang.cos() * rad;
+                let bz = ang.sin() * rad;
+                let by = 9.5 + (b % 3) as f32 * 2.2 + (elapsed * 1.1 + fb).sin() * 0.75;
+                let heading = -ang;
+                let flap_y = 0.65 + (elapsed * 5.8 + fb * 1.9).sin() * 0.55;
+                let bird_rot = Quat::from_euler(glam::EulerRot::YXZ, heading, 0.0, -0.22);
+                lists.sky_birds.push(InstanceRaw::from_mat4(
+                    Mat4::from_scale_rotation_translation(
+                        Vec3::new(1.05, flap_y, 1.05),
+                        bird_rot,
+                        Vec3::new(bx, by, bz),
+                    ),
+                    [0.98, 0.88, 0.70, 0.88],
                 ));
             }
         }
@@ -4865,7 +4977,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.9 — Grounded Biped 3D Warriors")
+            .with_title("Chivalry Chess v6.0 — Grand Citadel Edition")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(

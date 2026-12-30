@@ -62,13 +62,44 @@ fn noise2(p: vec2<f32>) -> f32 {
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if (u.params.y > 1.5) {
-        // Refined Royal Obsidian-Sapphire Architectural Studio Backdrop for Lichess 2D!
-        let r = length(in.ndc * vec2<f32>(0.78, 1.0));
-        var bg = mix(vec3<f32>(0.046, 0.060, 0.095), vec3<f32>(0.015, 0.020, 0.032), clamp(r * 0.80, 0.0, 1.0));
-        // Subtle warm champagne-gold top spotlight & sapphire bottom counter-glow
-        let top_glow = exp(-length(in.ndc - vec2<f32>(0.0, 0.85)) * 1.65) * 0.065;
-        let rim_sapphire = exp(-length(in.ndc - vec2<f32>(-0.75, -0.75)) * 1.45) * 0.045;
-        bg += vec3<f32>(0.98, 0.80, 0.42) * top_glow + vec3<f32>(0.22, 0.56, 1.0) * rim_sapphire;
+        // Luxurious Theme-Reactive Grandmaster Study / Royal War-Room Architectural Backdrop for Lichess 2D!
+        let t = u.params.x;
+        let tid = round(u.params.w);
+        let r = length(in.ndc * vec2<f32>(0.76, 1.0));
+        var center_c = vec3<f32>(0.056, 0.072, 0.108);
+        var edge_c   = vec3<f32>(0.014, 0.019, 0.032);
+        var accent_c = vec3<f32>(0.98, 0.78, 0.38);
+        if (tid == 1.0 || tid == 4.0) {
+            center_c = vec3<f32>(0.082, 0.062, 0.044);
+            edge_c   = vec3<f32>(0.022, 0.016, 0.012);
+            accent_c = vec3<f32>(1.0, 0.80, 0.42);
+        } else if (tid == 2.0) {
+            center_c = vec3<f32>(0.038, 0.076, 0.064);
+            edge_c   = vec3<f32>(0.010, 0.024, 0.022);
+            accent_c = vec3<f32>(0.34, 0.90, 0.72);
+        } else if (tid == 3.0) {
+            center_c = vec3<f32>(0.068, 0.048, 0.092);
+            edge_c   = vec3<f32>(0.018, 0.012, 0.028);
+            accent_c = vec3<f32>(0.82, 0.56, 1.0);
+        }
+        var bg = mix(center_c, edge_c, clamp(r * 0.86, 0.0, 1.0));
+        // Fine brushed architectural study-desk grain + subtle concentric heraldic compass watermark!
+        let grain = sin(in.ndc.y * 190.0 + sin(in.ndc.x * 16.0) * 1.4) * 0.004;
+        bg += vec3<f32>(grain);
+        let ring = exp(-abs(r - 0.68) * 32.0) * 0.022 + exp(-abs(r - 0.72) * 44.0) * 0.014;
+        bg += accent_c * ring;
+        // Warm overhead study-lamp spotlight + subtle drifting ambient golden dust motes!
+        let top_glow = exp(-length(in.ndc - vec2<f32>(0.0, 0.82)) * 1.55) * 0.078;
+        let bot_rim  = exp(-length(in.ndc - vec2<f32>(-0.72, -0.78)) * 1.45) * 0.045;
+        bg += accent_c * top_glow + vec3<f32>(0.24, 0.58, 1.0) * bot_rim;
+        let mote_uv = in.ndc * vec2<f32>(18.0, 14.0) + vec2<f32>(t * 0.14, -t * 0.22);
+        let mcell = floor(mote_uv);
+        let mh = hash21(mcell);
+        if (mh > 0.965) {
+            let md = length(fract(mote_uv) - vec2<f32>(0.5));
+            let sparkle = smoothstep(0.28, 0.02, md) * (0.45 + 0.55 * sin(t * 2.6 + mh * 40.0));
+            bg += accent_c * sparkle * 0.22;
+        }
         return vec4<f32>(bg, 1.0);
     }
     if (u.params.y > 0.5 && u.params.y < 1.5) {
@@ -458,16 +489,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         metalness = g * 0.84;
         roughness = mix(0.60, 0.20, g);
     }
-    // 9 = SHIMMERING CRYSTAL TURQUOISE-SAPPHIRE RIVER MOAT WATER (Fast Analytic Waves!)
+    // 9 = SHIMMERING CRYSTAL TURQUOISE-SAPPHIRE RIVER MOAT WATER (Animated Sunlit Caustics & Shoreline Foam!)
     else if (mat_kind == 9.0) {
         let wp = in.world_pos.xz * 1.4;
         let wv = sin(wp.x * 2.8 + t * 2.2) * cos(wp.y * 2.5 - t * 1.8) * 0.5 + 0.5;
         let rip = sin(wp.x * 4.7 - wp.y * 3.9 + t * 1.6) * 0.5 + 0.5;
-        albedo = srgb_to_lin(mix(vec3<f32>(0.05, 0.34, 0.56), vec3<f32>(0.18, 0.66, 0.84), wv * 0.6 + rip * 0.4));
+        let caust = pow(abs(sin(wp.x * 3.4 + wp.y * 2.6 + t * 1.9) * cos(wp.x * 2.2 - wp.y * 3.8 - t * 1.5)), 5.0);
+        let r_moat = length(in.world_pos.xz);
+        let shore_foam = (exp(-abs(r_moat - 19.1) * 4.2) + exp(-abs(r_moat - 25.3) * 4.2)) * (0.55 + 0.45 * sin(wp.x * 5.0 + t * 3.0));
+        var w_srgb = mix(vec3<f32>(0.05, 0.34, 0.58), vec3<f32>(0.18, 0.68, 0.86), wv * 0.6 + rip * 0.4);
+        w_srgb = mix(w_srgb, vec3<f32>(0.78, 0.96, 1.0), clamp(caust * 0.45 + shore_foam * 0.42, 0.0, 0.85));
+        albedo = srgb_to_lin(w_srgb);
         metalness = 0.72;
         roughness = 0.12;
         let spec_glint = pow(max(0.0, sin(wp.x * 5.2 + t * 3.1) * cos(wp.y * 4.8 + t * 2.4)), 9.0);
-        emissive += vec3<f32>(1.0, 0.90, 0.62) * spec_glint * 0.82;
+        emissive += vec3<f32>(1.0, 0.92, 0.66) * (spec_glint * 0.85 + caust * 0.22);
     }
     // 10 = CHISELED MEDIEVAL ASHLAR STONE MASONRY (Fast Analytic Mortar + Warm Limestone Variation!)
     else if (mat_kind == 10.0) {
@@ -484,12 +520,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         metalness = 0.05;
         roughness = 0.76;
     }
-    // 11 = LUSH SUNLIT HIGHLAND MEADOW TERRAIN (Fast Analytic Grass Patches + Golden Sunflowers!)
+    // 11 = LUSH SUNLIT HIGHLAND MEADOW TERRAIN (Rolling Sunlit Wind Waves + Golden Wildflowers!)
     else if (mat_kind == 11.0) {
         let gp = in.world_pos.xz * 0.24;
+        let breeze = sin(gp.x * 1.4 + gp.y * 0.9 - t * 0.85) * 0.12;
         let n1 = sin(gp.x * 2.1 + cos(gp.y * 1.9)) * 0.5 + 0.5;
         let n2 = cos(gp.y * 3.7 - sin(gp.x * 3.3)) * 0.5 + 0.5;
-        let patch_col = mix(vec3<f32>(0.16, 0.34, 0.14), vec3<f32>(0.36, 0.56, 0.22), n1 * 0.65 + n2 * 0.35);
+        let patch_col = mix(vec3<f32>(0.16, 0.34, 0.14), vec3<f32>(0.38, 0.58, 0.22), clamp(n1 * 0.65 + n2 * 0.35 + breeze, 0.0, 1.0));
         let flower = step(0.92, fract(sin(dot(floor(in.world_pos.xz * 1.4), vec2<f32>(12.9898, 78.233))) * 43758.5453));
         let meadow_s = mix(patch_col, vec3<f32>(0.96, 0.86, 0.36), flower * 0.45);
         albedo = srgb_to_lin(meadow_s);
@@ -562,7 +599,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Physically accurate AO: deeply occludes ambient hemisphere, IBL & bounce, plus subtle crevice grounding on direct sun!
     let amb_light = (diff_albedo * (hemi + rim_col * rim_diff) + env_ibl) * total_ao;
     let sun_light = diff_albedo * sun_col * ndotl * shadow * mix(0.68, 1.0, total_ao);
-    var color = amb_light + sun_light + spec + emissive;
+
+    // Dynamic Flickering 4-Corner War-Table Brazier Glow (Agatha Sapphire South + Mason Ember North!)
+    var brazier_light = vec3<f32>(0.0);
+    if (abs(in.world_pos.x) < 7.8 && abs(in.world_pos.z) < 7.8 && in.world_pos.y > -1.6) {
+        let flk = 0.88 + 0.12 * sin(t * 7.4 + in.world_pos.x * 1.3);
+        let d_sw = length(in.world_pos.xz - vec2<f32>(-4.68,  4.68));
+        let d_se = length(in.world_pos.xz - vec2<f32>( 4.68,  4.68));
+        let d_nw = length(in.world_pos.xz - vec2<f32>(-4.68, -4.68));
+        let d_ne = length(in.world_pos.xz - vec2<f32>( 4.68, -4.68));
+        let ag_glow = (exp(-d_sw * 0.68) + exp(-d_se * 0.68)) * flk;
+        let ms_glow = (exp(-d_nw * 0.68) + exp(-d_ne * 0.68)) * flk;
+        brazier_light = diff_albedo * (vec3<f32>(0.24, 0.70, 1.0) * ag_glow * 0.36 + vec3<f32>(1.0, 0.42, 0.14) * ms_glow * 0.44);
+    }
+
+    var color = amb_light + sun_light + brazier_light + spec + emissive;
 
     // Atmospheric Sunlit Valley Distance Fog
     let dist = length(u.cam_pos.xyz - in.world_pos);

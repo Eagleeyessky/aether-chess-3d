@@ -92,26 +92,26 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
 
     let main_shader = if is_w {
         LinearGradient::new(
-            Point::from_xy(56.0, 36.0),
-            Point::from_xy(206.0, 224.0),
+            Point::from_xy(52.0, 32.0),
+            Point::from_xy(206.0, 226.0),
             vec![
-                GradientStop::new(0.0, rgba(255, 253, 247, 255)),
-                GradientStop::new(0.45, rgba(242, 232, 212, 255)),
-                GradientStop::new(0.82, rgba(217, 200, 168, 255)),
-                GradientStop::new(1.0, rgba(189, 167, 131, 255)),
+                GradientStop::new(0.0, rgba(255, 254, 250, 255)),
+                GradientStop::new(0.42, rgba(248, 240, 224, 255)),
+                GradientStop::new(0.80, rgba(224, 208, 178, 255)),
+                GradientStop::new(1.0, rgba(192, 170, 134, 255)),
             ],
             SpreadMode::Pad,
             Transform::identity(),
         )
     } else {
         LinearGradient::new(
-            Point::from_xy(56.0, 36.0),
-            Point::from_xy(206.0, 224.0),
+            Point::from_xy(52.0, 32.0),
+            Point::from_xy(206.0, 226.0),
             vec![
-                GradientStop::new(0.0, rgba(90, 99, 120, 255)),
-                GradientStop::new(0.32, rgba(52, 59, 74, 255)),
-                GradientStop::new(0.75, rgba(29, 33, 43, 255)),
-                GradientStop::new(1.0, rgba(16, 18, 24, 255)),
+                GradientStop::new(0.0, rgba(78, 86, 104, 255)),
+                GradientStop::new(0.30, rgba(38, 43, 55, 255)),
+                GradientStop::new(0.72, rgba(18, 21, 28, 255)),
+                GradientStop::new(1.0, rgba(9, 10, 14, 255)),
             ],
             SpreadMode::Pad,
             Transform::identity(),
@@ -122,24 +122,24 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
     main_paint.anti_alias = true;
 
     let hi_stroke = if is_w {
-        rgba(255, 255, 255, 218)
+        rgba(255, 255, 255, 232)
     } else {
-        rgba(205, 218, 245, 115)
+        rgba(220, 232, 255, 135)
     };
     let inner_line = if is_w {
-        rgba(66, 57, 47, 255)
+        rgba(64, 54, 42, 255)
     } else {
-        rgba(216, 195, 152, 255)
+        rgba(232, 204, 146, 255)
     };
     let outline = if is_w {
-        rgba(29, 26, 22, 255)
+        rgba(24, 21, 18, 255)
     } else {
-        rgba(9, 11, 16, 255)
+        rgba(6, 7, 11, 255)
     };
     let accent_col = if is_w {
-        rgba(212, 166, 74, 255)
+        rgba(224, 174, 68, 255)
     } else {
-        rgba(214, 158, 68, 255)
+        rgba(236, 168, 66, 255)
     };
 
     // Soft studio contact drop shadow underneath pedestal (3 feathered concentric ellipses!)

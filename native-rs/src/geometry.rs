@@ -818,6 +818,20 @@ fn add_gothic_cuirass(m: &mut MeshData, y_base: f32, scale: f32, is_w: bool, fc:
         tr(0.0, y_base - 0.13 * scale, 0.152 * scale),
         fc.gold,
     );
+    // Twin sculpted golden cloak-brooches & braided collar clasp + hip belt scabbard & dagger hilt!
+    for sx in [-1.0f32, 1.0] {
+        m.add_sphere(0.026 * scale, 7, 5, tr(sx * 0.135 * scale, y_base + 0.39 * scale, 0.115 * scale), fc.gold);
+    }
+    m.add_cylinder(0.010 * scale, 0.010 * scale, 0.25 * scale, 6, tf(Vec3::new(0.0, y_base + 0.38 * scale, 0.135 * scale), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), fc.gold);
+    // Embossed fluted chest chevron ribs for crisp specular armor catching!
+    for k in 0..2 {
+        let cy = y_base + (0.24 + k as f32 * 0.075) * scale;
+        m.add_box(Vec3::new(0.115 * scale, 0.010 * scale, 0.016 * scale), tf(Vec3::new(0.0, cy, 0.196 * scale), Vec3::new(0.0, 0.0, 0.14), Vec3::ONE), fc.gold);
+    }
+    // Side hip scabbard & golden dagger pommel on the left hip
+    let sc_tf = tf(Vec3::new(-0.185 * scale, y_base + 0.03 * scale, -0.02 * scale), Vec3::new(-0.42, 0.0, 0.22), Vec3::ONE);
+    m.add_cylinder(0.014 * scale, 0.020 * scale, 0.24 * scale, 6, sc_tf, fc.wood);
+    m.add_sphere(0.022 * scale, 6, 5, sc_tf * tr(0.0, 0.14 * scale, 0.0), fc.gold);
 }
 
 /// Layered Multi-Lame Shoulder Pauldrons (optimized smooth mobile-friendly mesh density!)
@@ -878,6 +892,11 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_torus(0.148, 0.015, 16, 5, tr(0.0, 1.025, 0.0), fc.gold);
                 m.add_box(Vec3::new(0.016, 0.075, 0.145), tr(0.0, 1.12, -0.005), fc.gold);
                 m.add_box(Vec3::new(0.072, 0.016, 0.022), tr(0.0, 0.98, 0.105), fc.core); // Visor slit
+                // Riveted steel cheek-guards + diagonal buckled leather baldric strap across chest!
+                for sx in [-0.086f32, 0.086] {
+                    m.add_box(Vec3::new(0.018, 0.055, 0.045), tr(sx, 0.94, 0.048), fc.armor);
+                }
+                m.add_box(Vec3::new(0.022, 0.24, 0.020), tf(Vec3::new(0.0, 0.68, 0.175), Vec3::new(0.0, 0.0, -0.58), Vec3::ONE), fc.wood);
                 // Left Arm firmly holding Curved Heater Shield
                 let sh_hand = Vec3::new(-0.18, 0.65, 0.16);
                 m.add_armored_arm(Vec3::new(-0.20, 0.78, 0.0), Vec3::new(-0.26, 0.67, 0.06), sh_hand, 0.92, fc.armor, fc.gold, fc.cloth);
@@ -896,6 +915,10 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_torus(0.135, 0.016, 14, 5, tr(0.0, 1.065, 0.0), fc.gold);
                 m.add_sphere(0.036, 8, 6, tr(0.0, 1.125, 0.165), fc.skin); // Skull crest
                 m.add_cone(0.044, 0.26, 8, tf(Vec3::new(0.15, 1.23, -0.02), Vec3::new(-0.22, 0.0, -0.52), Vec3::ONE), fc.cloth);
+                // Diagonal Corsair bandolier sash + brass powder horn + gold hoop earring!
+                m.add_box(Vec3::new(0.026, 0.24, 0.020), tf(Vec3::new(0.0, 0.69, 0.178), Vec3::new(0.0, 0.0, 0.62), Vec3::ONE), fc.cloth);
+                m.add_cone(0.028, 0.11, 6, tf(Vec3::new(-0.14, 0.56, 0.14), Vec3::new(0.0, 0.0, 0.72), Vec3::ONE), fc.gold);
+                m.add_torus(0.022, 0.005, 8, 4, tf(Vec3::new(0.095, 0.94, 0.02), Vec3::new(0.0, PI * 0.5, 0.0), Vec3::ONE), fc.gold);
                 // Left Arm aiming Sculpted Brass-Trimmed Flintlock Pistol
                 let l_hand = Vec3::new(-0.21, 0.70, 0.20);
                 m.add_armored_arm(Vec3::new(-0.20, 0.78, 0.0), Vec3::new(-0.25, 0.68, 0.08), l_hand, 0.92, fc.armor, fc.gold, fc.cloth);
@@ -929,6 +952,17 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 for gx in [-0.06f32, -0.02, 0.02, 0.06] {
                     m.add_cylinder(0.008, 0.008, 0.28, 6, tr(gx, 0.24, 0.265), fc.armor);
                 }
+                // Lowered oak drawbridge ramp & twin diagonal drawbridge iron chains!
+                m.add_box(Vec3::new(0.115, 0.018, 0.105), tr(0.0, 0.025, 0.34), fc.wood);
+                for sx in [-0.095f32, 0.095] {
+                    m.add_limb_seg(Vec3::new(sx, 0.42, 0.26), Vec3::new(sx, 0.04, 0.40), 0.007, 0.007, fc.gold);
+                }
+                // Corbelled stone machicolation brackets under the upper battlement ledge!
+                for k in -2..=2 {
+                    let off = k as f32 * 0.10;
+                    m.add_box(Vec3::new(0.024, 0.048, 0.028), tr(off, 0.90, 0.275), keep_stone);
+                    m.add_box(Vec3::new(0.024, 0.048, 0.028), tr(off, 0.90, -0.275), keep_stone);
+                }
                 // 4 Grounded Corner Turrets rising straight from y = 0.0 with Royal Agatha Blue Conical Spires!
                 for (tx, tz) in [(-0.265f32, -0.265f32), (0.265, -0.265), (-0.265, 0.265), (0.265, 0.265)] {
                     m.add_cylinder(0.095, 0.078, 1.02, 10, tr(tx, 0.51, tz), keep_stone);
@@ -957,9 +991,13 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 let axle_y = 0.335;
                 m.add_cylinder(0.044, 0.044, 0.78, 10, tf(Vec3::new(0.0, axle_y, 0.0), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), fc.armor);
                 m.add_box(Vec3::new(0.24, 0.045, 0.30), tr(0.0, axle_y + 0.04, 0.0), fc.wood);
-                // Forward Iron War-Chariot Ramming Pole & Grounded Support Strut
+                // Forward Iron War-Chariot Ramming Pole, Twin Prow-Blades & Corner Ember Fire-Pots!
                 m.add_cylinder(0.022, 0.018, 0.42, 6, tf(Vec3::new(0.0, axle_y - 0.06, 0.32), Vec3::new(PI * 0.46, 0.0, 0.0), Vec3::ONE), fc.wood);
                 m.add_cone(0.036, 0.14, 5, tf(Vec3::new(0.0, axle_y - 0.08, 0.54), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.blade);
+                for sx in [-0.21f32, 0.21] {
+                    m.add_cylinder(0.042, 0.055, 0.08, 8, tr(sx, axle_y + 0.59, 0.22), fc.dark_plate);
+                    m.add_sphere(0.044, 7, 5, tr(sx, axle_y + 0.65, 0.22), fc.core); // Glowing corner fire-pots!
+                }
                 // Spiked Riveted Iron Chariot Breastwork Cab
                 m.add_cylinder(0.245, 0.262, 0.52, 14, tr(0.0, axle_y + 0.30, 0.04), fc.dark_plate);
                 m.add_torus(0.264, 0.024, 14, 6, tr(0.0, axle_y + 0.56, 0.04), fc.gold);
@@ -1062,6 +1100,11 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 for sx in [-1.0f32, 1.0] {
                     m.add_cone(0.032, 0.22, 6, tf(Vec3::new(sx * 0.118, 1.22, -0.03), Vec3::new(-0.22, 0.0, -sx * 0.55), Vec3::ONE), fc.gold);
                 }
+                // Flowing Greathelm Tournament Plume Crest + Horse Reins!
+                m.add_cone(0.040, 0.22, 7, tf(Vec3::new(0.0, 1.27, -0.10), Vec3::new(-0.85, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                for sx in [-0.09f32, 0.09] {
+                    m.add_limb_seg(Vec3::new(sx * 1.4, 0.80, 0.14), Vec3::new(sx * 0.7, 0.84, 0.36), 0.006, 0.006, fc.gold);
+                }
                 m.add_armored_arm(Vec3::new(-0.16, 0.92, 0.0), Vec3::new(-0.22, 0.82, 0.06), Vec3::new(-0.18, 0.80, 0.14), 0.80, fc.armor, fc.gold, fc.cloth);
                 m.add_heater_shield(0.145, 0.34, tf(Vec3::new(-0.20, 0.81, 0.16), Vec3::new(0.0, -0.95, 0.0), Vec3::ONE), fc.cloth, fc.gold, fc.core);
                 let r_hand = Vec3::new(0.19, 0.84, 0.12);
@@ -1126,6 +1169,10 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_cone(0.145, 0.42, 12, tr(0.0, 1.37, 0.04), fc.body);
                 m.add_cone(0.140, 0.40, 12, tr(0.0, 1.36, -0.04), fc.cloth);
                 m.add_sphere(0.048, 8, 6, tr(0.0, 1.31, 0.118), fc.core);
+                // Embroidered twin golden mitre lappet ribbons cascading down behind shoulders!
+                for sx in [-0.055f32, 0.055] {
+                    m.add_box(Vec3::new(0.018, 0.16, 0.008), tf(Vec3::new(sx, 1.04, -0.12), Vec3::new(0.22, 0.0, sx * 0.9), Vec3::ONE), fc.gold);
+                }
                 let l_hand = Vec3::new(-0.20, 0.76, 0.16);
                 m.add_armored_arm(Vec3::new(-0.21, 0.89, 0.0), Vec3::new(-0.26, 0.79, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
                 m.add_box(Vec3::new(0.068, 0.088, 0.028), tf(l_hand + Vec3::new(0.0, 0.03, 0.03), Vec3::new(-0.28, 0.22, 0.0), Vec3::ONE), fc.cloth);
@@ -1139,6 +1186,12 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 // MASON DARK INQUISITOR: Iron Halo, Hooded Cowl, Glowing Crimson Eyes, Arms + Grounded 4-Flanged War-Mace!
                 m.add_cylinder(0.25, 0.21, 0.055, 14, tr(0.0, 1.14, 0.0), fc.armor);
                 m.add_cone(0.21, 0.50, 14, tf(Vec3::new(0.0, 1.39, -0.03), Vec3::new(-0.14, 0.0, 0.0), Vec3::ONE), fc.cloth);
+                // Spiked Iron Inquisitor Sun-Halo Ring behind the crimson cowl!
+                m.add_torus(0.22, 0.013, 14, 5, tf(Vec3::new(0.0, 1.18, -0.12), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), fc.gold);
+                for k in 0..7 {
+                    let a = -0.35 + (k as f32 / 6.0) * (PI + 0.70);
+                    m.add_cone(0.016, 0.10, 4, tf(Vec3::new(a.cos() * 0.26, 1.18 + a.sin() * 0.26, -0.12), Vec3::new(0.0, 0.0, a - PI * 0.5), Vec3::ONE), fc.blade);
+                }
                 m.add_box(Vec3::new(0.058, 0.074, 0.024), tr(0.0, 1.07, 0.115), fc.dark_plate);
                 m.add_sphere(0.026, 8, 6, tr(-0.036, 1.09, 0.136), fc.core);
                 m.add_sphere(0.026, 8, 6, tr( 0.036, 1.09, 0.136), fc.core);
@@ -1210,6 +1263,9 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
                 m.add_cone(0.058, 0.28, 8, tr(0.0, 1.81, -0.02), fc.core);
                 for sx in [-1.0f32, 1.0] {
                     m.add_cone(0.026, 0.19, 6, tf(Vec3::new(sx * 0.16, 1.69, 0.0), Vec3::new(0.0, 0.0, -sx * 0.45), Vec3::ONE), fc.blade);
+                    // Dangling Imperial Temple Pendants framing Khatun's headdress!
+                    m.add_cylinder(0.008, 0.008, 0.22, 6, tr(sx * 0.135, 1.19, 0.03), fc.gold);
+                    m.add_sphere(0.024, 6, 5, tr(sx * 0.135, 1.07, 0.03), fc.core);
                 }
                 let l_hand = Vec3::new(-0.23, 0.85, 0.15);
                 m.add_armored_arm(Vec3::new(-0.21, 0.99, 0.0), Vec3::new(-0.27, 0.88, 0.06), l_hand, 0.88, fc.armor, fc.gold, fc.cloth);
@@ -1583,7 +1639,183 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         }
     }
 
+    // ==================== 6. v6.0 GRAND CITADEL LANDMARKS: AVENUE STATUES, MOAT WAR-GALLEYS, WINDMILLS, VILLAGES, FORGES, ARMORY RACKS & WATERFALLS! ====================
+    let marble_statue = [0.90, 0.89, 0.85, MAT_STONE_MASONRY];
+    let obsidian_statue = [0.16, 0.17, 0.21, MAT_STEEL_GLINT];
+    let sail_white = [0.95, 0.92, 0.84, MAT_MATTE];
+
+    // 6a. 4 Ornate Courtyard Armory Weapon & Shield Racks right beside the Council Plaza (visible even zoomed in!)
+    for (rx, rz, is_ag, yaw) in [
+        (-7.4f32,  3.2f32, true,   0.45f32),
+        ( 7.4,     3.2,    true,  -0.45),
+        (-7.4,    -3.2,    false,  PI - 0.45),
+        ( 7.4,    -3.2,    false,  PI + 0.45),
+    ] {
+        let rt = tf(Vec3::new(rx, -1.46, rz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        m.add_box(Vec3::new(0.92, 0.10, 0.24), rt * tr(0.0, 0.10, 0.0), timber);
+        m.add_cylinder(0.07, 0.06, 1.45, 6, rt * tr(-0.78, 0.75, 0.0), timber);
+        m.add_cylinder(0.07, 0.06, 1.45, 6, rt * tr( 0.78, 0.75, 0.0), timber);
+        m.add_box(Vec3::new(0.86, 0.08, 0.08), rt * tr(0.0, 1.38, 0.0), timber);
+        for sx in [-0.46f32, -0.15, 0.15, 0.46] {
+            m.add_cylinder(0.025, 0.022, 2.05, 6, rt * tr(sx, 1.05, 0.02), timber);
+            m.add_cone(0.055, 0.28, 4, rt * tr(sx, 2.15, 0.02), [0.90, 0.94, 0.98, MAT_DAMASCUS_BLADE]);
+        }
+        m.add_heater_shield(
+            0.34,
+            0.74,
+            rt * tr(0.0, 0.76, 0.16),
+            if is_ag { agatha_roof } else { mason_roof },
+            gold,
+            if is_ag { crystal } else { ember_forge },
+        );
+    }
+
+    // 6b. 8 Sculpted Heroic Knight & Warlord Avenue Statues on Pedestals lining South & North Approaches!
+    for (sx, sz, is_ag, yaw) in [
+        (-4.8f32,  9.8f32, true,  -0.35f32),
+        ( 4.8,     9.8,    true,   0.35),
+        (-4.8,    14.6,    true,  -0.35),
+        ( 4.8,    14.6,    true,   0.35),
+        (-4.8,    -9.8,    false,  PI + 0.35),
+        ( 4.8,    -9.8,    false,  PI - 0.35),
+        (-4.8,   -14.6,    false,  PI + 0.35),
+        ( 4.8,   -14.6,    false,  PI - 0.35),
+    ] {
+        let base_y = if sz.abs() < 12.0 { -1.46 } else { -2.02 };
+        let st_col = if is_ag { marble_statue } else { obsidian_statue };
+        let st = tf(Vec3::new(sx, base_y, sz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        // Carved Stone Pedestal Plinth + Gold Trim
+        m.add_box(Vec3::new(0.76, 0.56, 0.76), st * tr(0.0, 0.56, 0.0), stone_dark);
+        m.add_box(Vec3::new(0.84, 0.10, 0.84), st * tr(0.0, 1.14, 0.0), gold);
+        // Heroic Armored Statue Body, Cape, Helm & Raised Greatsword!
+        m.add_cylinder(0.26, 0.34, 1.05, 8, st * tr(0.0, 1.74, 0.0), st_col);
+        m.add_sphere(0.32, 8, 6, st * tr(0.0, 2.38, 0.0), st_col);
+        m.add_sphere(0.20, 8, 6, st * tr(0.0, 2.74, 0.0), st_col);
+        m.add_cone(0.22, 0.36, 6, st * tr(0.0, 3.04, 0.0), gold);
+        m.add_sword_blade(1.45, 0.085, 0.065, 0.032, st * tr(0.0, 2.25, 0.38), [0.92, 0.95, 1.0, MAT_DAMASCUS_BLADE]);
+        m.add_box(Vec3::new(0.32, 0.05, 0.05), st * tr(0.0, 2.25, 0.38), gold);
+        m.add_sphere(0.14, 7, 5, st * tr(0.0, 3.30, 0.0), if is_ag { crystal } else { ember_forge });
+    }
+
+    // 6c. 2 Moored Medieval War-Galleys / Longships with GPU-Wind Billowing Sails & Timber Docks in the Sapphire Moat!
+    for (gx, gz, is_ag, yaw) in [
+        ( 22.4f32, -2.5f32, true,  0.14f32),
+        (-22.4,     2.5,    false, PI + 0.14),
+    ] {
+        let gt = tf(Vec3::new(gx, -2.82, gz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        // Sculpted Dark Oak Hull + Raised Forecastle & Sterncastle + Gold Dragon/Lion Prow!
+        m.add_box(Vec3::new(1.22, 0.54, 3.40), gt * tr(0.0, 0.28, 0.0), timber);
+        m.add_cone(1.20, 2.2, 6, gt * tf(Vec3::new(0.0, 0.42, 4.3), Vec3::new(PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
+        m.add_cone(1.10, 1.9, 6, gt * tf(Vec3::new(0.0, 0.46, -4.1), Vec3::new(-PI * 0.44, 0.0, 0.0), Vec3::ONE), timber);
+        m.add_sphere(0.34, 7, 5, gt * tr(0.0, 1.15, 5.15), gold); // Gilded figurehead prow
+        // Rows of Colorful Round Viking/Knight Shields along both gunwales!
+        for k in -2..=2 {
+            let sz = k as f32 * 1.15;
+            for sx in [-1.26f32, 1.26] {
+                m.add_cylinder(0.34, 0.34, 0.08, 8, gt * tf(Vec3::new(sx, 0.72, sz), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), if is_ag { agatha_roof } else { mason_roof });
+                m.add_sphere(0.11, 6, 4, gt * tr(sx + sx.signum() * 0.06, 0.72, sz), gold);
+            }
+        }
+        // Tall Main Mast + Yardarm + GPU-Wind Billowing Faction Square Sail!
+        m.add_cylinder(0.14, 0.09, 5.8, 7, gt * tr(0.0, 3.1, 0.2), timber);
+        m.add_cylinder(0.08, 0.08, 3.6, 6, gt * tf(Vec3::new(0.0, 4.8, 0.2), Vec3::new(0.0, 0.0, PI * 0.5), Vec3::ONE), timber);
+        m.add_flowing_cloak(
+            3.2,
+            3.0,
+            2.9,
+            0.32,
+            !is_ag,
+            gt * tr(0.0, 4.78, 0.28),
+            if is_ag { banner_w } else { banner_b },
+        );
+        m.add_sphere(0.24, 7, 5, gt * tr(0.0, 6.1, 0.2), if is_ag { crystal } else { ember_forge });
+        // Timber Pier Dock & Supply Crates on the Outer Moat Bank beside the ship
+        let dock_x = gx + if gx > 0.0 { 3.1 } else { -3.1 };
+        m.add_box(Vec3::new(2.2, 0.22, 1.5), tr(dock_x, -2.55, gz), timber);
+        m.add_box(Vec3::new(0.45, 0.45, 0.45), tr(dock_x + 0.6, -1.95, gz - 0.5), timber);
+        m.add_box(Vec3::new(0.38, 0.38, 0.38), tr(dock_x - 0.4, -2.02, gz + 0.6), gold);
+    }
+
+    // 6d. 2 Sunlit Medieval Windmills with 4-Blade Timber Lattice Sails on the Southern Hills!
+    for (wx, wz, yaw) in [(-31.0f32, 22.0f32, 0.48f32), (31.5, 20.5, -0.52)] {
+        let wt = tf(Vec3::new(wx, -2.86, wz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        m.add_cylinder(2.2, 1.5, 6.4, 10, wt * tr(0.0, 3.2, 0.0), stone);
+        m.add_cone(2.1, 2.6, 10, wt * tr(0.0, 7.6, 0.0), agatha_roof);
+        m.add_box(Vec3::new(0.42, 0.72, 0.22), wt * tr(0.0, 3.1, 1.85), window_glow);
+        // 4 Rotating-Pose Wooden Windmill Lattice Sails!
+        m.add_sphere(0.42, 7, 5, wt * tr(0.0, 6.2, 1.75), timber);
+        for k in 0..4 {
+            let a = (k as f32 / 4.0) * TAU + 0.38;
+            let st = wt * tf(Vec3::new(0.0, 6.2, 1.92), Vec3::new(0.0, 0.0, a), Vec3::ONE);
+            m.add_box(Vec3::new(0.11, 2.35, 0.08), st * tr(0.0, 2.2, 0.0), timber);
+            m.add_box(Vec3::new(0.54, 1.75, 0.04), st * tr(0.35, 2.5, 0.04), sail_white);
+        }
+    }
+
+    // 6e. 4 Agatha Sunlit Highland Village Cottages (South) & 4 Mason Molten Forge Foundries (North)!
+    for (cx, cz, yaw) in [
+        (-24.5f32, 26.0f32, 0.35f32), (-19.5, 31.0, -0.22),
+        ( 24.5,    26.0,   -0.35),    ( 19.5, 31.0,  0.22),
+    ] {
+        let ct = tf(Vec3::new(cx, -2.86, cz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        m.add_box(Vec3::new(1.85, 1.35, 1.45), ct * tr(0.0, 1.35, 0.0), stone);
+        m.add_cone(2.65, 2.35, 4, ct * tf(Vec3::new(0.0, 3.85, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), agatha_roof);
+        m.add_box(Vec3::new(0.42, 0.50, 0.16), ct * tr(-0.7, 1.45, 1.48), window_glow);
+        m.add_box(Vec3::new(0.42, 0.50, 0.16), ct * tr( 0.7, 1.45, 1.48), window_glow);
+        m.add_box(Vec3::new(0.36, 1.80, 0.36), ct * tr(1.1, 3.55, -0.5), stone_dark);
+    }
+    for (fx, fz, yaw) in [
+        (-24.5f32, -25.5f32, PI - 0.35f32), (-19.5, -30.5, PI + 0.25),
+        ( 24.5,    -25.5,    PI + 0.35),    ( 19.5, -30.5, PI - 0.25),
+    ] {
+        let ft = tf(Vec3::new(fx, -2.86, fz), Vec3::new(0.0, yaw, 0.0), Vec3::ONE);
+        m.add_box(Vec3::new(2.05, 1.45, 1.65), ft * tr(0.0, 1.45, 0.0), stone_dark);
+        m.add_cone(2.80, 2.15, 4, ft * tf(Vec3::new(0.0, 3.90, 0.0), Vec3::new(0.0, PI * 0.25, 0.0), Vec3::ONE), mason_roof);
+        m.add_box(Vec3::new(0.95, 0.75, 0.18), ft * tr(0.0, 1.10, 1.68), ember_forge); // Glowing furnace mouth!
+        m.add_cylinder(0.42, 0.32, 4.4, 7, ft * tr(1.2, 3.8, -0.6), stone_dark);
+        m.add_sphere(0.42, 7, 5, ft * tr(1.2, 6.1, -0.6), ember_forge);
+    }
+
+    // 6f. 2 Alpine Mountain Waterfall Cascades tumbling shimmering sapphire water into the valley!
+    for sx in [-1.0f32, 1.0] {
+        let wx = sx * 37.0;
+        let wz = sx * 4.5;
+        m.add_box(Vec3::new(1.5, 6.4, 0.55), tf(Vec3::new(wx, 1.2, wz), Vec3::new(0.0, sx * 1.45, sx * 0.24), Vec3::ONE), water_c);
+        m.add_sphere(2.2, 8, 5, tr(wx - sx * 2.2, -2.7, wz), [0.85, 0.96, 1.0, MAT_MATTE]); // Foaming splash pool
+    }
+
+    // 6g. 16 Mossy Granite Boulders & Flowering Meadow Bush Clusters framing the outer moat & approaches!
+    let flower_gold = [0.96, 0.80, 0.28, MAT_MATTE];
+    let flower_blue = [0.30, 0.70, 0.96, MAT_MATTE];
+    for i in 0..16 {
+        let a = (i as f32 / 16.0) * TAU + 0.21;
+        let r = 26.2 + ((i * 3) % 4) as f32 * 0.8;
+        let (bx, bz) = (a.cos() * r, a.sin() * r);
+        let sc = 0.65 + ((i * 7) % 5) as f32 * 0.16;
+        m.add_sphere(0.85 * sc, 7, 5, tf(Vec3::new(bx, -2.55, bz), Vec3::ZERO, Vec3::new(1.3, 0.75, 1.1)), rock);
+        m.add_sphere(0.68 * sc, 7, 5, tr(bx + 0.8 * sc, -2.42, bz + 0.5 * sc), pine_hi);
+        m.add_sphere(0.24 * sc, 5, 4, tr(bx + 0.9 * sc, -1.95, bz + 0.6 * sc), if i % 2 == 0 { flower_gold } else { flower_blue });
+    }
+
     m.bake_world_ao();
+    m
+}
+
+/// Sleek 3D Soaring Golden-Hour Eagle / Hawk (Opaque PBR Shaded with Sunlit Wings & Dark Pinion Tips!)
+pub fn build_bird_vfx_mesh() -> MeshData {
+    let mut m = MeshData::new();
+    let body_c = [0.22, 0.16, 0.12, MAT_MATTE + 0.88];
+    let wing_c = [0.46, 0.34, 0.22, MAT_MATTE + 0.94];
+    let nose = Vec3::new(0.0, 0.02, 0.42);
+    let tail = Vec3::new(0.0, -0.02, -0.38);
+    let l_mid = Vec3::new(-0.38, 0.12, 0.06);
+    let r_mid = Vec3::new( 0.38, 0.12, 0.06);
+    let l_tip = Vec3::new(-0.86, 0.24, -0.18);
+    let r_tip = Vec3::new( 0.86, 0.24, -0.18);
+    m.push_tri(nose, l_mid, tail, body_c);
+    m.push_tri(l_mid, l_tip, tail, wing_c);
+    m.push_tri(nose, tail, r_mid, body_c);
+    m.push_tri(r_mid, tail, r_tip, wing_c);
     m
 }
 

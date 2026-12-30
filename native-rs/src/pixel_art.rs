@@ -1528,6 +1528,252 @@ fn generate_arch_gate(is_white: bool) -> RgbaImage {
     p
 }
 
+fn generate_windmill() -> RgbaImage {
+    let mut p = RgbaImage::new(64, 88);
+    // Stone & Timber Tapered Windmill Tower
+    for y in 26..=82i32 {
+        let hw = 9 + ((y - 26) / 9);
+        p.cyl_bar(32 - hw, y, hw * 2, hex(0xb8aea0), hex(0x948a7c), hex(0x6e665c), hex(0x47423d), hex(0x262426));
+        if y % 8 == 0 { p.hline(32 - hw + 1, y, hw * 2 - 2, hex(0x3a3532)); }
+    }
+    // Conical Agatha Blue Slate Roof + Timber Door + Warm Lit Windows
+    for y in 12..=26i32 {
+        let hw = ((y - 11) as f32 * 0.85) as i32;
+        p.cyl_bar(32 - hw, y, hw * 2 + 1, hex(0x4e8ef7), hex(0x2258bf), hex(0x163d8a), hex(0x0d2459), hex(0x091636));
+    }
+    p.rect(28, 69, 8, 13, hex(0x4d2e18));
+    p.rect(29, 70, 6, 11, hex(0x704626));
+    p.rect(30, 44, 4, 7, hex(0xffcf54));
+    p.rect(31, 45, 2, 5, hex(0xfff6c4));
+    // 4 Crisp Wooden Lattice Windmill Sails (Diagonal X!)
+    for d in -22..=22i32 {
+        let x1 = 32 + d;
+        let y1 = 27 + d;
+        let x2 = 32 + d;
+        let y2 = 27 - d;
+        p.rect(x1 - 1, y1 - 1, 3, 3, hex(0x6e4422));
+        p.rect(x2 - 1, y2 - 1, 3, 3, hex(0x6e4422));
+        if d.abs() > 4 {
+            p.rect(x1 + 2, y1 - 2, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
+            p.rect(x2 + 2, y2 + 1, 4, 3, if (d & 2) == 0 { hex(0xf5edd8) } else { hex(0xd4c6a8) });
+        }
+    }
+    p.rect(30, 25, 5, 5, hex(0xf2c14e));
+    p.apply_outline(hex(0x0c0e14));
+    p
+}
+
+fn generate_galley(is_white: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(64, 56);
+    let pal = if is_white { &PAL_WHITE } else { &PAL_BLACK };
+    // Curved Dark Oak Longship Hull + Gilded Dragon/Lion Prow
+    for y in 36..=49i32 {
+        let inset = ((y - 36) as f32 * 0.72) as i32;
+        p.cyl_bar(6 + inset, y, 52 - inset * 2, hex(0x8c5a32), hex(0x6e4322), hex(0x4f2e16), hex(0x331d0e), hex(0x1c1008));
+    }
+    // Swept Prow & Stern Spires
+    p.rect(4, 28, 4, 10, hex(0x6e4322));
+    p.rect(2, 25, 5, 5, pal.gold_hi);
+    p.rect(56, 30, 4, 8, hex(0x6e4322));
+    p.rect(57, 27, 4, 4, pal.gold);
+    // Row of 5 Heraldic Round Shields along Gunwale!
+    for i in 0..5i32 {
+        let sx = 14 + i * 9;
+        p.rect(sx, 36, 6, 6, pal.gold_hi);
+        p.rect(sx + 1, 37, 4, 4, pal.cloth);
+        p.rect(sx + 2, 38, 2, 2, pal.gold_s);
+    }
+    // Tall Mast + Billowing Heraldic Square Sail!
+    p.vline(31, 6, 32, hex(0x5c381c));
+    p.vline(32, 6, 32, hex(0x8c5a32));
+    p.hline(14, 11, 36, hex(0x8c5a32));
+    for y in 12..=32i32 {
+        let bulge = (((y - 12) as f32 / 20.0 * std::f32::consts::PI).sin() * 3.0).round() as i32;
+        let stripe_w = 32;
+        for dx in 0..stripe_w {
+            let is_stripe = ((dx / 5) & 1) == 0;
+            let c = if dx == 0 || dx == stripe_w - 1 || y == 32 {
+                pal.gold_hi
+            } else if is_stripe {
+                pal.cloth
+            } else if is_white {
+                pal.hi
+            } else {
+                pal.mid
+            };
+            p.px(16 + dx + bulge, y, c);
+        }
+    }
+    // Masthead Pennant
+    p.rect(33, 5, 9, 3, pal.cloth_h);
+    // Waterline foam sparkles
+    for fx in [10, 22, 36, 48] {
+        p.hline(fx, 50, 5, hex(0x7ef2e6));
+    }
+    p.apply_outline(hex(0x0b1018));
+    p
+}
+
+fn generate_statue(is_white: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(36, 68);
+    let accent = if is_white { hex(0x36c2ff) } else { hex(0xff3838) };
+    let stone_hi = if is_white { hex(0xdce2e8) } else { hex(0x6e7482) };
+    let stone_mid = if is_white { hex(0xa6b0bc) } else { hex(0x484d59) };
+    let stone_dk = if is_white { hex(0x687280) } else { hex(0x272a33) };
+    // Carved Pedestal Base
+    for y in 46..=63i32 {
+        p.cyl_bar(6, y, 24, stone_hi, stone_mid, stone_mid, stone_dk, hex(0x181b22));
+    }
+    p.hline(5, 45, 26, hex(0xf2c14e));
+    p.hline(5, 63, 26, hex(0xc98d24));
+    // Sculpted Armored Knight Statue + Raised Sword!
+    for y in 22..=44i32 {
+        let hw = if y < 30 { 7 } else { 6 };
+        p.cyl_bar(18 - hw, y, hw * 2, stone_hi, stone_mid, stone_mid, stone_dk, hex(0x181b22));
+    }
+    p.cyl_bar(13, 13, 10, stone_hi, stone_mid, stone_mid, stone_dk, hex(0x181b22));
+    p.rect(14, 10, 8, 4, hex(0xf2c14e));
+    p.rect(16, 16, 4, 2, accent);
+    // Upright Ceremonial Greatsword centered in front
+    p.vline(18, 22, 22, hex(0xf2f6ff));
+    p.hline(13, 24, 11, hex(0xf2c14e));
+    p.apply_outline(hex(0x0c0e14));
+    p
+}
+
+fn generate_cottage(is_white: bool) -> RgbaImage {
+    let mut p = RgbaImage::new(56, 56);
+    let roof_hi = if is_white { hex(0x4e8ef7) } else { hex(0xe83b46) };
+    let roof = if is_white { hex(0x2054b8) } else { hex(0xa8141e) };
+    let roof_dk = if is_white { hex(0x0e2963) } else { hex(0x5c0810) };
+    // Stone & Timber Cottage / Mason Smithy Walls
+    for y in 28..=50i32 {
+        if is_white {
+            p.cyl_bar(8, y, 40, hex(0xd4c8b4), hex(0xb5a68e), hex(0x8c7e6a), hex(0x5e5447), hex(0x332d28));
+        } else {
+            p.cyl_bar(8, y, 40, hex(0x6e6a75), hex(0x524e59), hex(0x3b3842), hex(0x25232b), hex(0x141218));
+        }
+    }
+    // Timber Beam Framing
+    p.vline(10, 28, 22, hex(0x4d2e18));
+    p.vline(45, 28, 22, hex(0x4d2e18));
+    p.hline(8, 28, 40, hex(0x4d2e18));
+    // Pitched Roof + Stone Chimney + Rising Smoke / Forge Sparks!
+    p.rect(38, 8, 7, 16, hex(0x525660));
+    p.rect(39, 4, 4, 4, if is_white { hexa(0xdce4ed, 165) } else { hex(0xff6b2b) });
+    for y in 12..=28i32 {
+        let hw = ((y - 11) as f32 * 1.48).min(24.0) as i32;
+        p.cloth_bar(28 - hw, y, hw * 2, roof_hi, roof, roof_dk, 0.2);
+    }
+    // Warm Glowing Windows & Arched Door (or Glowing Furnace Mouth for Mason Smithy!)
+    if is_white {
+        p.rect(24, 37, 8, 13, hex(0x5c361b));
+        p.rect(14, 35, 6, 7, hex(0xffcf54));
+        p.rect(15, 36, 4, 5, hex(0xfff6c4));
+        p.rect(36, 35, 6, 7, hex(0xffcf54));
+        p.rect(37, 36, 4, 5, hex(0xfff6c4));
+    } else {
+        p.rect(20, 35, 16, 15, hex(0x181014));
+        p.rect(22, 38, 12, 11, hex(0xff5226));
+        p.rect(24, 41, 8, 7, hex(0xffc947));
+        p.rect(26, 44, 4, 4, hex(0xffffff));
+    }
+    p.apply_outline(hex(0x0c0d12));
+    p
+}
+
+fn generate_weapon_rack() -> RgbaImage {
+    let mut p = RgbaImage::new(40, 40);
+    // Timber A-Frame Rack
+    p.rect(4, 32, 32, 4, hex(0x5c381c));
+    p.vline(7, 10, 24, hex(0x784b26));
+    p.vline(32, 10, 24, hex(0x5c381c));
+    p.rect(6, 13, 28, 3, hex(0x8c5a32));
+    // 4 Upright Gleaming Spears/Halberds + Central Heraldic Shield
+    for sx in [11, 17, 23, 29] {
+        p.vline(sx, 7, 26, hex(0x855530));
+        p.rect(sx - 1, 3, 3, 5, hex(0xe8f2ff));
+    }
+    p.rect(15, 16, 10, 13, hex(0xf2c14e));
+    p.rect(16, 17, 8, 11, hex(0x1f5ad6));
+    p.vline(19, 18, 9, hex(0xf2c14e));
+    p.hline(17, 22, 6, hex(0xf2c14e));
+    p.apply_outline(hex(0x0c0b0a));
+    p
+}
+
+fn generate_boulder_flowers() -> RgbaImage {
+    let mut p = RgbaImage::new(40, 32);
+    // Mossy Granite Boulder Cluster
+    for (cx, cy, rx, ry) in [(16, 21, 11, 7), (27, 23, 8, 6)] {
+        for y in (cy - ry)..=(cy + ry) {
+            for x in (cx - rx)..=(cx + rx) {
+                let d = ((x - cx) as f32 / rx as f32).hypot((y - cy) as f32 / ry as f32);
+                if d <= 1.0 {
+                    let c = if y < cy - 2 { hex(0x9ca4ab) } else if y < cy + 2 { hex(0x6e7680) } else { hex(0x3f4650) };
+                    p.px(x, y, c);
+                }
+            }
+        }
+    }
+    // Lush Moss Cap + Blooming Wildflowers
+    p.rect(9, 14, 13, 3, hex(0x529446));
+    p.rect(11, 13, 8, 2, hex(0x88cc5e));
+    for (fx, fy, col) in [(7, 23, hex(0xffd859)), (22, 26, hex(0x6ef5dc)), (33, 21, hex(0xff7b89)), (15, 12, hex(0xfff4c2))] {
+        p.rect(fx, fy, 3, 3, col);
+        p.vline(fx + 1, fy + 3, 3, hex(0x3b7342));
+    }
+    p.apply_outline(hex(0x0c1210));
+    p
+}
+
+fn generate_crystal_shrine() -> RgbaImage {
+    let mut p = RgbaImage::new(44, 68);
+    // Carved Stone Pedestal Basin
+    for y in 44..=62i32 {
+        let hw = 10 + ((y - 44) / 4);
+        p.cyl_bar(22 - hw, y, hw * 2, hex(0x8e99a3), hex(0x646f7a), hex(0x424b54), hex(0x282e36), hex(0x161a20));
+    }
+    p.hline(10, 44, 24, hex(0xf2c14e));
+    // Levitating Radiant Arcane Crystal Diamond!
+    for y in 8..=38i32 {
+        let t = 1.0 - ((y - 23).abs() as f32 / 15.0);
+        let hw = (t * 9.0).round() as i32;
+        if hw > 0 {
+            p.cyl_bar(22 - hw, y, hw * 2, hex(0xe8ffff), hex(0x70f5ff), hex(0x24b8db), hex(0x126b94), hex(0x0a385c));
+        }
+    }
+    // Orbiting Golden Halo Sparkles
+    p.rect(7, 21, 3, 3, hex(0xffe680));
+    p.rect(34, 18, 3, 3, hex(0xffe680));
+    p.rect(21, 4, 2, 2, hex(0xffffff));
+    p.apply_outline(hex(0x0a1018));
+    p
+}
+
+fn generate_bird(frame: usize) -> RgbaImage {
+    let mut p = RgbaImage::new(24, 16);
+    let body = hex(0x1e222e);
+    let wing = hex(0xdbe4f0);
+    let tip = hex(0x464e63);
+    p.rect(9, 7, 6, 3, body);
+    p.px(15, 7, hex(0xf2c14e)); // Golden beak
+    if frame == 0 {
+        // Wings swept UP
+        p.rect(4, 3, 6, 4, wing);
+        p.rect(1, 1, 4, 3, tip);
+        p.rect(13, 3, 6, 4, wing);
+        p.rect(18, 1, 4, 3, tip);
+    } else {
+        // Wings swept DOWN
+        p.rect(4, 9, 6, 4, wing);
+        p.rect(1, 11, 4, 3, tip);
+        p.rect(13, 9, 6, 4, wing);
+        p.rect(18, 11, 4, 3, tip);
+    }
+    p
+}
+
 pub fn prop_castle_w_uv() -> [f32; 4] { uv_rect(0, 300, 64, 96) }
 pub fn prop_castle_b_uv() -> [f32; 4] { uv_rect(64, 300, 64, 96) }
 pub fn prop_pine_uv() -> [f32; 4] { uv_rect(128, 300, 48, 72) }
@@ -1547,13 +1793,24 @@ pub fn prop_oak_uv() -> [f32; 4] { uv_rect(720, 300, 48, 64) }
 pub fn prop_runestone_uv() -> [f32; 4] { uv_rect(768, 300, 48, 72) }
 pub fn prop_trebuchet_uv() -> [f32; 4] { uv_rect(816, 300, 64, 76) }
 pub fn ov_slash_burst_uv() -> [f32; 4] { uv_rect(880, 300, 48, 48) }
-// Row 4 (y = 400..512): v5.4 Doubled HD-2D Scene Structures!
+// Row 4 (y = 404..512): v5.4 + v6.0 Rich HD-2D Living World Props!
 pub fn prop_watchtower_w_uv() -> [f32; 4] { uv_rect(0, 404, 48, 96) }
 pub fn prop_watchtower_b_uv() -> [f32; 4] { uv_rect(48, 404, 48, 96) }
 pub fn prop_palisade_uv() -> [f32; 4] { uv_rect(96, 404, 48, 48) }
 pub fn prop_campfire_uv() -> [f32; 4] { uv_rect(144, 404, 32, 36) }
 pub fn prop_arch_gate_w_uv() -> [f32; 4] { uv_rect(180, 404, 64, 72) }
 pub fn prop_arch_gate_b_uv() -> [f32; 4] { uv_rect(248, 404, 64, 72) }
+pub fn prop_windmill_uv() -> [f32; 4] { uv_rect(316, 404, 64, 88) }
+pub fn prop_galley_w_uv() -> [f32; 4] { uv_rect(384, 404, 64, 56) }
+pub fn prop_galley_b_uv() -> [f32; 4] { uv_rect(452, 404, 64, 56) }
+pub fn prop_statue_w_uv() -> [f32; 4] { uv_rect(520, 404, 36, 68) }
+pub fn prop_statue_b_uv() -> [f32; 4] { uv_rect(560, 404, 36, 68) }
+pub fn prop_cottage_w_uv() -> [f32; 4] { uv_rect(600, 404, 56, 56) }
+pub fn prop_cottage_b_uv() -> [f32; 4] { uv_rect(660, 404, 56, 56) }
+pub fn prop_weapon_rack_uv() -> [f32; 4] { uv_rect(720, 404, 40, 40) }
+pub fn prop_boulder_flowers_uv() -> [f32; 4] { uv_rect(764, 404, 40, 32) }
+pub fn prop_crystal_shrine_uv() -> [f32; 4] { uv_rect(808, 404, 44, 68) }
+pub fn prop_bird_uv(f: usize) -> [f32; 4] { uv_rect(856 + (f as u32 & 1) * 28, 404, 24, 16) }
 
 /// Builds the complete 1024x512 Songs of Conquest HD-2D Sprite Atlas (48 warrior frames + all diorama props & pixel overlays)!
 pub fn build_hd2d_sprite_atlas() -> RgbaImage {
@@ -1604,6 +1861,18 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas.blit(&generate_campfire(), 144, 404);
     atlas.blit(&generate_arch_gate(true), 180, 404);
     atlas.blit(&generate_arch_gate(false), 248, 404);
+    atlas.blit(&generate_windmill(), 316, 404);
+    atlas.blit(&generate_galley(true), 384, 404);
+    atlas.blit(&generate_galley(false), 452, 404);
+    atlas.blit(&generate_statue(true), 520, 404);
+    atlas.blit(&generate_statue(false), 560, 404);
+    atlas.blit(&generate_cottage(true), 600, 404);
+    atlas.blit(&generate_cottage(false), 660, 404);
+    atlas.blit(&generate_weapon_rack(), 720, 404);
+    atlas.blit(&generate_boulder_flowers(), 764, 404);
+    atlas.blit(&generate_crystal_shrine(), 808, 404);
+    atlas.blit(&generate_bird(0), 856, 404);
+    atlas.blit(&generate_bird(1), 884, 404);
     atlas
 }
 
@@ -1870,6 +2139,34 @@ pub fn build_hd2d_courtyard_texture() -> RgbaImage {
         img.rect(496, y, 32, 8, if is_north { hex(0xa8141e) } else { hex(0x174eb5) });
         img.rect(494, y, 2, 8, trim_a);
         img.rect(528, y, 2, 8, trim_a);
+    }
+
+    // East & West Arched Stone Footbridges crossing the shimmering moat to the Highland Villages & Forges!
+    for x in (68..S - 68).step_by(8) {
+        if x > 224 && x < S - 224 { continue; }
+        img.rect(x, 476, 8, 12, hex(0x0e0d12));
+        img.rect(x, 536, 8, 12, hex(0x0e0d12));
+        img.rect(x + 1, 478, 6, 8, if x % 16 == 0 { rim_hi } else { rim_a });
+        img.rect(x + 1, 538, 6, 8, if x % 16 == 0 { rim_hi } else { rim_a });
+        img.rect(x, 488, 8, 48, if x % 16 == 0 { rim_a } else { rim_b });
+        img.rect(x, 508, 8, 8, hex(0x524536));
+        if x % 32 == 0 {
+            img.rect(x + 2, 480, 4, 4, hex(0xffcb57));
+            img.rect(x + 2, 540, 4, 4, hex(0xffcb57));
+        }
+    }
+
+    // Warm Cobblestone Footpaths winding from the courtyard out to the outer campfires, windmills & cottages!
+    for &(sx, sy) in &[(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        for step in 0..56 {
+            let t = step as f32 / 55.0;
+            let px = (512.0 + sx * (240.0 + t * 170.0)) as i32;
+            let py = (512.0 + sy * (180.0 + t * 195.0 + (t * 4.5).sin() * 24.0)) as i32;
+            let dist = ((px as f32 - HALF) / HALF).hypot((py as f32 - HALF) / HALF);
+            if (dist - 0.63).abs() < 0.055 { continue; }
+            img.rect(px - 6, py - 6, 12, 12, if step % 2 == 0 { hex(0x473a2c) } else { hex(0x3a2f24) });
+            img.rect(px - 3, py - 3, 6, 6, hex(0x5c4c3a));
+        }
     }
 
     // Wildflowers, Grass Tufts & Floating Moat Lily Pads across the clearing!

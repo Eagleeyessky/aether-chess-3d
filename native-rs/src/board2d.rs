@@ -209,33 +209,60 @@ pub fn render_lichess_board_2d(
             let (outer_rect, response) = ui.allocate_exact_size(outer_size, Sense::click_and_drag());
             let painter = ui.painter_at(outer_rect);
 
-            // Ornate Dual-Bevel Obsidian-Brass Tournament Chassis + Corner Rivet Accents!
-            let frame_outer = board_rect.expand(11.0);
-            let frame_inner = board_rect.expand(4.0);
+            // 3-Tier Handcrafted Museum Hardwood & Inlaid Champagne-Brass Tournament Chassis!
+            let frame_outer = board_rect.expand(13.0);
+            let frame_mid = board_rect.expand(7.5);
+            let frame_inner = board_rect.expand(2.5);
+            // Soft Multi-Layer Ambient Elevation Shadow beneath the Board Chassis
             painter.rect_filled(
-                frame_outer.translate(Vec2::new(0.0, 5.0)),
-                Rounding::same(14.0),
-                Color32::from_rgba_unmultiplied(0, 0, 0, 115),
+                frame_outer.translate(Vec2::new(0.0, 9.0)).expand(4.0),
+                Rounding::same(18.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 72),
             );
-            painter.rect_filled(frame_outer, Rounding::same(13.0), border_c);
+            painter.rect_filled(
+                frame_outer.translate(Vec2::new(0.0, 4.0)),
+                Rounding::same(15.0),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 125),
+            );
+            // Outer Beveled Hardwood Molding + Warm Top-Edge Light Catch
+            painter.rect_filled(frame_outer, Rounding::same(14.0), border_c);
             painter.rect_stroke(
                 frame_outer,
-                Rounding::same(13.0),
-                Stroke::new(1.8_f32, Color32::from_rgba_unmultiplied(245, 206, 110, 165)),
+                Rounding::same(14.0),
+                Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(248, 212, 118, 178)),
+            );
+            painter.rect_stroke(
+                frame_mid,
+                Rounding::same(9.0),
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 232, 168, 72)),
+            );
+            // Recessed Inner Ambient Occlusion Groove framing the 8x8 playing surface!
+            painter.rect_filled(
+                frame_inner,
+                Rounding::same(4.0),
+                Color32::from_rgba_unmultiplied(6, 8, 14, 190),
             );
             painter.rect_stroke(
                 frame_inner,
-                Rounding::same(5.0),
-                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(245, 206, 110, 95)),
+                Rounding::same(4.0),
+                Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(245, 206, 110, 115)),
             );
-            // 4 Inlaid Champagne-Gold Corner Medallion Studs
-            for corner in [
-                Pos2::new(frame_outer.min.x + 6.0, frame_outer.min.y + 6.0),
-                Pos2::new(frame_outer.max.x - 6.0, frame_outer.min.y + 6.0),
-                Pos2::new(frame_outer.min.x + 6.0, frame_outer.max.y - 6.0),
-                Pos2::new(frame_outer.max.x - 6.0, frame_outer.max.y - 6.0),
+            // 4 Inlaid Champagne-Gold Corner Filigree Medallions + Subtle Top/Bottom Royal Brass Nameplate Bars
+            let gold_stud = Color32::from_rgb(248, 214, 120);
+            for (cx, cy, dx, dy) in [
+                (frame_outer.min.x + 6.5, frame_outer.min.y + 6.5,  1.0f32,  1.0f32),
+                (frame_outer.max.x - 6.5, frame_outer.min.y + 6.5, -1.0,     1.0),
+                (frame_outer.min.x + 6.5, frame_outer.max.y - 6.5,  1.0,    -1.0),
+                (frame_outer.max.x - 6.5, frame_outer.max.y - 6.5, -1.0,    -1.0),
             ] {
-                painter.circle_filled(corner, 2.5, Color32::from_rgb(245, 206, 110));
+                let c = Pos2::new(cx, cy);
+                painter.circle_filled(c, 2.7, gold_stud);
+                painter.line_segment([c, Pos2::new(cx + dx * 14.0, cy)], Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(248, 214, 120, 130)));
+                painter.line_segment([c, Pos2::new(cx, cy + dy * 14.0)], Stroke::new(1.2_f32, Color32::from_rgba_unmultiplied(248, 214, 120, 130)));
+            }
+            for py in [frame_outer.min.y + 4.5, frame_outer.max.y - 4.5] {
+                let bar = Rect::from_center_size(Pos2::new(board_rect.center().x, py), Vec2::new(46.0, 3.2));
+                painter.rect_filled(bar, Rounding::same(2.0), Color32::from_rgba_unmultiplied(248, 214, 120, 145));
             }
 
             // Precompute Territory Heatmap if enabled
