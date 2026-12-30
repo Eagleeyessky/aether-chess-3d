@@ -3,7 +3,7 @@ use std::f32::consts::PI;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use winit::application::ApplicationHandler;
@@ -431,34 +431,48 @@ pub struct ChivalryApp {
     current_fps: u32,
 }
 
+fn apply_dark_glass_theme(egui_ctx: &egui::Context) {
+    // Modern 2026 Spatial Frosted Glass UI Theme — locked permanently to Dark Mode for both Dark & Light OS themes!
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = egui::Color32::TRANSPARENT;
+    visuals.panel_fill = egui::Color32::TRANSPARENT;
+    visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(16, 20, 30, 240);
+    visuals.faint_bg_color = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14);
+    visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22);
+    visuals.widgets.noninteractive.fg_stroke =
+        egui::Stroke::new(1.2, egui::Color32::from_rgb(244, 246, 252));
+    visuals.widgets.noninteractive.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34));
+    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22);
+    visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
+    visuals.widgets.inactive.fg_stroke =
+        egui::Stroke::new(1.4, egui::Color32::from_rgb(236, 240, 250));
+    visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36));
+    visuals.widgets.inactive.rounding = egui::Rounding::same(99.0);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 36);
+    visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.5, egui::Color32::WHITE);
+    visuals.widgets.hovered.bg_stroke =
+        egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(248, 212, 118, 120));
+    visuals.widgets.hovered.rounding = egui::Rounding::same(99.0);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(246, 208, 108);
+    visuals.widgets.active.fg_stroke =
+        egui::Stroke::new(1.5, egui::Color32::from_rgb(16, 14, 8));
+    visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
+    visuals.widgets.active.rounding = egui::Rounding::same(99.0);
+    visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(246, 208, 108, 46);
+    visuals.selection.stroke = egui::Stroke::new(1.2, egui::Color32::from_rgb(246, 208, 108));
+    egui_ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
+    egui_ctx.set_visuals_of(egui::Theme::Dark, visuals.clone());
+    egui_ctx.set_visuals_of(egui::Theme::Light, visuals);
+}
+
 impl ChivalryApp {
     pub fn new() -> Self {
         let (ai_tx, ai_rx) = mpsc::channel();
         let egui_ctx = egui::Context::default();
-
-        // Modern 2026 Spatial Frosted Glass UI Theme (Borderless ghost buttons inside sleek glass — ZERO dated double borders!)
-        let mut visuals = egui::Visuals::dark();
-        visuals.window_fill = egui::Color32::TRANSPARENT;
-        visuals.panel_fill = egui::Color32::TRANSPARENT;
-        visuals.extreme_bg_color = egui::Color32::from_rgba_unmultiplied(12, 14, 20, 232);
-        visuals.widgets.noninteractive.fg_stroke.color = egui::Color32::from_rgb(244, 246, 252);
-        visuals.widgets.inactive.bg_fill = egui::Color32::TRANSPARENT;
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-        visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(232, 236, 246);
-        visuals.widgets.inactive.bg_stroke = egui::Stroke::NONE;
-        visuals.widgets.inactive.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22);
-        visuals.widgets.hovered.fg_stroke.color = egui::Color32::WHITE;
-        visuals.widgets.hovered.bg_stroke = egui::Stroke::NONE;
-        visuals.widgets.hovered.rounding = egui::Rounding::same(99.0);
-        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(246, 208, 108);
-        visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(16, 14, 8);
-        visuals.widgets.active.bg_stroke = egui::Stroke::NONE;
-        visuals.widgets.active.rounding = egui::Rounding::same(99.0);
-        visuals.selection.bg_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34);
-        visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(246, 208, 108));
-        egui_ctx.set_visuals(visuals);
+        apply_dark_glass_theme(&egui_ctx);
 
         let mut style = (*egui_ctx.style()).clone();
         style.spacing.button_padding = egui::vec2(11.0, 6.0);
@@ -593,7 +607,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.6 — Pure Native 120Hz DX12/Vulkan".to_string(),
+            toast_msg: "Chivalry Chess v5.7 — Pure Native 120Hz DX12/Vulkan".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -1709,11 +1723,11 @@ impl ChivalryApp {
         self.last_frame = now;
         let elapsed = (now - self.start_time).as_secs_f32();
 
-        // FPS counter
+        // FPS counter (strictly capped at 120 FPS)
         self.fps_accum += dt;
         self.fps_frames += 1;
         if self.fps_accum >= 0.45 {
-            self.current_fps = ((self.fps_frames as f32) / self.fps_accum).round() as u32;
+            self.current_fps = (((self.fps_frames as f32) / self.fps_accum).round() as u32).min(120);
             self.fps_accum = 0.0;
             self.fps_frames = 0;
         }
@@ -2617,7 +2631,8 @@ impl ChivalryApp {
                 ));
             }
             // Atmospheric Golden Sun-Motes & Rising Brazier Embers across the 3D Siege Valley!
-            for k in 0..18u32 {
+            let ember_cnt: u32 = if cfg!(target_os = "android") { 8 } else { 18 };
+            for k in 0..ember_cnt {
                 let fk = k as f32;
                 let ang = fk * 2.399 + elapsed * (0.14 + (k % 3) as f32 * 0.04);
                 let rad = 4.6 + (fk * 1.9 % 6.4);
@@ -2649,6 +2664,12 @@ impl ChivalryApp {
         {
             let s = window.inner_size();
             renderer.resize(s.width, s.height);
+        }
+        // Strict 120 FPS software frame pacer (8.333ms min frame time) — guarantees <=120 FPS even if driver ignores Fifo!
+        let min_frame = Duration::from_micros(8_333);
+        let frame_elapsed = now.elapsed();
+        if frame_elapsed < min_frame {
+            thread::sleep(min_frame - frame_elapsed);
         }
         window.request_redraw();
     }
@@ -2859,8 +2880,25 @@ impl ChivalryApp {
             }
         }
 
-        let glass_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0));
-        let card_frame = egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 14.0));
+        // In Lichess 2D mode, egui draws the board on Order::Background (above Pass 4b GPU glass), so give egui pills a matching dark-frosted fill!
+        let glass_frame = if self.visual_mode == VisualMode::LichessFlat {
+            egui::Frame::none()
+                .fill(egui::Color32::from_rgba_unmultiplied(15, 19, 29, 238))
+                .rounding(egui::Rounding::same(99.0))
+                .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 38)))
+                .inner_margin(egui::Margin::symmetric(12.0, 6.0))
+        } else {
+            egui::Frame::none().inner_margin(egui::Margin::symmetric(12.0, 6.0))
+        };
+        let card_frame = if self.visual_mode == VisualMode::LichessFlat {
+            egui::Frame::none()
+                .fill(egui::Color32::from_rgba_unmultiplied(15, 19, 29, 242))
+                .rounding(egui::Rounding::same(22.0))
+                .stroke(egui::Stroke::new(1.0_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 42)))
+                .inner_margin(egui::Margin::symmetric(16.0, 14.0))
+        } else {
+            egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 14.0))
+        };
         // Modern 2026 Neutral Smoked-Graphite Spatial Glass Tints (clean, timeless, WCAG AAA readability!)
         let clear_tint = [0.052, 0.058, 0.078];
         let deep_tint = [0.040, 0.045, 0.062];
@@ -2888,26 +2926,26 @@ impl ChivalryApp {
         // Use 2-Row Unified Responsive Header whenever width < 980dp (Portrait Tablets, Phones & Narrow Windows) -> ZERO OVERLAP GUARANTEED!
         let compact = screen.width() < 980.0;
 
-        // Subtle Dark Focus Scrim behind centered modals so popup text pops with crystal clarity!
+        // Crisp Dark-Frosted Solid Modal Backing (Order::Foreground + solid backing guarantees Lichess 2D NEVER bleeds through!)
         let any_modal = self.show_settings
             || self.show_lobby
             || self.show_cmd_palette
             || self.show_accuracy
             || self.pending_promo.is_some();
         let modal_frame = egui::Frame::none()
-            .fill(egui::Color32::from_rgba_unmultiplied(10, 14, 24, 216))
+            .fill(egui::Color32::from_rgba_unmultiplied(15, 19, 29, 248))
             .rounding(egui::Rounding::same(22.0))
-            .stroke(egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(248, 208, 108, 130)))
+            .stroke(egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(248, 208, 108, 145)))
             .inner_margin(egui::Margin::symmetric(18.0, 16.0));
         if any_modal {
             ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Background,
+                egui::Order::Middle,
                 egui::Id::new("modal_scrim"),
             ))
             .rect_filled(
                 screen,
                 egui::Rounding::ZERO,
-                egui::Color32::from_rgba_unmultiplied(4, 7, 14, 156),
+                egui::Color32::from_rgba_unmultiplied(4, 7, 14, 178),
             );
         }
 
@@ -3096,17 +3134,41 @@ impl ChivalryApp {
                         ui.horizontal(|ui| {
                             draw_shield(ui, self.board.side == Color::White);
                             if ui.button(format!("{} v", self.game_mode.label())).clicked() {
-                                self.show_mode_menu = !self.show_mode_menu;
+                                let next = !self.show_mode_menu;
+                                self.show_mode_menu = next;
+                                if next {
+                                    self.show_lobby = false;
+                                    self.show_ledger = false;
+                                    self.show_settings = false;
+                                }
                             }
                             ui.separator();
                             if ui.selectable_label(self.show_lobby, "Lobby").clicked() {
-                                self.show_lobby = !self.show_lobby;
+                                let next = !self.show_lobby;
+                                self.show_lobby = next;
+                                if next {
+                                    self.show_mode_menu = false;
+                                    self.show_ledger = false;
+                                    self.show_settings = false;
+                                }
                             }
                             if ui.selectable_label(self.show_ledger, "Ledger").clicked() {
-                                self.show_ledger = !self.show_ledger;
+                                let next = !self.show_ledger;
+                                self.show_ledger = next;
+                                if next {
+                                    self.show_mode_menu = false;
+                                    self.show_lobby = false;
+                                    self.show_settings = false;
+                                }
                             }
                             if ui.selectable_label(self.show_settings, "Settings").clicked() {
-                                self.show_settings = !self.show_settings;
+                                let next = !self.show_settings;
+                                self.show_settings = next;
+                                if next {
+                                    self.show_mode_menu = false;
+                                    self.show_lobby = false;
+                                    self.show_ledger = false;
+                                }
                             }
                         });
                     });
@@ -3156,7 +3218,12 @@ impl ChivalryApp {
                             );
                             ui.separator();
                             if ui.button(format!("{} v", self.game_mode.label())).clicked() {
-                                self.show_mode_menu = !self.show_mode_menu;
+                                let next = !self.show_mode_menu;
+                                self.show_mode_menu = next;
+                                if next {
+                                    self.show_lobby = false;
+                                    self.show_settings = false;
+                                }
                             }
                             ui.separator();
                             ui.label(
@@ -3196,13 +3263,23 @@ impl ChivalryApp {
                     glass_frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
                             if ui.selectable_label(self.show_lobby, "Lobby").clicked() {
-                                self.show_lobby = !self.show_lobby;
+                                let next = !self.show_lobby;
+                                self.show_lobby = next;
+                                if next {
+                                    self.show_mode_menu = false;
+                                    self.show_settings = false;
+                                }
                             }
                             if ui.selectable_label(self.show_ledger, "Ledger").clicked() {
                                 self.show_ledger = !self.show_ledger;
                             }
                             if ui.selectable_label(self.show_settings, "Settings").clicked() {
-                                self.show_settings = !self.show_settings;
+                                let next = !self.show_settings;
+                                self.show_settings = next;
+                                if next {
+                                    self.show_mode_menu = false;
+                                    self.show_lobby = false;
+                                }
                             }
                             if ui.button("Zen").clicked() {
                                 self.zen_mode = true;
@@ -3215,16 +3292,32 @@ impl ChivalryApp {
             push_glass(glass, r, 99.0, 0.78, clear_tint);
         }
 
-        // Mode dropdown sheet when clicked (drops cleanly below Row 1!)
+        // Mode dropdown sheet when clicked (drops cleanly BELOW ALL header rows + opaque dark-glass backing!)
         if self.show_mode_menu {
+            let mode_y = if compact { top_safe + 140.0 } else { top_safe + 50.0 };
             let r = egui::Area::new(egui::Id::new("mode_dropdown"))
                 .anchor(
                     if compact { egui::Align2::CENTER_TOP } else { egui::Align2::LEFT_TOP },
-                    [if compact { 0.0 } else { 14.0 }, top_safe + 48.0],
+                    [if compact { 0.0 } else { 14.0 }, mode_y],
                 )
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                    card_frame.show(ui, |ui| {
+                    modal_frame.show(ui, |ui| {
+                        ui.set_max_width((screen.width() - 32.0).min(420.0));
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("Select Game Mode")
+                                    .strong()
+                                    .size(13.5)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Close").clicked() {
+                                    self.show_mode_menu = false;
+                                }
+                            });
+                        });
+                        ui.separator();
                         ui.horizontal_wrapped(|ui| {
                             for m in [
                                 GameMode::VsAi,
@@ -3248,7 +3341,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 20.0, 0.88, deep_tint);
+            push_glass(glass, r, 22.0, 0.88, deep_tint);
         }
 
         // 5. CONTEXTUAL MODE STRIP (Cleanly spaced below Top Bar / Compact Clock Ribbon — ZERO OVERLAP!)
@@ -3960,15 +4053,34 @@ impl ChivalryApp {
             .rect;
         push_glass(glass, r, 99.0, 0.80, clear_tint);
 
-        // 9. 5-TAB PRO BATTLE LEDGER (CLEANLY ANCHORED BELOW HEADER!)
+        // 9. 5-TAB PRO BATTLE LEDGER (Order::Foreground + Solid Dark-Glass Backing — NEVER occluded by Lichess 2D!)
         if self.show_ledger {
             let ledger_y = if compact { top_safe + 140.0 } else { top_safe + 50.0 };
+            let ledger_w = if compact { (screen.width() - 28.0).min(380.0) } else { 338.0 };
             let r = egui::Area::new(egui::Id::new("ledger_sheet"))
-                .anchor(egui::Align2::RIGHT_TOP, [-14.0, ledger_y])
+                .anchor(
+                    if compact { egui::Align2::CENTER_TOP } else { egui::Align2::RIGHT_TOP },
+                    [if compact { 0.0 } else { -14.0 }, ledger_y],
+                )
+                .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                    card_frame.show(ui, |ui| {
-                        ui.set_width(312.0);
+                    modal_frame.show(ui, |ui| {
+                        ui.set_width(ledger_w);
                         ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("Battle Ledger")
+                                    .strong()
+                                    .size(14.5)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Close").clicked() {
+                                    self.show_ledger = false;
+                                }
+                            });
+                        });
+                        ui.add_space(2.0);
+                        ui.horizontal_wrapped(|ui| {
                             if ui.selectable_label(self.ledger_tab == LedgerTab::Moves, "Moves").clicked() {
                                 self.ledger_tab = LedgerTab::Moves;
                             }
@@ -3986,11 +4098,6 @@ impl ChivalryApp {
                             if ui.selectable_label(self.ledger_tab == LedgerTab::Overlays, "Tactics").clicked() {
                                 self.ledger_tab = LedgerTab::Overlays;
                             }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("X").clicked() {
-                                    self.show_ledger = false;
-                                }
-                            });
                         });
                         ui.separator();
 
@@ -4300,31 +4407,36 @@ impl ChivalryApp {
             push_glass(glass, r, 24.0, 0.78, deep_tint);
         }
 
-        // 10. SETTINGS MODAL (LIQUID GLASS SHEET)
+        // 10. SETTINGS MODAL (SOLID DARK-GLASS SHEET — ZERO BLEED-THROUGH & CRISP LIGHT TYPOGRAPHY!)
         if self.show_settings {
+            let set_w = (screen.width() - 32.0).min(380.0);
             let r = egui::Area::new(egui::Id::new("settings_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
-                        ui.set_width(380.0);
+                        ui.set_width(set_w);
                         ui.horizontal(|ui| {
                             ui.label(
                                 egui::RichText::new("Chivalry Chess Settings")
                                     .strong()
-                                    .size(16.0),
+                                    .size(16.0)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("X").clicked() {
+                                if ui.button("Close").clicked() {
                                     self.show_settings = false;
                                 }
                             });
                         });
                         ui.separator();
+                        egui::ScrollArea::vertical()
+                            .max_height((screen.height() - 180.0).max(260.0))
+                            .show(ui, |ui| {
                         if let Some(rend) = &self.renderer {
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "GPU: {} ({}x MSAA | Pure Native)",
+                                    "GPU: {} ({}x MSAA | Pure Native 120Hz Cap)",
                                     rend.adapter_name, rend.msaa_samples
                                 ))
                                 .monospace()
@@ -4333,7 +4445,7 @@ impl ChivalryApp {
                             );
                         }
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new("Piece Move Animation [Y]:").strong());
+                        ui.label(egui::RichText::new("Piece Move Animation [Y]:").strong().color(egui::Color32::WHITE));
                         ui.horizontal_wrapped(|ui| {
                             for st in [
                                 MoveStyle::March,
@@ -4348,7 +4460,7 @@ impl ChivalryApp {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new("3D / 2D Realm Theme [T]:").strong());
+                        ui.label(egui::RichText::new("3D / 2D Realm Theme [T]:").strong().color(egui::Color32::WHITE));
                         ui.horizontal_wrapped(|ui| {
                             for (ti, th) in THEMES.iter().enumerate() {
                                 if ui.selectable_label(self.theme_idx == ti, th.name).clicked() {
@@ -4366,7 +4478,7 @@ impl ChivalryApp {
                                 .text("Lichess 2D Zoom"),
                         );
                         ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Native Rust AI Depth:").strong());
+                        ui.label(egui::RichText::new("Native Rust AI Depth:").strong().color(egui::Color32::WHITE));
                         ui.horizontal(|ui| {
                             for (d, lbl) in [
                                 (1, "Squire"),
@@ -4392,6 +4504,7 @@ impl ChivalryApp {
                             .size(10.5)
                             .color(egui::Color32::from_rgb(195, 206, 225)),
                         );
+                        });
                     });
                 })
                 .response
@@ -4401,20 +4514,22 @@ impl ChivalryApp {
 
         // 11. NEW GAME & LICHESS LOBBY MODAL
         if self.show_lobby {
+            let lob_w = (screen.width() - 32.0).min(400.0);
             let r = egui::Area::new(egui::Id::new("lobby_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
-                        ui.set_width(400.0);
+                        ui.set_width(lob_w);
                         ui.horizontal(|ui| {
                             ui.label(
                                 egui::RichText::new("Battle Arena & Lichess Lobby")
                                     .strong()
-                                    .size(16.0),
+                                    .size(16.0)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
                             );
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.button("X").clicked() {
+                                if ui.button("Close").clicked() {
                                     self.show_lobby = false;
                                 }
                             });
@@ -4730,7 +4845,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.6 — Pure Native 120Hz DX12/Vulkan")
+            .with_title("Chivalry Chess v5.7 — Pure Native 120Hz DX12/Vulkan")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -4738,9 +4853,11 @@ impl ApplicationHandler for ChivalryApp {
             egui::ViewportId::ROOT,
             &window,
             Some(window.scale_factor() as f32),
-            None,
+            Some(winit::window::Theme::Dark),
             None,
         );
+        // Re-lock dark glass theme after egui_winit::State::new so Android Light Mode NEVER turns headings black!
+        apply_dark_glass_theme(&self.egui_ctx);
         let renderer = GpuRenderer::new(window.clone());
         self.window = Some(window);
         self.renderer = Some(renderer);

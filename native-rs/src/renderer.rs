@@ -243,11 +243,8 @@ impl GpuRenderer {
             .find(|f| f.is_srgb())
             .unwrap_or(caps.formats[0]);
 
-        let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
-            wgpu::PresentMode::Mailbox
-        } else {
-            wgpu::PresentMode::Fifo
-        };
+        // Strictly VSync-locked Fifo caps presentation at display refresh (120Hz on Y700, 60/120/144Hz on PC) — no 200 FPS battery burn!
+        let present_mode = wgpu::PresentMode::Fifo;
 
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1107,9 +1104,9 @@ impl GpuRenderer {
         wgpu::BindGroup,
         wgpu::BindGroup,
     ) {
-        // On high-DPI Android screens (>1200px wide), render 3D/HD-2D scene at 0.78x (~1250x2000 QHD) for locked 90-120 FPS while UI & Liquid Glass composite at 100% native resolution!
+        // On high-DPI Android screens (>1400px), render 3D/HD-2D scene at 0.65x (~1040x1664 >1080p) for locked 115-120 FPS while UI & Liquid Glass composite at 100% native resolution!
         let (sw, sh) = if cfg!(target_os = "android") && width.max(height) > 1400 {
-            (((width as f32 * 0.78) as u32).max(1), ((height as f32 * 0.78) as u32).max(1))
+            (((width as f32 * 0.65) as u32).max(1), ((height as f32 * 0.65) as u32).max(1))
         } else {
             (width, height)
         };
@@ -1154,9 +1151,10 @@ impl GpuRenderer {
         });
         let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
-        // Quarter-resolution frosted glass blur targets: creamier Apple frost AND 4x faster on mobile GPUs!
-        let bw = (width / 4).max(1);
-        let bh = (height / 4).max(1);
+        // Low-res frosted glass blur targets: 1/6 res single-pass on Android (saves a full Vulkan pass!), 1/4 res 2-pass on Desktop PC!
+        let blur_div = if cfg!(target_os = "android") { 6 } else { 4 };
+        let bw = (width / blur_div).max(1);
+        let bh = (height / blur_div).max(1);
         let mk_blur = |lbl| {
             let t = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(lbl),
@@ -1200,11 +1198,16 @@ impl GpuRenderer {
                 wgpu::BindGroupEntry { binding: 2, resource: blit_buf.as_entire_binding() },
             ],
         });
+        let glass_blur_view = if cfg!(target_os = "android") {
+            &blur_a_view
+        } else {
+            &blur_b_view
+        };
         let glass_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("glass_bg"),
             layout: glass_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&blur_b_view) },
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(glass_blur_view) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(linear_sampler) },
                 wgpu::BindGroupEntry { binding: 2, resource: screen_info_buf.as_entire_binding() },
             ],
@@ -1226,7 +1229,7 @@ impl GpuRenderer {
             0,
             bytemuck::bytes_of(&BlurUniform {
                 texel_size: [1.0 / width as f32, 1.0 / height as f32],
-                offset: 1.85,
+                offset: if cfg!(target_os = "android") { 2.65 } else { 1.85 },
                 mode: 0.0,
             }),
         );
@@ -1416,7 +1419,7 @@ impl GpuRenderer {
                     view: &self.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
-                        store: wgpu::StoreOp::Store,
+                        store: wgpu::StoreOp::Discard,
                     }),
                     stencil_ops: None,
                 }),
@@ -1526,7 +1529,7 @@ impl GpuRenderer {
             }
         }
 
-        // PASS 3A & 3B: 2-Pass GPU Kawase Frosted Glass Blur for True Apple Liquid Glass!
+        // PASS 3: GPU Kawase Frosted Glass Blur (Single-pass 1/6 res on Android TBDR, Dual-pass 1/4 res on PC; Clear avoids GMEM unresolve!)
         if glass_cnt > 0 {
             {
                 let mut bp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1534,7 +1537,7 @@ impl GpuRenderer {
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.blur_a_view,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
@@ -1543,13 +1546,13 @@ impl GpuRenderer {
                 bp.set_bind_group(0, &self.blur_bg_1, &[]);
                 bp.draw(0..3, 0..1);
             }
-            {
+            if !cfg!(target_os = "android") {
                 let mut bp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("blur_pass_2"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &self.blur_b_view,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
@@ -1566,7 +1569,7 @@ impl GpuRenderer {
         }
         self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
 
-        // PASS 4: Final Swapchain Pass = Scene Blit + True Optical Apple Liquid Glass Capsules + Razor-Sharp egui Text/Icons!
+        // PASS 4: Final Swapchain Pass (LoadOp::Clear avoids 16MB GMEM tile unresolve on Adreno 650!)
         {
             let mut fp = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1574,7 +1577,7 @@ impl GpuRenderer {
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &surface_view,
                         resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                     })],
                     depth_stencil_attachment: None,
                     ..Default::default()
