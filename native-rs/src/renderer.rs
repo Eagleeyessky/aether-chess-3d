@@ -28,7 +28,8 @@ pub struct CameraUniform {
     pub sky_top: [f32; 4],
     pub sky_mid: [f32; 4],
     pub fog_col: [f32; 4],
-    pub params: [f32; 4], // x=time, y=mode(0=3D,1=HD2D,2=Lichess), z=aspect, w=theme_id
+    pub params: [f32; 4],   // x=time, y=mode(0=3D,1=HD2D,2=Lichess), z=aspect, w=theme_id
+    pub occ_mask: [u32; 4], // x=lo32 squares, y=hi32 squares (64-bit real-time board contact AO mask!)
 }
 
 #[repr(C)]
@@ -189,9 +190,11 @@ pub struct GpuRenderer {
     vfx_orb_mesh: GpuMesh,
     vfx_square_mesh: GpuMesh,
 
-    // Dynamic instance scratch buffers
+    // Dynamic instance scratch buffers (zero per-frame heap allocations!)
     inst_buf: wgpu::Buffer,
     glass_inst_buf: wgpu::Buffer,
+    all_inst_scratch: Vec<InstanceRaw>,
+    all_sprites_scratch: Vec<SpriteInstance>,
 
     // egui wgpu renderer
     pub egui_renderer: egui_wgpu::Renderer,
@@ -280,6 +283,7 @@ impl GpuRenderer {
             sky_mid: [0.58, 0.66, 0.78, 1.0],
             fog_col: [0.34, 0.45, 0.62, 0.0082],
             params: [0.0, 0.0, 1.6, 0.0],
+            occ_mask: [0, 0, 0, 0],
         };
         let cam_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cam_uniform"),
@@ -1074,6 +1078,8 @@ impl GpuRenderer {
             vfx_square_mesh,
             inst_buf,
             glass_inst_buf,
+            all_inst_scratch: Vec::with_capacity(512),
+            all_sprites_scratch: Vec::with_capacity(256),
             egui_renderer,
             shadow_initialized: false,
         }
@@ -1275,38 +1281,38 @@ impl GpuRenderer {
         egui_textures_delta: &egui::TexturesDelta,
         screen_desc: &egui_wgpu::ScreenDescriptor,
     ) -> Result<(), wgpu::SurfaceError> {
-        // Pack all dynamic instances into one contiguous upload slice (1 single write_buffer call!)
-        let mut all_inst: Vec<InstanceRaw> = Vec::with_capacity(256);
-        let off_lt = all_inst.len() as u32;
-        all_inst.extend_from_slice(&lists.light_tiles);
+        // Pack all dynamic instances into pre-allocated scratch slice (ZERO per-frame heap allocations!)
+        self.all_inst_scratch.clear();
+        let off_lt = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.light_tiles);
         let cnt_lt = lists.light_tiles.len() as u32;
 
-        let off_dt = all_inst.len() as u32;
-        all_inst.extend_from_slice(&lists.dark_tiles);
+        let off_dt = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.dark_tiles);
         let cnt_dt = lists.dark_tiles.len() as u32;
 
         let mut piece_ranges = [(0u32, 0u32); 12];
         for (i, bucket) in lists.pieces.iter().enumerate() {
-            let off = all_inst.len() as u32;
-            all_inst.extend_from_slice(bucket);
+            let off = self.all_inst_scratch.len() as u32;
+            self.all_inst_scratch.extend_from_slice(bucket);
             piece_ranges[i] = (off, bucket.len() as u32);
         }
 
-        let off_rings = all_inst.len() as u32;
-        all_inst.extend_from_slice(&lists.vfx_rings);
+        let off_rings = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.vfx_rings);
         let cnt_rings = lists.vfx_rings.len() as u32;
 
-        let off_orbs = all_inst.len() as u32;
-        all_inst.extend_from_slice(&lists.vfx_orbs);
+        let off_orbs = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.vfx_orbs);
         let cnt_orbs = lists.vfx_orbs.len() as u32;
 
-        let off_sqs = all_inst.len() as u32;
-        all_inst.extend_from_slice(&lists.vfx_squares);
+        let off_sqs = self.all_inst_scratch.len() as u32;
+        self.all_inst_scratch.extend_from_slice(&lists.vfx_squares);
         let cnt_sqs = lists.vfx_squares.len() as u32;
 
-        if !all_inst.is_empty() {
-            let cap_count = all_inst.len().min(1024);
-            self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&all_inst[..cap_count]));
+        if !self.all_inst_scratch.is_empty() {
+            let cap_count = self.all_inst_scratch.len().min(1024);
+            self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&self.all_inst_scratch[..cap_count]));
         }
 
         let glass_cnt = lists.glass_panels.len().min(64);
@@ -1331,17 +1337,17 @@ impl GpuRenderer {
                 mode: 0.0,
             }),
         );
-        // Pack HD-2D ground shadows + upright pixel-art sprites into one buffer upload!
-        let mut all_sprites: Vec<SpriteInstance> = Vec::with_capacity(lists.hd2d_shadows.len() + lists.hd2d_sprites.len());
+        // Pack HD-2D ground shadows + upright pixel-art sprites into pre-allocated scratch buffer!
+        self.all_sprites_scratch.clear();
         let off_sh = 0u32;
-        all_sprites.extend_from_slice(&lists.hd2d_shadows);
+        self.all_sprites_scratch.extend_from_slice(&lists.hd2d_shadows);
         let cnt_sh = lists.hd2d_shadows.len() as u32;
-        let off_sp = all_sprites.len() as u32;
-        all_sprites.extend_from_slice(&lists.hd2d_sprites);
+        let off_sp = self.all_sprites_scratch.len() as u32;
+        self.all_sprites_scratch.extend_from_slice(&lists.hd2d_sprites);
         let cnt_sp = lists.hd2d_sprites.len() as u32;
-        if !all_sprites.is_empty() {
-            let cap = all_sprites.len().min(512);
-            self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&all_sprites[..cap]));
+        if !self.all_sprites_scratch.is_empty() {
+            let cap = self.all_sprites_scratch.len().min(512);
+            self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&self.all_sprites_scratch[..cap]));
         }
         self.queue.write_buffer(
             &self.screen_info_buf,
@@ -1426,10 +1432,12 @@ impl GpuRenderer {
                 ..Default::default()
             });
 
-            // 2a. Sky Dome
-            rp.set_pipeline(&self.sky_pipeline);
-            rp.set_bind_group(0, &self.cam_bg, &[]);
-            rp.draw(0..3, 0..1);
+            // 2a. Sky Dome first ONLY for HD-2D & Lichess 2D (In 3D mode we draw Front-to-Back and Sky LAST for huge Early-Z speedup!)
+            if !lists.show_3d_board || lists.hd2d_mode {
+                rp.set_pipeline(&self.sky_pipeline);
+                rp.set_bind_group(0, &self.cam_bg, &[]);
+                rp.draw(0..3, 0..1);
+            }
 
             // 2b. Either True Songs-of-Conquest HD-2D Pixel-Art Diorama OR Full 4K 3D Sunlit Siege Valley!
             if lists.show_3d_board && lists.hd2d_mode {
@@ -1476,17 +1484,21 @@ impl GpuRenderer {
                     rp.draw(0..6, off_sp..(off_sp + cnt_sp).min(512));
                 }
             } else if lists.show_3d_board {
+                // FRONT-TO-BACK EARLY-Z DRAW ORDER (Pieces -> 64 Tiles -> World -> Sky LAST!)
+                // Hardware Early-Z rejects 100% of occluded world & sky pixels behind the board & warriors!
                 rp.set_pipeline(&self.pbr_pipeline);
                 rp.set_bind_group(0, &self.pbr_bg, &[]);
-
-                if lists.show_world {
-                    rp.set_vertex_buffer(0, self.world_mesh.vbuf.slice(..));
-                    rp.set_vertex_buffer(1, self.world_inst_buf.slice(..));
-                    rp.set_index_buffer(self.world_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.world_mesh.index_count, 0, 0..1);
-                }
-
                 rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+
+                for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
+                    if *cnt == 0 {
+                        continue;
+                    }
+                    let mesh = &self.piece_meshes[i];
+                    rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                    rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
+                }
                 if cnt_lt > 0 {
                     rp.set_vertex_buffer(0, self.light_tile_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.light_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
@@ -1497,15 +1509,17 @@ impl GpuRenderer {
                     rp.set_index_buffer(self.dark_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                     rp.draw_indexed(0..self.dark_tile_mesh.index_count, 0, off_dt..(off_dt + cnt_dt));
                 }
-                for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
-                    if *cnt == 0 {
-                        continue;
-                    }
-                    let mesh = &self.piece_meshes[i];
-                    rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
-                    rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
+                if lists.show_world {
+                    rp.set_vertex_buffer(0, self.world_mesh.vbuf.slice(..));
+                    rp.set_vertex_buffer(1, self.world_inst_buf.slice(..));
+                    rp.set_index_buffer(self.world_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.world_mesh.index_count, 0, 0..1);
                 }
+
+                // Sky Dome drawn AFTER opaque 3D geometry (z = 0.9999) — skips 80-90% of cloud/sun pixels via Early-Z!
+                rp.set_pipeline(&self.sky_pipeline);
+                rp.set_bind_group(0, &self.cam_bg, &[]);
+                rp.draw(0..3, 0..1);
 
                 // 2c. Additive Tactical Overlays & Combat VFX
                 rp.set_pipeline(&self.vfx_pipeline);

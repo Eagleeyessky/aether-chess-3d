@@ -19,6 +19,7 @@ struct CameraUniform {
     sky_mid: vec4<f32>,
     fog_col: vec4<f32>, // xyz = color, w = density
     params: vec4<f32>,  // x = time, y = mode (0=3D,1=HD2D,2=Lichess), z = aspect, w = theme_id
+    occ_mask: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -150,6 +151,7 @@ struct CameraUniform {
     sky_mid: vec4<f32>,
     fog_col: vec4<f32>,
     params: vec4<f32>,
+    occ_mask: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -188,6 +190,7 @@ struct CameraUniform {
     sky_mid: vec4<f32>,
     fog_col: vec4<f32>,
     params: vec4<f32>, // x = time, y = mode (0=3D,1=HD2D,2=Lichess), z = aspect, w = theme_id
+    occ_mask: vec4<u32>,
 };
 
 @group(0) @binding(0) var<uniform> u: CameraUniform;
@@ -224,7 +227,7 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
     let model = mat4x4<f32>(inst.m0, inst.m1, inst.m2, inst.m3);
     var local_pos = v.pos;
     var local_norm = v.normal;
-    let mat_kind = round(v.color.a);
+    let mat_kind = floor(v.color.a + 0.001);
 
     // REAL-TIME MULTI-OCTAVE GPU WIND CLOTH PHYSICS FOR AGATHA & MASON CLOAKS & BANNERS!
     if (mat_kind == 1.0 || mat_kind == 2.0) {
@@ -322,7 +325,9 @@ fn sample_env_ibl(R: vec3<f32>, rough: f32) -> vec3<f32> {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let mat_kind = round(in.color.a);
+    let mat_kind = floor(in.color.a + 0.001);
+    let v_ao_raw = fract(in.color.a);
+    let baked_ao = select(clamp(v_ao_raw, 0.24, 1.0), 1.0, v_ao_raw < 0.05);
     let N = normalize(in.world_normal);
     let V = normalize(u.cam_pos.xyz - in.world_pos);
     let L = normalize(u.sun_dir.xyz);
@@ -332,64 +337,66 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     var metalness = 0.14;
     var roughness = 0.58;
     var emissive = vec3<f32>(0.0);
+    var extra_ao = 1.0;
 
-    // 1 = AGATHA KNIGHTS CLOAK / BANNER (Royal Cobalt Blue + Woven Linen + Golden Cross + Triple Gold Hem!)
+    // 1 = AGATHA KNIGHTS CLOAK / BANNER (Radiant Royal Cobalt Blue + Woven Linen + Bright Gold Cross & Hem!)
     if (mat_kind == 1.0) {
         let uvc = in.uv;
-        var srgb_c = mix(vec3<f32>(0.05, 0.21, 0.60), vec3<f32>(0.14, 0.42, 0.88), uvc.y);
+        var srgb_c = mix(vec3<f32>(0.04, 0.24, 0.72), vec3<f32>(0.14, 0.48, 0.96), uvc.y);
         let weave = sin(uvc.x * 95.0) * sin(uvc.y * 95.0) * 0.025;
         srgb_c += vec3<f32>(weave);
         let cx = abs(uvc.x - 0.5);
         let cy = abs(uvc.y - 0.56);
-        if ((cx < 0.058 && cy < 0.25) || (cx < 0.21 && abs(uvc.y - 0.62) < 0.058)) {
-            srgb_c = vec3<f32>(0.98, 0.80, 0.28);
+        if ((cx < 0.062 && cy < 0.26) || (cx < 0.22 && abs(uvc.y - 0.62) < 0.062)) {
+            srgb_c = vec3<f32>(1.0, 0.84, 0.30);
             metalness = 0.82; roughness = 0.24;
         }
-        if (uvc.y < 0.10 || uvc.x < 0.06 || uvc.x > 0.94) {
-            srgb_c = vec3<f32>(0.96, 0.76, 0.24);
+        if (uvc.y < 0.11 || uvc.x < 0.065 || uvc.x > 0.935) {
+            srgb_c = vec3<f32>(0.98, 0.80, 0.26);
             metalness = 0.78; roughness = 0.26;
         }
         albedo = srgb_to_lin(srgb_c);
     }
-    // 2 = MASON ORDER CLOAK / BANNER (Blood-Crimson + Obsidian Flanks + Bronze War-Eagle Chevron!)
+    // 2 = MASON ORDER CLOAK / BANNER (Vivid Blood-Crimson + Jet Obsidian Flanks + Burnished Copper War-Chevron!)
     else if (mat_kind == 2.0) {
         let uvc = in.uv;
-        var srgb_c = mix(vec3<f32>(0.44, 0.04, 0.06), vec3<f32>(0.80, 0.09, 0.13), uvc.y);
-        if (uvc.x < 0.13 || uvc.x > 0.87 || uvc.y < 0.11) {
-            srgb_c = vec3<f32>(0.06, 0.07, 0.09);
+        var srgb_c = mix(vec3<f32>(0.54, 0.03, 0.05), vec3<f32>(0.90, 0.09, 0.12), uvc.y);
+        if (uvc.x < 0.14 || uvc.x > 0.86 || uvc.y < 0.11) {
+            srgb_c = vec3<f32>(0.04, 0.045, 0.06);
         }
         let dx = abs(uvc.x - 0.5);
         let wing = abs((uvc.y - 0.56) - dx * 0.45);
-        if (dx < 0.28 && wing < 0.075) {
-            srgb_c = vec3<f32>(0.07, 0.08, 0.10);
+        if (dx < 0.29 && wing < 0.075) {
+            srgb_c = vec3<f32>(0.05, 0.055, 0.07);
         }
-        if ((dx < 0.28 && abs(wing - 0.08) < 0.024) || abs(uvc.y - 0.12) < 0.026) {
-            srgb_c = vec3<f32>(0.90, 0.54, 0.18);
+        if ((dx < 0.29 && abs(wing - 0.08) < 0.025) || abs(uvc.y - 0.12) < 0.026) {
+            srgb_c = vec3<f32>(0.95, 0.50, 0.16);
             metalness = 0.82; roughness = 0.24;
         }
         albedo = srgb_to_lin(srgb_c);
     }
-    // 3 = BRUSHED FORGED PLATE ARMOR (Pure Physical IBL + Fresnel — ZERO Diagonal Stripe Artifacts!)
+    // 3 = BRUSHED FORGED PLATE ARMOR (High-Contrast: Mirror-Bright Silver for White vs Deep Blackened Iron for Black!)
     else if (mat_kind == 3.0) {
-        metalness = 0.90;
-        roughness = 0.22;
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
-        let rim_c = select(vec3<f32>(0.90, 0.26, 0.20), vec3<f32>(0.38, 0.72, 1.0), in.tint.a < 0.5);
-        emissive += rim_c * fres * 0.26;
+        let is_white_piece = in.tint.a < 0.5;
+        metalness = select(0.76, 0.88, is_white_piece);
+        roughness = select(0.28, 0.19, is_white_piece);
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.8);
+        let rim_c = select(vec3<f32>(0.95, 0.24, 0.16), vec3<f32>(0.42, 0.78, 1.0), is_white_piece);
+        emissive += rim_c * fres * select(0.28, 0.24, is_white_piece);
     }
     // 4 = POLISHED ROYAL GOLD / WAR-BRONZE TRIM (Pure Physical IBL — ZERO Diagonal Artifacts!)
     else if (mat_kind == 4.0) {
         metalness = 0.92;
-        roughness = 0.20;
-        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.2);
-        emissive += vec3<f32>(1.0, 0.78, 0.34) * fres * 0.20;
+        roughness = 0.19;
+        let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
+        emissive += vec3<f32>(1.0, 0.78, 0.34) * fres * 0.22;
     }
     // 5 = RADIANT EMISSIVE CORE / FIRE / LANTERN / WINDOW
     else if (mat_kind == 5.0) {
         let pulse = 0.88 + 0.16 * sin(t * 7.5 + in.world_pos.x * 2.1 + in.world_pos.z * 1.7);
         return vec4<f32>(srgb_to_lin(in.color.rgb) * (2.35 * pulse), 1.0);
     }
-    // 6 & 7 = ULTRA-DETAILED FAST ANALYTIC MARBLE + KINTSUGI + TRIPLE BRASS FILIGREE + 8-POINT COMPASS TILES!
+    // 6 & 7 = ULTRA-CRISP TOURNAMENT MARBLE + REAL-TIME PIECE CONTACT AO + GROUT & RIM AO!
     else if (mat_kind == 6.0 || mat_kind == 7.0) {
         let is_light = mat_kind == 6.0;
         let uvt = fract(in.uv);
@@ -399,11 +406,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let w2 = sin(mp.y * 2.3 - sin(mp.x * 2.1 + w1) * 1.4);
         let n2 = (w1 * 0.5 + w2 * 0.5) * 0.5 + 0.5;
         let vein = pow(1.0 - abs(sin((mp.x + mp.y * 0.8 + n2 * 2.2) * 2.5)), 12.0);
-        let base_s = select(vec3<f32>(0.13, 0.18, 0.30), vec3<f32>(0.89, 0.84, 0.74), is_light);
-        let var_s  = select(vec3<f32>(0.24, 0.33, 0.50), vec3<f32>(0.77, 0.71, 0.58), is_light);
-        var tile_s = mix(base_s, var_s, n2 * 0.55) * in.tint.rgb;
-        let gold_s = vec3<f32>(0.94, 0.76, 0.32);
-        tile_s = mix(tile_s, gold_s, vein * 0.36);
+        // Warm Sunlit Cream-Travertine vs Deep Royal Emerald-Slate so BOTH White & Black pieces pop with 10/10 clarity!
+        let base_s = select(vec3<f32>(0.13, 0.23, 0.28), vec3<f32>(0.92, 0.86, 0.74), is_light);
+        let var_s  = select(vec3<f32>(0.21, 0.34, 0.40), vec3<f32>(0.80, 0.73, 0.59), is_light);
+        var tile_s = mix(base_s, var_s, n2 * 0.52) * in.tint.rgb;
+        let gold_s = vec3<f32>(0.96, 0.78, 0.34);
+        tile_s = mix(tile_s, gold_s, vein * 0.34);
 
         let ex = min(uvt.x, 1.0 - uvt.x);
         let ey = min(uvt.y, 1.0 - uvt.y);
@@ -417,39 +425,51 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let corner_d = length(vec2<f32>(ex, ey) - vec2<f32>(0.088, 0.088));
         let rosette = step(corner_d, 0.024);
         let filigree = clamp(f1 + f2 * 0.55 + ring * 0.5 + diam * 0.45 + rosette * 0.75, 0.0, 1.0);
-        tile_s = mix(tile_s, gold_s, filigree * select(0.60, 0.48, is_light));
+        tile_s = mix(tile_s, gold_s, filigree * select(0.56, 0.44, is_light));
         albedo = srgb_to_lin(tile_s);
-        metalness = mix(select(0.32, 0.08, is_light), 0.90, filigree);
-        roughness = mix(select(0.22, 0.28, is_light), 0.16, filigree);
+        metalness = mix(select(0.28, 0.06, is_light), 0.88, filigree);
+        roughness = mix(select(0.24, 0.30, is_light), 0.16, filigree);
+
+        // REAL-TIME 64-BIT PIECE CONTACT AMBIENT OCCLUSION + TILE GROUT AO + BORDER RIM AO (ZERO EXTRA DRAW CALLS!)
+        let sq_f = clamp(i32(floor(in.world_pos.x + 4.0)), 0, 7);
+        let sq_r = clamp(i32(floor(4.0 - in.world_pos.z)), 0, 7);
+        let sq_idx = u32(sq_r * 8 + sq_f);
+        let occ_word = select(u.occ_mask.y, u.occ_mask.x, sq_idx < 32u);
+        let is_occ = ((occ_word >> (sq_idx & 31u)) & 1u) != 0u;
+        let piece_ao = select(1.0, mix(0.32, 1.0, smoothstep(0.20, 0.50, cdist)), is_occ);
+        let grout_ao = mix(0.76, 1.0, smoothstep(0.0, 0.052, e));
+        let edge_rim = max(abs(in.world_pos.x), abs(in.world_pos.z));
+        let frame_ao = mix(0.78, 1.0, smoothstep(4.02, 3.68, edge_rim));
+        extra_ao = piece_ao * grout_ao * frame_ao;
     }
-    // 8 = GILDED SUNLIT COUNCIL PLAZA MOSAIC FLOOR!
+    // 8 = GILDED SUNLIT SANDSTONE COUNCIL PLAZA MOSAIC FLOOR (Warm Golden-Hour Stone!)
     else if (mat_kind == 8.0) {
         let r = length(in.world_pos.xz);
         let ang = atan2(in.world_pos.z, in.world_pos.x);
         let ring_idx = floor(r * 0.65);
         let checker = fract((ring_idx + floor(ang * 5.09)) * 0.5) > 0.25;
-        let tex_n = (sin(in.world_pos.x * 3.1) * cos(in.world_pos.z * 2.9)) * 0.05;
-        var p_s = select(vec3<f32>(0.44, 0.41, 0.36), vec3<f32>(0.58, 0.54, 0.47), checker) + vec3<f32>(tex_n);
+        let tex_n = (sin(in.world_pos.x * 3.1) * cos(in.world_pos.z * 2.9)) * 0.045;
+        var p_s = select(vec3<f32>(0.50, 0.44, 0.35), vec3<f32>(0.66, 0.59, 0.48), checker) + vec3<f32>(tex_n);
         let gold_ring = step(abs(r - 11.2), 0.16) + step(abs(r - 8.2), 0.12) + step(abs(r - 5.9), 0.08);
         let ray = step(abs(sin(ang * 8.0)), 0.06) * step(5.8, r) * step(r, 11.4);
         let g = clamp(gold_ring + ray * 0.7, 0.0, 1.0);
-        p_s = mix(p_s, vec3<f32>(0.94, 0.76, 0.34), g);
+        p_s = mix(p_s, vec3<f32>(0.96, 0.78, 0.34), g);
         albedo = srgb_to_lin(p_s);
         metalness = g * 0.84;
-        roughness = mix(0.62, 0.20, g);
+        roughness = mix(0.60, 0.20, g);
     }
-    // 9 = SHIMMERING SUNLIT SAPPHIRE RIVER MOAT WATER!
+    // 9 = SHIMMERING CRYSTAL TURQUOISE-SAPPHIRE RIVER MOAT WATER (Fast Analytic Waves!)
     else if (mat_kind == 9.0) {
         let wp = in.world_pos.xz * 1.4;
         let wv = sin(wp.x * 2.8 + t * 2.2) * cos(wp.y * 2.5 - t * 1.8) * 0.5 + 0.5;
-        let rip = vnoise(wp * 1.8 + vec2<f32>(t * 0.55, -t * 0.42));
-        albedo = srgb_to_lin(mix(vec3<f32>(0.08, 0.34, 0.56), vec3<f32>(0.24, 0.62, 0.84), wv * 0.6 + rip * 0.4));
+        let rip = sin(wp.x * 4.7 - wp.y * 3.9 + t * 1.6) * 0.5 + 0.5;
+        albedo = srgb_to_lin(mix(vec3<f32>(0.05, 0.34, 0.56), vec3<f32>(0.18, 0.66, 0.84), wv * 0.6 + rip * 0.4));
         metalness = 0.72;
         roughness = 0.12;
         let spec_glint = pow(max(0.0, sin(wp.x * 5.2 + t * 3.1) * cos(wp.y * 4.8 + t * 2.4)), 9.0);
-        emissive += vec3<f32>(1.0, 0.90, 0.62) * spec_glint * 0.78;
+        emissive += vec3<f32>(1.0, 0.90, 0.62) * spec_glint * 0.82;
     }
-    // 10 = CHISELED MEDIEVAL ASHLAR STONE MASONRY (Castle Keeps, Towers, Bridges & Battlements!)
+    // 10 = CHISELED MEDIEVAL ASHLAR STONE MASONRY (Fast Analytic Mortar + Warm Limestone Variation!)
     else if (mat_kind == 10.0) {
         let sp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 1.35;
         let row = floor(sp.y);
@@ -457,41 +477,40 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let bx = fract(sp.x * 0.55 + row_off);
         let by = fract(sp.y);
         let mortar = step(bx, 0.055) + step(0.945, bx) + step(by, 0.08) + step(0.92, by);
-        let block_id = hash2(vec2<f32>(floor(sp.x * 0.55 + row_off), row));
-        let grain = vnoise(sp * 3.8);
-        let block_var = 0.82 + block_id * 0.24 + (grain - 0.5) * 0.14;
-        albedo = albedo * block_var * select(1.0, 0.52, mortar > 0.5);
+        let block_id = fract(sin(floor(sp.x * 0.55 + row_off) * 12.9898 + row * 78.233) * 43758.5453);
+        let grain = sin(sp.x * 7.5) * cos(sp.y * 6.8) * 0.06;
+        let block_var = 0.84 + block_id * 0.22 + grain;
+        albedo = albedo * block_var * select(1.0, 0.50, mortar > 0.5);
         metalness = 0.05;
-        roughness = 0.78;
+        roughness = 0.76;
     }
-    // 11 = LUSH SUNLIT HIGHLAND MEADOW TERRAIN (Multi-Octave Grass Patches + Wildflower Flecks!)
+    // 11 = LUSH SUNLIT HIGHLAND MEADOW TERRAIN (Fast Analytic Grass Patches + Golden Sunflowers!)
     else if (mat_kind == 11.0) {
         let gp = in.world_pos.xz * 0.24;
-        let n1 = vnoise(gp);
-        let n2 = vnoise(gp * 3.6 + 2.7);
-        let patch_col = mix(vec3<f32>(0.18, 0.31, 0.17), vec3<f32>(0.34, 0.50, 0.25), n1 * 0.65 + n2 * 0.35);
-        let flower = step(0.91, hash2(floor(in.world_pos.xz * 1.4)));
-        let meadow_s = mix(patch_col, vec3<f32>(0.92, 0.84, 0.42), flower * 0.45);
+        let n1 = sin(gp.x * 2.1 + cos(gp.y * 1.9)) * 0.5 + 0.5;
+        let n2 = cos(gp.y * 3.7 - sin(gp.x * 3.3)) * 0.5 + 0.5;
+        let patch_col = mix(vec3<f32>(0.16, 0.34, 0.14), vec3<f32>(0.36, 0.56, 0.22), n1 * 0.65 + n2 * 0.35);
+        let flower = step(0.92, fract(sin(dot(floor(in.world_pos.xz * 1.4), vec2<f32>(12.9898, 78.233))) * 43758.5453));
+        let meadow_s = mix(patch_col, vec3<f32>(0.96, 0.86, 0.36), flower * 0.45);
         albedo = srgb_to_lin(meadow_s);
         metalness = 0.02;
         roughness = 0.88;
     }
-    // 12 = STRATIFIED ALPINE GRANITE CLIFFS (Layered Rock Strata + Natural Snowline Transition!)
+    // 12 = STRATIFIED ALPINE GRANITE CLIFFS (Fast Analytic Rock Strata + Sunlit Snowline!)
     else if (mat_kind == 12.0) {
-        let rp = vec2<f32>(in.world_pos.x * 0.22 + in.world_pos.z * 0.22, in.world_pos.y * 0.55);
-        let strata = sin(in.world_pos.y * 1.8 + vnoise(rp) * 3.0) * 0.5 + 0.5;
-        let crag = vnoise(rp * 3.2);
-        var rock_s = mix(vec3<f32>(0.28, 0.29, 0.34), vec3<f32>(0.54, 0.50, 0.46), strata * 0.55 + crag * 0.45);
-        let snow_f = smoothstep(5.5, 9.8, in.world_pos.y + (crag - 0.5) * 2.2) * smoothstep(0.25, 0.65, N.y);
-        rock_s = mix(rock_s, vec3<f32>(0.92, 0.95, 0.99), snow_f);
+        let strata = sin(in.world_pos.y * 1.8 + sin(in.world_pos.x * 0.4 + in.world_pos.z * 0.35) * 1.8) * 0.5 + 0.5;
+        let crag = cos(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.5 + 0.5;
+        var rock_s = mix(vec3<f32>(0.26, 0.28, 0.35), vec3<f32>(0.58, 0.52, 0.45), strata * 0.55 + crag * 0.45);
+        let snow_f = smoothstep(5.5, 9.6, in.world_pos.y + (crag - 0.5) * 2.2) * smoothstep(0.25, 0.65, N.y);
+        rock_s = mix(rock_s, vec3<f32>(0.95, 0.97, 1.0), snow_f);
         albedo = srgb_to_lin(rock_s);
         metalness = 0.06;
-        roughness = 0.84;
+        roughness = 0.82;
     }
-    // 13 = CARVED DARK OAK WOOD TIMBER (Siege Trebuchets, Palisades, Halberd Shafts & Watermill!)
+    // 13 = CARVED DARK OAK WOOD TIMBER (Fast Analytic Wood Grain!)
     else if (mat_kind == 13.0) {
         let wp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 7.5;
-        let streak = sin(wp.y * 2.2 + vnoise(wp * 0.5) * 4.0) * 0.5 + 0.5;
+        let streak = sin(wp.y * 2.2 + sin(wp.x * 1.4) * 2.4) * 0.5 + 0.5;
         albedo *= (0.76 + streak * 0.36);
         metalness = 0.04;
         roughness = 0.72;
@@ -503,51 +522,60 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let dam = sin(in.world_pos.y * 30.0 + in.world_pos.x * 14.0) * 0.5 + 0.5;
         albedo *= (0.88 + dam * 0.18);
         let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 2.6);
-        emissive += vec3<f32>(0.78, 0.90, 1.0) * fres * 0.32;
+        emissive += vec3<f32>(0.78, 0.90, 1.0) * fres * 0.34;
     }
 
-    // Calibrated Cinematic Linear PBR Sun + Analytical IBL Reflections + Grounding Contact AO + 4-Tap PCF Shadows!
+    // Calibrated Cinematic Linear PBR Sun + Analytical IBL + Multi-Layer Ambient Occlusion + 4-Tap PCF Shadows!
     let H = normalize(L + V);
     let R = reflect(-V, N);
     let ndotl = max(dot(N, L), 0.0);
     let ndoth = max(dot(N, H), 0.0);
     let ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-    let shadow = mix(0.26, 1.0, sample_shadow(in.light_pos));
+    let shadow = mix(0.24, 1.0, sample_shadow(in.light_pos));
 
     let on_board = step(abs(in.world_pos.x), 4.2) * step(abs(in.world_pos.z), 4.2);
-    let contact_ao = mix(1.0, mix(0.72, 1.0, smoothstep(0.03, 0.30, in.world_pos.y)), on_board * step(0.035, in.world_pos.y));
+    let piece_base_ao = mix(1.0, mix(0.66, 1.0, smoothstep(0.03, 0.32, in.world_pos.y)), on_board * step(0.035, in.world_pos.y));
+    let total_ao = clamp(baked_ao * extra_ao * piece_base_ao, 0.18, 1.0);
 
-    let sun_col = vec3<f32>(1.0, 0.91, 0.74) * 1.82;
-    let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.42;
-    let hemi_gnd = vec3<f32>(0.10, 0.13, 0.09) * 0.45;
+    // Rich Warm Golden-Hour Key Sun + Cool Cerulean Sky Fill + Warm Bounce Ground Fill!
+    let sun_col = vec3<f32>(1.0, 0.90, 0.72) * 1.94;
+    let hemi_sky = srgb_to_lin(u.sky_mid.rgb) * 0.44;
+    let hemi_gnd = vec3<f32>(0.12, 0.13, 0.09) * 0.42;
     let hemi = mix(hemi_gnd, hemi_sky, N.y * 0.5 + 0.5);
 
     let rim_l = normalize(vec3<f32>(-0.68, 0.56, -0.70));
-    let rim_diff = max(dot(N, rim_l), 0.0) * 0.40;
-    let rim_col = vec3<f32>(0.38, 0.70, 1.0);
+    let rim_diff = max(dot(N, rim_l), 0.0) * 0.38;
+    let rim_col = select(vec3<f32>(0.88, 0.42, 0.34), vec3<f32>(0.42, 0.74, 1.0), in.tint.a < 0.5);
 
     let f0 = mix(vec3<f32>(0.04), albedo, metalness);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.5);
-    let env_ibl = sample_env_ibl(R, roughness) * fresnel * mix(0.20, 0.72, metalness) * (1.0 - roughness * 0.55);
+    // Cap sky IBL washout on blackened Mason iron (in.tint.a >= 0.5) so Black pieces stay deep, menacing obsidian!
+    let ibl_scale = select(mix(0.14, 0.42, metalness), mix(0.22, 0.76, metalness), in.tint.a < 0.5);
+    let env_ibl = sample_env_ibl(R, roughness) * fresnel * ibl_scale * (1.0 - roughness * 0.55);
 
     let spec_pow = mix(148.0, 10.0, roughness * roughness);
-    let spec_str = mix(0.06, 1.32, metalness);
+    let spec_str = mix(0.06, 1.38, metalness);
     let spec_tint = mix(vec3<f32>(1.0), albedo, metalness);
-    let spec = pow(ndoth, spec_pow) * spec_str * spec_tint * sun_col * shadow;
+    let spec = pow(ndoth, spec_pow) * spec_str * spec_tint * sun_col * shadow * mix(0.55, 1.0, total_ao);
 
     let diff_albedo = albedo * (1.0 - metalness * 0.62);
-    var color = (diff_albedo * (hemi + sun_col * ndotl * shadow + rim_col * rim_diff) + env_ibl) * contact_ao + spec + emissive;
+    // Physically accurate AO: deeply occludes ambient hemisphere, IBL & bounce, plus subtle crevice grounding on direct sun!
+    let amb_light = (diff_albedo * (hemi + rim_col * rim_diff) + env_ibl) * total_ao;
+    let sun_light = diff_albedo * sun_col * ndotl * shadow * mix(0.68, 1.0, total_ao);
+    var color = amb_light + sun_light + spec + emissive;
 
     // Atmospheric Sunlit Valley Distance Fog
     let dist = length(u.cam_pos.xyz - in.world_pos);
     let fog_f = 1.0 - exp(-dist * dist * u.fog_col.w * u.fog_col.w);
     let fog_lin = srgb_to_lin(u.fog_col.rgb);
-    color = mix(color, fog_lin, clamp(fog_f, 0.0, 0.68));
+    color = mix(color, fog_lin, clamp(fog_f, 0.0, 0.64));
 
-    // ACES Filmic Tone Mapping
+    // ACES Filmic Tone Mapping + Cinematic Vibrance & Micro-Contrast Grading!
     let a = color * (2.51 * color + 0.03);
     let b = color * (2.43 * color + 0.59) + 0.14;
-    let mapped = clamp(a / max(b, vec3<f32>(0.0001)), vec3<f32>(0.0), vec3<f32>(1.0));
+    var mapped = clamp(a / max(b, vec3<f32>(0.0001)), vec3<f32>(0.0), vec3<f32>(1.0));
+    let luma = dot(mapped, vec3<f32>(0.2126, 0.7152, 0.0722));
+    mapped = clamp(mix(vec3<f32>(luma), mapped, 1.15), vec3<f32>(0.0), vec3<f32>(1.0));
     return vec4<f32>(mapped, 1.0);
 }
 "#;
@@ -555,7 +583,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 pub const BLUR_WGSL: &str = r#"
 struct BlurParams {
     texel_size: vec2<f32>, // 1/w, 1/h
-    offset: f32,           // blur radius
+    offset: f32,           // blur radius (0.0 = 1-tap direct blit!)
     mode: f32,             // 0.0 = blit/blur
 };
 @group(0) @binding(0) var src_tex: texture_2d<f32>;
@@ -583,16 +611,17 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    // 9x FASTER 1-tap direct blit when copying scene to swapchain (saves 32M texture fetches/frame at 1600x2560!)
+    if (bp.offset <= 0.001) {
+        return vec4<f32>(textureSampleLevel(src_tex, src_samp, in.uv, 0.0).rgb, 1.0);
+    }
+    // Ultra-fast 5-tap Dual-Kawase Frosted Glass Blur!
     let o = bp.texel_size * bp.offset;
-    var acc = textureSampleLevel(src_tex, src_samp, in.uv, 0.0) * 0.20;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>( o.x,  o.y), 0.0) * 0.14;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(-o.x,  o.y), 0.0) * 0.14;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>( o.x, -o.y), 0.0) * 0.14;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(-o.x, -o.y), 0.0) * 0.14;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>( o.x * 1.8, 0.0), 0.0) * 0.06;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(-o.x * 1.8, 0.0), 0.0) * 0.06;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(0.0,  o.y * 1.8), 0.0) * 0.06;
-    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(0.0, -o.y * 1.8), 0.0) * 0.06;
+    var acc = textureSampleLevel(src_tex, src_samp, in.uv, 0.0) * 0.28;
+    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>( o.x,  o.y), 0.0) * 0.18;
+    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(-o.x,  o.y), 0.0) * 0.18;
+    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>( o.x, -o.y), 0.0) * 0.18;
+    acc += textureSampleLevel(src_tex, src_samp, in.uv + vec2<f32>(-o.x, -o.y), 0.0) * 0.18;
     return vec4<f32>(acc.rgb, 1.0);
 }
 "#;
@@ -730,6 +759,7 @@ struct CameraUniform {
     sky_mid: vec4<f32>,
     fog_col: vec4<f32>,
     params: vec4<f32>,
+    occ_mask: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> u: CameraUniform;
 @group(0) @binding(1) var sprite_tex: texture_2d<f32>;
@@ -803,19 +833,24 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let torch = clamp(b0 + b1 + b2 + b3, 0.0, 1.2) * flicker;
     col += col * vec3<f32>(0.36, 0.20, 0.05) * torch;
 
-    // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient + subtle twilight depth mist!
+    // Upright Pixel-Art Warriors & Keeps receive warm golden upper-sunlight gradient + grounded base-contact AO + subtle twilight depth mist!
     if (in.is_ground < 0.5) {
         let top_sun = smoothstep(0.84, 0.08, in.local_uv.y);
-        col *= mix(vec3<f32>(0.88, 0.90, 0.96), vec3<f32>(1.10, 1.05, 0.96), top_sun);
+        let base_ao = mix(0.70, 1.0, smoothstep(1.0, 0.80, in.local_uv.y));
+        col *= mix(vec3<f32>(0.88, 0.90, 0.96), vec3<f32>(1.12, 1.06, 0.96), top_sun) * base_ao;
         let board_dist = max(0.0, length(in.world_pos.xz) - 5.2);
         let mist = clamp(board_dist * 0.032, 0.0, 0.28);
         col = mix(col, vec3<f32>(0.08, 0.16, 0.16), mist);
     } else {
-        // Subtle animated water sparkle on blue-teal moat pixels in the courtyard!
+        // Subtle animated water sparkle on blue-teal moat pixels + gentle board-perimeter AO!
         let is_water = clamp((texel.b - texel.r) * 4.5, 0.0, 1.0) * step(0.14, texel.b);
         let shimmer = pow(max(0.0, sin(in.world_pos.x * 4.2 + t * 2.8) * cos(in.world_pos.z * 3.8 - t * 2.2)), 10.0);
         col += vec3<f32>(0.42, 0.88, 0.82) * is_water * shimmer * 0.48;
     }
+
+    // Subtle rich filmic vibrance boost for crisp HD-2D color clarity
+    let luma = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
+    col = max(mix(vec3<f32>(luma), col, 1.10), vec3<f32>(0.0));
 
     return vec4<f32>(col, texel.a * in.alpha);
 }
@@ -833,6 +868,7 @@ struct CameraUniform {
     sky_mid: vec4<f32>,
     fog_col: vec4<f32>,
     params: vec4<f32>,
+    occ_mask: vec4<u32>,
 };
 @group(0) @binding(0) var<uniform> u: CameraUniform;
 

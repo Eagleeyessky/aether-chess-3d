@@ -584,6 +584,87 @@ impl MeshData {
             self.indices.extend_from_slice(&[i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2]);
         }
     }
+    /// Bake true 3D geometric crevice + height + cavity Ambient Occlusion into `Vertex.color[3]`!
+    /// Encodes `mat_kind = floor(a)` and `ao = fract(a)` in `[0.22, 0.96]` so every triangle keeps exact
+    /// material ID while smoothly interpolating true baked AO across polygons at ZERO per-frame GPU cost!
+    pub fn bake_piece_ao(&mut self) {
+        let n = self.vertices.len();
+        if n == 0 {
+            return;
+        }
+        // Subsample proxy points (every 2nd vertex) for ultra-fast <8ms startup hemisphere occlusion!
+        let step = if n > 900 { 2 } else { 1 };
+        let mut pts: Vec<Vec3> = Vec::with_capacity(n / step + 1);
+        for i in (0..n).step_by(step) {
+            pts.push(Vec3::from_array(self.vertices[i].pos));
+        }
+        let rad = 0.24f32;
+        let rad_sq = rad * rad;
+        for v in &mut self.vertices {
+            let mat = v.color[3].round();
+            if mat == MAT_EMISSIVE {
+                v.color[3] = mat + 0.96;
+                continue;
+            }
+            let p = Vec3::from_array(v.pos);
+            let norm = Vec3::from_array(v.normal).normalize_or_zero();
+            let mut occ = 0.0f32;
+            for &q in &pts {
+                let d = q - p;
+                let d2 = d.length_squared();
+                if d2 > 0.0004 && d2 < rad_sq {
+                    let dist = d2.sqrt();
+                    let align = d.dot(norm) / dist;
+                    if align > 0.14 {
+                        let falloff = 1.0 - (dist / rad);
+                        occ += align * falloff * falloff;
+                    }
+                }
+            }
+            // Combine true geometric crevice occlusion + downward facing cavity + plinth grounding AO!
+            let geom_ao = (1.0 - (occ * 0.095).min(0.60)).clamp(0.38, 1.0);
+            let down_ao = 0.80 + 0.20 * (norm.y * 0.5 + 0.5);
+            let base_ao = if p.y < 0.22 {
+                0.70 + 0.30 * (p.y / 0.22).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let final_ao = (geom_ao * down_ao * base_ao).clamp(0.24, 0.96);
+            v.color[3] = mat + final_ao;
+        }
+    }
+
+    /// Bake fast architectural Ambient Occlusion into the static 3D Siege Valley world mesh!
+    pub fn bake_world_ao(&mut self) {
+        for v in &mut self.vertices {
+            let mat = v.color[3].round();
+            if mat == MAT_EMISSIVE || mat == MAT_WATER {
+                v.color[3] = mat + 0.96;
+                continue;
+            }
+            let p = Vec3::from_array(v.pos);
+            let norm = Vec3::from_array(v.normal).normalize_or_zero();
+            let r = (p.x * p.x + p.z * p.z).sqrt();
+            // Downward overhang darkening (under table lip, castle battlements, archways, pine canopies)
+            let overhang_ao = 0.64 + 0.36 * (norm.y * 0.5 + 0.5);
+            // Plaza pedestal contact shadow under the central war-table!
+            let under_table_ao = if p.y < -1.2 && p.y > -1.65 && r < 6.4 {
+                0.48 + 0.52 * ((r - 3.6) / 2.8).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            // Ground-junction AO where columns, walls, castles & trees meet the plaza or meadow!
+            let ground_y = if r < 12.2 { -1.46 } else { -2.86 };
+            let h_above = (p.y - ground_y).max(0.0);
+            let junction_ao = if norm.y.abs() < 0.75 && h_above < 1.35 {
+                0.66 + 0.34 * (h_above / 1.35)
+            } else {
+                1.0
+            };
+            let final_ao = (overhang_ao * under_table_ao * junction_ao).clamp(0.26, 0.96);
+            v.color[3] = mat + final_ao;
+        }
+    }
 }
 
 #[inline]
@@ -616,30 +697,30 @@ struct FactionColors {
 fn faction_colors(color: Color) -> FactionColors {
     match color {
         Color::White => FactionColors {
-            // AGATHA KNIGHTS — Polished Mirror Silver Plate, Warm Ivory, Royal Cobalt Blue, Lion Gold & Sapphire Core
-            body: [0.88, 0.90, 0.94, MAT_MATTE],
-            armor: [0.84, 0.88, 0.95, MAT_STEEL_GLINT],
-            dark_plate: [0.56, 0.62, 0.72, MAT_STEEL_GLINT],
-            cloth: [0.10, 0.34, 0.78, MAT_MATTE],
+            // AGATHA KNIGHTS — Radiant Alabaster Ivory, Mirror Silver Plate, Brilliant Royal Cobalt Blue, Champagne Gold & Sky-Sapphire!
+            body: [0.96, 0.95, 0.92, MAT_MATTE],
+            armor: [0.91, 0.94, 0.99, MAT_STEEL_GLINT],
+            dark_plate: [0.68, 0.74, 0.85, MAT_STEEL_GLINT],
+            cloth: [0.08, 0.36, 0.88, MAT_MATTE],
             cloak: [1.0, 1.0, 1.0, MAT_CLOAK_AGATHA],
-            gold: [0.94, 0.76, 0.28, MAT_GOLD_GLINT],
-            blade: [0.94, 0.97, 1.0, MAT_DAMASCUS_BLADE],
-            wood: [0.44, 0.28, 0.16, MAT_WOOD_TIMBER],
-            core: [0.28, 0.80, 1.0, MAT_EMISSIVE],
-            skin: [0.90, 0.76, 0.64, MAT_MATTE],
+            gold: [0.98, 0.81, 0.32, MAT_GOLD_GLINT],
+            blade: [0.96, 0.98, 1.0, MAT_DAMASCUS_BLADE],
+            wood: [0.54, 0.35, 0.20, MAT_WOOD_TIMBER],
+            core: [0.24, 0.82, 1.0, MAT_EMISSIVE],
+            skin: [0.93, 0.79, 0.66, MAT_MATTE],
         },
         Color::Black => FactionColors {
-            // MASON ORDER — Blackened Forged Iron, Gunmetal Fluted Steel, Blood-Crimson, War-Bronze & Ember Core
-            body: [0.15, 0.17, 0.22, MAT_MATTE],
-            armor: [0.30, 0.33, 0.40, MAT_STEEL_GLINT],
-            dark_plate: [0.18, 0.20, 0.25, MAT_STEEL_GLINT],
-            cloth: [0.72, 0.08, 0.12, MAT_MATTE],
+            // MASON ORDER — True Jet-Obsidian Iron, Blackened Gunmetal Steel, Vivid Blood-Crimson, Burnished War-Bronze & Molten Ember Core!
+            body: [0.075, 0.082, 0.105, MAT_MATTE],
+            armor: [0.16, 0.17, 0.21, MAT_STEEL_GLINT],
+            dark_plate: [0.095, 0.102, 0.130, MAT_STEEL_GLINT],
+            cloth: [0.84, 0.07, 0.10, MAT_MATTE],
             cloak: [1.0, 1.0, 1.0, MAT_CLOAK_MASON],
-            gold: [0.88, 0.54, 0.20, MAT_GOLD_GLINT],
-            blade: [0.76, 0.83, 0.94, MAT_DAMASCUS_BLADE],
-            wood: [0.28, 0.17, 0.11, MAT_WOOD_TIMBER],
-            core: [1.0, 0.24, 0.26, MAT_EMISSIVE],
-            skin: [0.82, 0.64, 0.49, MAT_MATTE],
+            gold: [0.94, 0.48, 0.16, MAT_GOLD_GLINT],
+            blade: [0.66, 0.72, 0.84, MAT_DAMASCUS_BLADE],
+            wood: [0.24, 0.14, 0.09, MAT_WOOD_TIMBER],
+            core: [1.0, 0.20, 0.14, MAT_EMISSIVE],
+            skin: [0.82, 0.63, 0.48, MAT_MATTE],
         },
     }
 }
@@ -649,18 +730,20 @@ fn add_sculpted_plinth(m: &mut MeshData, radius: f32, height: f32, fc: &FactionC
         &[
             (0.0, 0.0),
             (radius, 0.0),
-            (radius + 0.014, height * 0.24),
-            (radius - 0.022, height * 0.52),
-            (radius - 0.018, height * 0.78),
-            (radius - 0.056, height),
+            (radius + 0.015, height * 0.26),
+            (radius - 0.020, height * 0.54),
+            (radius - 0.016, height * 0.80),
+            (radius - 0.054, height),
             (0.0, height + 0.004),
         ],
-        16,
+        14,
         Mat4::IDENTITY,
         fc.body,
     );
-    m.add_torus(radius - 0.005, 0.019, 16, 6, tr(0.0, 0.024, 0.0), fc.gold);
-    m.add_torus(radius - 0.044, 0.013, 16, 5, tr(0.0, height * 0.82, 0.0), fc.gold);
+    // High-contrast Faction Base Collar (Bright Gold + Cobalt for White; Vivid Crimson + Burnished Bronze for Black!)
+    m.add_torus(radius - 0.004, 0.020, 14, 5, tr(0.0, 0.025, 0.0), fc.gold);
+    m.add_torus(radius - 0.028, 0.015, 14, 5, tr(0.0, height * 0.54, 0.0), fc.cloth);
+    m.add_torus(radius - 0.044, 0.014, 14, 5, tr(0.0, height * 0.84, 0.0), fc.gold);
 }
 
 fn add_armored_legs(m: &mut MeshData, hip_y: f32, sep: f32, fc: &FactionColors) {
@@ -816,8 +899,8 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
 
         PieceKind::Rook => {
             if is_w {
-                // AGATHA STONE FORTRESS TOWER: Ashlar Masonry Keep, 4 Corner Turrets, Portcullis Arch, Battlements & Agatha Pennant!
-                let keep_stone = [0.76, 0.77, 0.80, MAT_STONE_MASONRY];
+                // AGATHA STONE FORTRESS TOWER: Radiant White Limestone Keep, 4 Corner Turrets, Portcullis Arch, Battlements & Agatha Pennant!
+                let keep_stone = [0.92, 0.91, 0.88, MAT_STONE_MASONRY];
                 m.add_lathe(
                     &[(0.0, 0.0), (0.39, 0.0), (0.37, 0.10), (0.29, 0.22), (0.26, 0.82), (0.34, 0.95), (0.34, 1.09), (0.24, 1.09), (0.0, 0.98)],
                     24,
@@ -898,8 +981,8 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
 
         PieceKind::Knight => {
             add_sculpted_plinth(&mut m, 0.37, 0.115, &fc);
-            // Sculpted Armored Warhorse (Barrel + Chest Peytral + Crupper + Saddle + Mane + Tail + Crinet + Horned Chamfron!)
-            let horse_coat = if is_w { [0.92, 0.90, 0.86, MAT_MATTE] } else { [0.22, 0.16, 0.14, MAT_MATTE] };
+            // Sculpted Armored Warhorse (Radiant White Charger vs Jet-Black Obsidian Steed!)
+            let horse_coat = if is_w { [0.96, 0.95, 0.92, MAT_MATTE] } else { [0.09, 0.08, 0.09, MAT_MATTE] };
             m.add_cylinder(0.155, 0.160, 0.48, 16, tf(Vec3::new(0.0, 0.50, 0.0), Vec3::new(PI * 0.5, 0.0, 0.0), Vec3::ONE), horse_coat);
             m.add_sphere(0.162, 14, 10, tr(0.0, 0.51, 0.22), fc.armor); // Armored chest peytral!
             m.add_sphere(0.156, 14, 10, tr(0.0, 0.50, -0.23), horse_coat);
@@ -1170,6 +1253,7 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
         }
     }
 
+    m.bake_piece_ao();
     m
 }
 
@@ -1177,8 +1261,8 @@ pub fn build_piece_mesh(kind: PieceKind, color: Color) -> MeshData {
 pub fn build_tile_mesh(is_light: bool) -> MeshData {
     let mut m = MeshData::new();
     let mat = if is_light { MAT_TILE_LIGHT } else { MAT_TILE_DARK };
-    let col = [1.0, 1.0, 1.0, mat];
-    let gold = [0.88, 0.70, 0.28, MAT_GOLD_GLINT];
+    let col = [1.0, 1.0, 1.0, mat + 0.95];
+    let gold = [0.92, 0.74, 0.30, MAT_GOLD_GLINT + 0.88];
     m.add_box(Vec3::new(0.485, 0.035, 0.485), tr(0.0, -0.065, 0.0), gold);
     m.add_box(Vec3::new(0.468, 0.052, 0.468), tr(0.0, -0.018, 0.0), col);
     let a = Vec3::new(-0.454, 0.038, -0.454);
@@ -1470,6 +1554,7 @@ pub fn build_chivalry_world_mesh() -> MeshData {
         }
     }
 
+    m.bake_world_ao();
     m
 }
 

@@ -85,42 +85,42 @@ pub struct Board2DState<'a> {
 }
 
 fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
-    // Exact v4.3.0 LICHESS_PALETTES across all 5 Realms!
+    // High-Contrast Tournament Lichess Palettes (White & Black pieces pop unmistakably on every square!)
     match theme_idx % 5 {
         0 => (
-            // Agatha vs Mason — Crisp Tournament Marble-Slate
-            Color32::from_rgb(232, 224, 207),
-            Color32::from_rgb(94, 115, 145),
-            Color32::from_rgb(38, 45, 61),
-            Color32::from_rgba_unmultiplied(245, 212, 92, 130),
+            // Agatha vs Mason — Warm Cream-Travertine vs Rich Emerald-Slate
+            Color32::from_rgb(238, 228, 206),
+            Color32::from_rgb(76, 114, 126),
+            Color32::from_rgb(30, 39, 52),
+            Color32::from_rgba_unmultiplied(248, 212, 86, 138),
         ),
         1 => (
-            // Songs of Conquest — Classic Iconic Lichess Brown!
-            Color32::from_rgb(240, 217, 181),
-            Color32::from_rgb(181, 136, 99),
-            Color32::from_rgb(74, 56, 40),
-            Color32::from_rgba_unmultiplied(205, 210, 106, 140),
+            // Songs of Conquest — Classic Warm Lichess Walnut!
+            Color32::from_rgb(242, 220, 184),
+            Color32::from_rgb(176, 130, 92),
+            Color32::from_rgb(68, 50, 34),
+            Color32::from_rgba_unmultiplied(210, 216, 102, 145),
         ),
         2 => (
             // Cyber Holodeck — Tournament Lichess Emerald Green!
-            Color32::from_rgb(216, 227, 220),
-            Color32::from_rgb(95, 135, 105),
-            Color32::from_rgb(37, 56, 42),
-            Color32::from_rgba_unmultiplied(245, 224, 96, 130),
+            Color32::from_rgb(226, 234, 224),
+            Color32::from_rgb(86, 134, 98),
+            Color32::from_rgb(32, 52, 38),
+            Color32::from_rgba_unmultiplied(248, 226, 92, 138),
         ),
         3 => (
-            // Arcane Sanctum — Lichess Ice-Slate Blue!
-            Color32::from_rgb(222, 227, 230),
-            Color32::from_rgb(123, 138, 153),
-            Color32::from_rgb(44, 51, 59),
-            Color32::from_rgba_unmultiplied(242, 198, 88, 135),
+            // Arcane Sanctum — Warm Parchment vs Deep Slate-Indigo!
+            Color32::from_rgb(232, 228, 236),
+            Color32::from_rgb(108, 116, 148),
+            Color32::from_rgb(38, 42, 58),
+            Color32::from_rgba_unmultiplied(245, 198, 86, 140),
         ),
         _ => (
-            // Grandmaster Walnut — Warm Tournament Brown!
-            Color32::from_rgb(240, 217, 181),
-            Color32::from_rgb(181, 136, 99),
-            Color32::from_rgb(66, 46, 30),
-            Color32::from_rgba_unmultiplied(205, 210, 106, 140),
+            // Grandmaster Walnut — Classic Championship Wood!
+            Color32::from_rgb(242, 220, 184),
+            Color32::from_rgb(176, 130, 92),
+            Color32::from_rgb(62, 42, 26),
+            Color32::from_rgba_unmultiplied(210, 216, 102, 145),
         ),
     }
 }
@@ -157,6 +157,13 @@ pub fn draw_lichess_sprite(
     color: Color,
     lifted: bool,
 ) {
+    // Grounded Contact Ambient Occlusion shadow disc under every 2D piece (softer & wider when lifted!)
+    let ao_center = Pos2::new(center.x, center.y + size * if lifted { 0.34 } else { 0.31 });
+    let ao_r = size * if lifted { 0.36 } else { 0.31 };
+    let (a_outer, a_inner) = if lifted { (26u8, 44u8) } else { (34u8, 66u8) };
+    painter.circle_filled(ao_center, ao_r, Color32::from_rgba_unmultiplied(8, 10, 16, a_outer));
+    painter.circle_filled(ao_center, ao_r * 0.68, Color32::from_rgba_unmultiplied(4, 6, 12, a_inner));
+
     let draw_sz = if lifted { size * 1.12 } else { size * 0.96 };
     let rect = Rect::from_center_size(
         Pos2::new(center.x, center.y - if lifted { size * 0.06 } else { 0.0 }),

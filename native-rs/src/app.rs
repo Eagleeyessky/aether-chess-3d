@@ -130,43 +130,43 @@ struct ThemeSpec {
 const THEMES: &[ThemeSpec] = &[
     ThemeSpec {
         name: "Agatha vs Mason",
-        sky_top: [0.12, 0.28, 0.56, 1.0],
-        sky_mid: [0.68, 0.72, 0.80, 1.0],
-        fog: [0.46, 0.56, 0.70, 0.0074],
-        light_tint: [1.0, 0.99, 0.96],
-        dark_tint: [0.95, 0.98, 1.06],
+        sky_top: [0.09, 0.26, 0.60, 1.0],
+        sky_mid: [0.84, 0.73, 0.58, 1.0],
+        fog: [0.48, 0.54, 0.66, 0.0072],
+        light_tint: [1.01, 0.98, 0.93],
+        dark_tint: [0.96, 1.02, 1.04],
     },
     ThemeSpec {
         name: "Songs of Conquest",
-        sky_top: [0.10, 0.28, 0.30, 1.0],
-        sky_mid: [0.58, 0.72, 0.60, 1.0],
-        fog: [0.34, 0.50, 0.44, 0.0078],
-        light_tint: [0.96, 0.92, 0.80],
-        dark_tint: [0.64, 0.94, 0.82],
+        sky_top: [0.08, 0.28, 0.34, 1.0],
+        sky_mid: [0.68, 0.76, 0.58, 1.0],
+        fog: [0.34, 0.50, 0.44, 0.0076],
+        light_tint: [0.98, 0.94, 0.82],
+        dark_tint: [0.68, 0.98, 0.84],
     },
     ThemeSpec {
         name: "Cyber Holodeck",
-        sky_top: [0.05, 0.14, 0.28, 1.0],
-        sky_mid: [0.20, 0.48, 0.66, 1.0],
-        fog: [0.10, 0.28, 0.42, 0.0078],
-        light_tint: [0.88, 0.96, 1.04],
-        dark_tint: [0.58, 0.84, 1.08],
+        sky_top: [0.04, 0.13, 0.30, 1.0],
+        sky_mid: [0.18, 0.52, 0.72, 1.0],
+        fog: [0.09, 0.28, 0.44, 0.0076],
+        light_tint: [0.90, 0.98, 1.05],
+        dark_tint: [0.60, 0.86, 1.12],
     },
     ThemeSpec {
         name: "Arcane Sanctum",
-        sky_top: [0.20, 0.12, 0.26, 1.0],
-        sky_mid: [0.72, 0.42, 0.38, 1.0],
-        fog: [0.40, 0.25, 0.32, 0.0080],
-        light_tint: [0.94, 0.88, 0.84],
-        dark_tint: [1.10, 0.76, 0.88],
+        sky_top: [0.19, 0.10, 0.28, 1.0],
+        sky_mid: [0.78, 0.44, 0.38, 1.0],
+        fog: [0.42, 0.25, 0.34, 0.0078],
+        light_tint: [0.98, 0.90, 0.84],
+        dark_tint: [1.14, 0.74, 0.88],
     },
     ThemeSpec {
         name: "Grandmaster Walnut",
-        sky_top: [0.24, 0.20, 0.16, 1.0],
-        sky_mid: [0.70, 0.58, 0.42, 1.0],
-        fog: [0.46, 0.38, 0.28, 0.0076],
-        light_tint: [1.02, 0.94, 0.78],
-        dark_tint: [1.26, 0.86, 0.58],
+        sky_top: [0.22, 0.18, 0.14, 1.0],
+        sky_mid: [0.78, 0.62, 0.44, 1.0],
+        fog: [0.48, 0.38, 0.28, 0.0074],
+        light_tint: [1.04, 0.95, 0.78],
+        dark_tint: [1.34, 0.88, 0.56],
     },
 ];
 
@@ -607,7 +607,7 @@ impl ChivalryApp {
             show_accuracy: false,
             san_input: String::new(),
             focus_san_next: false,
-            toast_msg: "Chivalry Chess v5.7 — Pure Native 120Hz DX12/Vulkan".to_string(),
+            toast_msg: "Chivalry Chess v5.8 — Pure Native 120Hz PBR + Ambient Occlusion".to_string(),
             toast_timer: 3.2,
             lichess_token_input: String::new(),
             fen_input: start_fen,
@@ -2053,6 +2053,25 @@ impl ChivalryApp {
             VisualMode::LichessFlat => 2.0,
         };
 
+        // Compute 64-bit board piece occupancy mask for real-time per-square Contact Ambient Occlusion!
+        let mut occ_lo: u32 = 0;
+        let mut occ_hi: u32 = 0;
+        {
+            let b_occ = self.displayed_board();
+            for sq in 0..64u8 {
+                if b_occ.squares[sq as usize].is_some()
+                    && self.dragging_sq != Some(sq)
+                    && (self.is_reviewing() || !self.move_anims.iter().any(|a| a.dest_sq == sq))
+                {
+                    if sq < 32 {
+                        occ_lo |= 1u32 << sq;
+                    } else {
+                        occ_hi |= 1u32 << (sq - 32);
+                    }
+                }
+            }
+        }
+
         let cam_u = CameraUniform {
             view_proj: vp.to_cols_array_2d(),
             inv_view_proj: inv_vp.to_cols_array_2d(),
@@ -2063,6 +2082,7 @@ impl ChivalryApp {
             sky_mid: theme.sky_mid,
             fog_col: theme.fog,
             params: [elapsed, mode_f, aspect, self.theme_idx as f32],
+            occ_mask: [occ_lo, occ_hi, 0, 0],
         };
 
         let mut lists = FrameDrawLists::new(cam_u);
@@ -4845,7 +4865,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v5.7 — Pure Native 120Hz DX12/Vulkan")
+            .with_title("Chivalry Chess v5.8 — Pure Native 120Hz PBR + AO")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
