@@ -375,6 +375,7 @@ pub struct ChivalryApp {
     move_style: MoveStyle,
     theme_idx: usize,
     lichess_palette_idx: usize,
+    graphics_quality: u8, // 0 = 120Hz Esports, 1 = Balanced, 2 = Ultra Crisp
     cam_preset_idx: usize,
     orientation: Color,
     cam_dist: f32,
@@ -392,6 +393,8 @@ pub struct ChivalryApp {
     show_pv_arrows: bool,
     arrows: Vec<Arrow2D>,
     right_drag_from_2d: Option<u8>,
+    arrow_draw_mode_2d: bool,
+    arrow_color_idx_2d: usize,
 
     // Pro Engine Analysis, Opening Book, Premove & Move Confirmation
     eval_history: Vec<i32>,
@@ -587,6 +590,7 @@ impl ChivalryApp {
         };
         let theme_idx = saved.theme_idx % THEMES.len();
         let lichess_palette_idx = saved.lichess_palette_idx % LICHESS_PALETTES.len();
+        let graphics_quality = saved.graphics_quality.min(2);
         let ai_depth = saved.ai_depth.clamp(1, 6);
         let hd2d_pixel_scale = saved.hd2d_pixel_scale.clamp(2.0, 5.5);
         let board2d_zoom = saved.board2d_zoom.clamp(0.58, 1.32);
@@ -610,16 +614,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.1 — Reconnecting Lichess ({} Archived Games)",
+                "Chivalry Chess v8.2 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.1 — FXAA High-Poly Sunlit 3D ({} Archived)",
+                "Chivalry Chess v8.2 — Procedural Normal-Mapped 3D + HD-2D ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.1 — FXAA High-Poly Sunlit Agatha vs Mason (120Hz)".to_string()
+            "Chivalry Chess v8.2 — Procedural Normal-Mapped 3D, Quality Tiers & HD-2D Polish (120Hz)".to_string()
         };
 
         let now = Instant::now();
@@ -674,6 +678,7 @@ impl ChivalryApp {
             move_style,
             theme_idx,
             lichess_palette_idx,
+            graphics_quality,
             cam_preset_idx: 0,
             orientation: Color::White,
             cam_dist: CAM_PRESETS[0].dist,
@@ -689,6 +694,8 @@ impl ChivalryApp {
             show_pv_arrows: saved.show_pv_arrows,
             arrows: Vec::new(),
             right_drag_from_2d: None,
+            arrow_draw_mode_2d: false,
+            arrow_color_idx_2d: 0,
             eval_history: vec![0],
             multi_pv: Vec::new(),
             opening_name: "Starting Position".to_string(),
@@ -819,6 +826,7 @@ impl ChivalryApp {
             },
             theme_idx: self.theme_idx,
             lichess_palette_idx: self.lichess_palette_idx,
+            graphics_quality: self.graphics_quality,
             ai_depth: self.ai_depth,
             hd2d_pixel_scale: self.hd2d_pixel_scale,
             board2d_zoom: self.board2d_zoom,
@@ -2869,6 +2877,7 @@ impl ChivalryApp {
 
         // Step active piece animations & capture impacts
         let mut pending_impacts = Vec::new();
+        let mut pending_landings: Vec<(Vec3, bool)> = Vec::new();
         let mut step_sounds = 0u32;
         let mut i = self.move_anims.len();
         while i > 0 {
@@ -2897,6 +2906,10 @@ impl ChivalryApp {
             }
             if t >= 1.0 {
                 let sq = a.dest_sq as usize;
+                let is_heavy = a.kind == PieceKind::Knight
+                    || a.kind == PieceKind::Rook
+                    || a.style == MoveStyle::HeroicVault;
+                pending_landings.push((a.to, is_heavy));
                 self.tile_y_vel[sq] -= 1.85;
                 self.shadow_dirty = true;
                 self.move_anims.remove(i);
@@ -2904,6 +2917,21 @@ impl ChivalryApp {
         }
         for _ in 0..step_sounds {
             self.sound.play_step();
+        }
+        for (lpos, heavy) in pending_landings {
+            let count = if heavy { 8 } else { 5 };
+            for k in 0..count {
+                let ang = (k as f32 / count as f32) * std::f32::consts::TAU + 0.31 * k as f32;
+                let spd = if heavy { 1.35 } else { 0.85 } + (k % 3) as f32 * 0.18;
+                self.sparks.push(SparkVfx {
+                    pos: lpos + Vec3::new(0.0, 0.08, 0.0),
+                    vel: Vec3::new(ang.cos() * spd, 0.65 + (k % 2) as f32 * 0.35, ang.sin() * spd),
+                    color: [0.92, 0.84, 0.68],
+                    scale: if heavy { 0.42 } else { 0.30 },
+                    elapsed: 0.0,
+                    duration: 0.28,
+                });
+            }
         }
         for (ck, ccol, cpos, dir) in pending_impacts {
             if let Some(kind) = ck {
@@ -3064,7 +3092,7 @@ impl ChivalryApp {
                 ));
             };
 
-            // 1. Standing 64x88 Pixel-Art Warriors + Pixel-Dithered Ground Shadows
+            // 1. Standing 64x88 Pixel-Art Warriors + Height-Responsive Dynamic Ground Shadows!
             for sq in 0..64u8 {
                 let Some(p) = disp_board.squares[sq as usize] else { continue };
                 if !self.is_reviewing() && self.move_anims.iter().any(|a| a.dest_sq == sq) {
@@ -3078,35 +3106,53 @@ impl ChivalryApp {
                     pos.y += 0.18 + (elapsed * 5.2).sin() * 0.04;
                 }
                 let sc = piece_scale(p.kind);
+                let hop_h = (pos.y - 0.01).max(0.0);
+                let sh_shrink = (1.0 - hop_h * 0.24).clamp(0.48, 1.0);
+                let sh_alpha = (0.94 - hop_h * 0.36).clamp(0.32, 0.94);
                 lists.hd2d_shadows.push(SpriteInstance {
-                    pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.92 * sc],
-                    params: [0.66 * sc, 1.0, 0.0, 0.92],
+                    pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.94 * sc * sh_shrink],
+                    params: [0.68 * sc * sh_shrink, 1.0, 0.0, sh_alpha],
                     uv_rect: sh_uv,
                 });
                 push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(p.color, p.kind, idle_f), 1.0);
             }
 
-            // 2. Actively Moving Warriors (Striding / Galloping frames 2 & 3!) + Bracing Defenders
+            // 2. Actively Moving Warriors (Striding / Galloping + Height-Responsive Shadows) + Bracing Hit-Flash Defenders!
             if !self.is_reviewing() {
                 for a in &self.move_anims {
+                    let prog = (a.elapsed / a.duration.max(0.01)).min(1.0);
                     if let Some(ck) = a.captured_kind {
                         if !a.impact_fired {
                             let sc = piece_scale(ck);
+                            lists.hd2d_shadows.push(SpriteInstance {
+                                pos_size: [a.captured_pos.x + 0.06, 0.015, a.captured_pos.z - 0.04, 0.92 * sc],
+                                params: [0.66 * sc, 1.0, 0.0, 0.90],
+                                uv_rect: sh_uv,
+                            });
+                            // Crisp pre-impact white hit-flash on bracing defender right before strike!
+                            let def_alpha = if prog > 0.54 {
+                                2.0 + ((prog - 0.54) / 0.18).clamp(0.0, 1.0)
+                            } else {
+                                1.0
+                            };
                             push_bb(
                                 Vec3::new(a.captured_pos.x, 0.01, a.captured_pos.z),
                                 1.12 * sc,
                                 1.54 * sc,
                                 warrior_uv(a.captured_color, ck, idle_f),
-                                1.0,
+                                def_alpha,
                             );
                         }
                     }
                     let (pos, _, scale) = self.sample_anim_transform(a);
                     let stride_f = 2 + (((a.elapsed * 9.5) as usize) & 1);
                     let sc = piece_scale(a.kind) * scale.x;
+                    let hop_h = (pos.y - 0.01).max(0.0);
+                    let sh_shrink = (1.0 - hop_h * 0.28).clamp(0.42, 1.0);
+                    let sh_alpha = (0.90 - hop_h * 0.42).clamp(0.24, 0.90);
                     lists.hd2d_shadows.push(SpriteInstance {
-                        pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.92 * sc],
-                        params: [0.66 * sc, 1.0, 0.0, 0.85],
+                        pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.94 * sc * sh_shrink],
+                        params: [0.68 * sc * sh_shrink, 1.0, 0.0, sh_alpha],
                         uv_rect: sh_uv,
                     });
                     push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(a.color, a.kind, stride_f), 1.0);
@@ -3287,7 +3333,7 @@ impl ChivalryApp {
                 push_bb(Vec3::new(bx, by, bz), 0.36, 0.36, prop_butterfly_uv(bf), 0.95);
             }
 
-            // Drifting Golden Sun-Fireflies & Brazier Embers floating over the HD-2D Clearing!
+            // Drifting Golden Sun-Fireflies + Warm Rising Castle Brazier Embers floating over the HD-2D Clearing!
             for k in 0..16u32 {
                 let fk = k as f32;
                 let ang = fk * 2.399 + elapsed * (0.18 + (k % 3) as f32 * 0.05);
@@ -3303,19 +3349,48 @@ impl ChivalryApp {
                     [1.0, 0.84, 0.36, 0.65 * fade],
                 ));
             }
+            for (bi, &(fx, fz)) in [(-4.72f32, -4.72f32), (4.72, -4.72), (-4.72, 4.72), (4.72, 4.72)].iter().enumerate() {
+                for e in 0..3u32 {
+                    let phase = (elapsed * (0.85 + e as f32 * 0.22) + bi as f32 * 0.9 + e as f32 * 0.37) % 1.0;
+                    let drift_x = (elapsed * 1.8 + e as f32 * 2.1 + bi as f32).sin() * 0.32 * phase;
+                    let drift_z = (elapsed * 1.4 + e as f32 * 1.7).cos() * 0.26 * phase;
+                    let y = 1.15 + phase * 2.45;
+                    let alpha = (phase * 4.0).min(1.0) * (1.0 - phase) * 0.85;
+                    lists.vfx_orbs.push(InstanceRaw::from_mat4(
+                        Mat4::from_scale_rotation_translation(
+                            Vec3::splat(0.18 * (1.0 - phase * 0.45)),
+                            Quat::IDENTITY,
+                            Vec3::new(fx + drift_x, y, fz + drift_z),
+                        ),
+                        [1.0, 0.48 + (1.0 - phase) * 0.32, 0.14, alpha],
+                    ));
+                }
+            }
 
-            // 3B. HD-2D Knockback Tumbling Captured Warriors + Pixel Capture Slash Explosion Bursts!
+            // 3B. HD-2D Knockback Tumbling Captured Warriors (with Hit-Flash & Ground Shadow!) + Pixel Capture Slash Bursts!
             for k in &self.knockbacks {
                 let t = (k.elapsed / k.duration).min(1.0);
                 let e = 1.0 - (1.0 - t).powi(2);
-                let pos = k.start + k.dir * (e * 1.45) + Vec3::Y * ((t * PI).sin() * 1.10);
+                let hop_y = (t * PI).sin() * 1.10;
+                let pos = k.start + k.dir * (e * 1.45) + Vec3::Y * hop_y;
                 let sc = piece_scale(k.kind) * (1.0 - t * 0.45);
-                push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(k.color, k.kind, 2), (1.0 - t).max(0.1));
+                let sh_shrink = (1.0 - hop_y * 0.30).clamp(0.35, 1.0);
+                lists.hd2d_shadows.push(SpriteInstance {
+                    pos_size: [pos.x + 0.06, 0.015, pos.z - 0.04, 0.88 * sc * sh_shrink],
+                    params: [0.62 * sc * sh_shrink, 1.0, 0.0, (1.0 - t) * 0.65],
+                    uv_rect: sh_uv,
+                });
+                let kb_alpha = if t < 0.34 {
+                    2.0 + (1.0 - t / 0.34)
+                } else {
+                    (1.0 - t).max(0.1)
+                };
+                push_bb(pos, 1.12 * sc, 1.54 * sc, warrior_uv(k.color, k.kind, 2), kb_alpha);
             }
             for sb in &self.slash_bursts {
                 let t = (sb.elapsed / sb.duration).min(1.0);
-                let sz = 1.15 + t * 0.95;
-                push_bb(sb.pos + Vec3::Y * 0.55, sz, sz, ov_slash_burst_uv(), (1.0 - t * 0.85).max(0.05));
+                let sz = 1.25 + t * 1.05;
+                push_bb(sb.pos + Vec3::Y * 0.55, sz, sz, ov_slash_burst_uv(), (1.0 - t * 0.82).max(0.08));
             }
 
             // Sort upright pixel-art billboards back-to-front for razor-clean overlap!
@@ -4020,12 +4095,14 @@ impl ChivalryApp {
                     .iter()
                     .map(|a| {
                         let (pos, _, sc) = self.sample_anim_transform(a);
+                        let prog = (a.elapsed / a.duration.max(0.01)).min(1.0);
                         Anim2D {
                             kind: a.kind,
                             color: a.color,
                             dest_sq: a.dest_sq,
                             board_pos: [pos.x + 3.5, 3.5 - pos.z],
                             scale: sc.x.clamp(0.25, 1.25),
+                            progress: prog,
                             captured_kind: a.captured_kind,
                             captured_color: a.captured_color,
                             captured_sq: a.captured_sq,
@@ -4036,6 +4113,14 @@ impl ChivalryApp {
             } else {
                 Vec::new()
             };
+
+            let arrow_palette_colors = [
+                egui::Color32::from_rgba_unmultiplied(242, 184, 52, 210),  // Gold
+                egui::Color32::from_rgba_unmultiplied(238, 66, 68, 210),   // Crimson
+                egui::Color32::from_rgba_unmultiplied(68, 154, 248, 210),  // Sapphire
+                egui::Color32::from_rgba_unmultiplied(54, 212, 148, 210),  // Emerald
+            ];
+            let active_arrow_col = arrow_palette_colors[self.arrow_color_idx_2d % arrow_palette_colors.len()];
 
             let drag_pos_2d = ctx.input(|i| i.pointer.interact_pos());
             let actions = {
@@ -4059,6 +4144,8 @@ impl ChivalryApp {
                     show_threats: self.show_threats,
                     anims: &anims_2d,
                     right_drag_from: &mut self.right_drag_from_2d,
+                    arrow_draw_mode: self.arrow_draw_mode_2d,
+                    arrow_draw_color: active_arrow_col,
                 };
                 render_lichess_board_2d(ctx, &mut st)
             };
@@ -5323,6 +5410,8 @@ impl ChivalryApp {
                                     (egui::Color32::from_rgb(232, 238, 226), egui::Color32::from_rgb(84, 136, 98), "Championship Emerald"),
                                     (egui::Color32::from_rgb(226, 232, 240), egui::Color32::from_rgb(104, 126, 158), "Lichess Blue-Steel"),
                                     (egui::Color32::from_rgb(234, 226, 210), egui::Color32::from_rgb(86, 82, 92), "Royal Obsidian-Gold"),
+                                    (egui::Color32::from_rgb(240, 217, 181), egui::Color32::from_rgb(181, 136, 99), "Classic Lichess Brown"),
+                                    (egui::Color32::from_rgb(238, 234, 222), egui::Color32::from_rgb(56, 98, 168), "Agatha Royal Cobalt"),
                                 ];
                                 for (si, &(c_a, c_b, name)) in l_swatches.iter().enumerate() {
                                     let (sr, sresp) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
@@ -5388,6 +5477,57 @@ impl ChivalryApp {
             push_glass(glass, r, 22.0, 0.84, deep_tint);
         }
 
+        // 8A2. LICHESS 2D TOUCH TACTICAL ARROW PALETTE PILL (Only shown when drawing arrows or when arrows exist!)
+        if self.visual_mode == VisualMode::LichessFlat
+            && !self.show_dock_extra
+            && (self.arrow_draw_mode_2d || !self.arrows.is_empty())
+        {
+            let r = egui::Area::new(egui::Id::new("arrow_tools_2d"))
+                .anchor(egui::Align2::CENTER_BOTTOM, [0.0, bot_safe - 46.0])
+                .show(ctx, |ui| {
+                    glass_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(if self.arrow_draw_mode_2d { "Drag/Tap Arrow:" } else { "Arrows:" })
+                                    .size(11.5)
+                                    .color(egui::Color32::from_rgb(225, 232, 245)),
+                            );
+                            let swatches = [
+                                ("Gold", egui::Color32::from_rgb(242, 184, 52)),
+                                ("Red", egui::Color32::from_rgb(238, 66, 68)),
+                                ("Blue", egui::Color32::from_rgb(68, 154, 248)),
+                                ("Green", egui::Color32::from_rgb(54, 212, 148)),
+                            ];
+                            for (ci, (lbl, col)) in swatches.iter().enumerate() {
+                                let sel = self.arrow_color_idx_2d == ci;
+                                let btn = egui::Button::new(
+                                    egui::RichText::new(*lbl)
+                                        .size(11.0)
+                                        .strong()
+                                        .color(if sel { egui::Color32::from_rgb(16, 16, 20) } else { *col }),
+                                )
+                                .fill(if sel { *col } else { egui::Color32::from_rgba_unmultiplied(28, 32, 42, 210) })
+                                .stroke(egui::Stroke::new(1.0, *col))
+                                .rounding(99.0);
+                                if ui.add(btn).clicked() {
+                                    self.arrow_color_idx_2d = ci;
+                                    self.arrow_draw_mode_2d = true;
+                                }
+                            }
+                            if !self.arrows.is_empty() && ui.small_button("Clear").clicked() {
+                                self.arrows.clear();
+                            }
+                            if self.arrow_draw_mode_2d && ui.small_button("Done").clicked() {
+                                self.arrow_draw_mode_2d = false;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 99.0, 0.84, deep_tint);
+        }
+
         // 8B. COMPACT PRIMARY BOTTOM COMMAND DOCK (ANDROID GESTURE-BAR SAFE!)
         let r = egui::Area::new(egui::Id::new("bottom_dock"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, bot_safe])
@@ -5418,12 +5558,19 @@ impl ChivalryApp {
                         if ui.button(">").clicked() {
                             self.scrub_history(1);
                         }
-                        if self.visual_mode != VisualMode::LichessFlat
-                            && ui
+                        if self.visual_mode != VisualMode::LichessFlat {
+                            if ui
                                 .button(if self.cam_locked { "Locked" } else { "Orbit" })
                                 .clicked()
+                            {
+                                self.cam_locked = !self.cam_locked;
+                            }
+                        } else if ui
+                            .selectable_label(self.arrow_draw_mode_2d, "Arrows")
+                            .clicked()
                         {
-                            self.cam_locked = !self.cam_locked;
+                            self.arrow_draw_mode_2d = !self.arrow_draw_mode_2d;
+                            self.dragging_sq = None;
                         }
                         if ui
                             .selectable_label(self.show_dock_extra, "More...")
@@ -6101,15 +6248,53 @@ impl ChivalryApp {
                             .max_height((screen.height() - 180.0).max(260.0))
                             .show(ui, |ui| {
                         if let Some(rend) = &self.renderer {
+                            let (sw, sh) = rend.active_scene_dims();
+                            let aa_lbl = if cfg!(target_os = "android") {
+                                "FXAA 3.11 + SpecAA"
+                            } else if self.graphics_quality >= 2 {
+                                "4x MSAA + FXAA"
+                            } else {
+                                "4x MSAA + SpecAA"
+                            };
                             ui.label(
                                 egui::RichText::new(format!(
-                                    "GPU: {} ({}x MSAA | Pure Native 120Hz Cap)",
-                                    rend.adapter_name, rend.msaa_samples
+                                    "GPU: {} | {}x{} ({}) | 120Hz Cap",
+                                    rend.adapter_name, sw, sh, aa_lbl
                                 ))
                                 .monospace()
                                 .size(11.0)
                                 .color(egui::Color32::from_rgb(130, 248, 198)),
                             );
+                        }
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new("3D Sharpness & Performance Tier:").strong().color(egui::Color32::WHITE));
+                        let mut quality_changed = None;
+                        ui.horizontal_wrapped(|ui| {
+                            let tiers: [(u8, &str); 3] = if cfg!(target_os = "android") {
+                                [
+                                    (0, "120Hz Esports (0.72x)"),
+                                    (1, "Balanced (0.85x)"),
+                                    (2, "Ultra Crisp (1.0x Native)"),
+                                ]
+                            } else {
+                                [
+                                    (0, "120Hz Esports (0.85x)"),
+                                    (1, "Balanced (Native 4x)"),
+                                    (2, "Ultra Crisp (4x + FXAA)"),
+                                ]
+                            };
+                            for (q, lbl) in tiers {
+                                if ui.selectable_label(self.graphics_quality == q, lbl).clicked() {
+                                    self.graphics_quality = q;
+                                    quality_changed = Some(q);
+                                }
+                            }
+                        });
+                        if let Some(q) = quality_changed {
+                            if let Some(rend) = self.renderer.as_mut() {
+                                rend.set_graphics_quality(q);
+                            }
+                            self.flush_settings_if_dirty(false);
                         }
                         ui.add_space(6.0);
                         ui.label(egui::RichText::new("Piece Move Animation [Y]:").strong().color(egui::Color32::WHITE));
@@ -6888,7 +7073,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.1 — FXAA High-Poly Sunlit 3D Warriors")
+            .with_title("Chivalry Chess v8.2 — Procedural Normal-Mapped 3D & Pro 2D")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -6901,7 +7086,8 @@ impl ApplicationHandler for ChivalryApp {
         );
         // Re-lock dark glass theme after egui_winit::State::new so Android Light Mode NEVER turns headings black!
         apply_dark_glass_theme(&self.egui_ctx);
-        let renderer = GpuRenderer::new(window.clone());
+        let mut renderer = GpuRenderer::new(window.clone());
+        renderer.set_graphics_quality(self.graphics_quality);
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.egui_state = Some(egui_state);

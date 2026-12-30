@@ -231,16 +231,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.1.0
+      - name: Publish GitHub Release v8.2.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.1.0"
+          TAG="v8.2.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — FXAA 3.11 ANTI-ALIASING, HIGH-POLY SMOOTH WARRIORS, SUNLIT DAYLIGHT & TRUE AGATHA ROYAL BLUE!" \
-              --notes "CHIVALRY CHESS ${TAG} — FXAA 3.11 ANTI-ALIASING, HIGH-POLY SMOOTH WARRIORS, SUNLIT DAYLIGHT & TRUE AGATHA ROYAL BLUE (100% Pure Native Rust + wgpu 120Hz)! Directly fixes every visual issue spotted in the Lenovo Y700 screen recording: (1) FXAA 3.11 + 0.80x Sharp Android Render Scale (1280x2048): Eliminates jagged stair-stepping on swords, spears, crowns, and board rims in 3D mode while keeping HD-2D & Lichess 2D razor crisp; (2) 2.5x Higher-Poly Smooth 3D Pieces (smooth_boost): 22+ radial segments on all piece lathes/helms/horses/crowns, 14-sided smooth limbs & shafts, 12x14 smooth draped capes/veils, 12-seg curved heater shields, 16-seg curved Damascus sabers & 20-step spiral crozier; (3) Bright Sunlit Daylight Tone & True Agatha Royal Cobalt-Azure Blue: Restores warm sunlit medieval sky, bright sandstone courtyard & sunlit alpine river while making Agatha knights unmistakably Royal Azure-Cobalt Blue & gleaming silver steel (and lifting Mason charcoal contrast so Inquisitors show crisp hood folds instead of black silhouettes); (4) Zero Visual Glitches: Eliminated staircase blue-carpet Z-fighting, Mason pawn vest Z-fighting, Cossack saddle-cloth clipping, Queen veil clipping, close-up floating rim letters, and dark-grey Lobby text!"
+              --title "CHIVALRY CHESS ${TAG} — PROCEDURAL NORMAL-MAPPING, SPECULAR AA, QUALITY TIERS & HD-2D/2D POLISH!" \
+              --notes "CHIVALRY CHESS ${TAG} — PROCEDURAL NORMAL-MAPPING, GEOMETRIC SPECULAR AA, 3D QUALITY TIERS & HD-2D / LICHESS 2D POLISH (100% Pure Native Rust + wgpu 120Hz)! (1) Procedural Normal-Mapping & Geometric Specular AA: Analytical tangent-plane normal relief across hammered plate armor, draped velvet cloak folds, beveled marble chess tiles, chiseled ashlar castle masonry, sandstone flagstones, animated moat wave normals, alpine cliffs, oak timber & Damascus steel blades — plus Kaplanyan/Hill normal-curvature roughness AA eliminating metallic shimmer on crowns & weapons; (2) Live 3D Graphics Quality & Sharpness Tiers (Persisted): Switch instantaneously between 120Hz Esports (0.72x Android / 0.85x PC), Balanced (0.85x Android / Native 4x MSAA PC), and Ultra Crisp (1.0x Full Native 1600x2560 Android / 4x MSAA + FXAA PC) with live pixel resolution readout in Settings; (3) HD-2D & Lichess 2D Combat & Tactical Polish: Height-responsive dynamic ground shadows, arcade white hit-flash on bracing & knocked-back HD-2D defenders, rising corner brazier embers, stone landing dust puffs, Lichess 2D expanding capture/landing ripples, 2 new tournament palettes (Classic Lichess Brown & Agatha Royal Cobalt — 7 total), and a Touch-Friendly Tactical Arrow Drawer (Gold/Red/Blue/Green + Live Drag Preview + Clear) for Android & PC!"
           fi

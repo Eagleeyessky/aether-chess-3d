@@ -10,6 +10,7 @@ pub struct SavedSettings {
     pub move_style: u8,  // 0..4
     pub theme_idx: usize,
     pub lichess_palette_idx: usize,
+    pub graphics_quality: u8, // 0 = 120Hz Esports, 1 = Balanced, 2 = Ultra Crisp
     pub ai_depth: u8,
     pub hd2d_pixel_scale: f32,
     pub board2d_zoom: f32,
@@ -38,6 +39,7 @@ impl Default for SavedSettings {
             move_style: 0,
             theme_idx: 0,
             lichess_palette_idx: 0,
+            graphics_quality: 1,
             ai_depth: 3,
             hd2d_pixel_scale: 3.4,
             board2d_zoom: 1.0,

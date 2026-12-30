@@ -49,6 +49,7 @@ pub struct Anim2D {
     pub dest_sq: u8,
     pub board_pos: [f32; 2], // fractional (file 0..7, rank 0..7)
     pub scale: f32,
+    pub progress: f32,       // 0.0..=1.0
     pub captured_kind: Option<PieceKind>,
     pub captured_color: Color,
     pub captured_sq: u8,
@@ -82,19 +83,23 @@ pub struct Board2DState<'a> {
     pub show_threats: bool,
     pub anims: &'a [Anim2D],
     pub right_drag_from: &'a mut Option<u8>,
+    pub arrow_draw_mode: bool,
+    pub arrow_draw_color: Color32,
 }
 
-pub const LICHESS_PALETTES: [&str; 5] = [
+pub const LICHESS_PALETTES: [&str; 7] = [
     "Agatha Slate",
     "Tournament Walnut",
     "Championship Emerald",
     "Lichess Blue-Steel",
     "Royal Obsidian-Gold",
+    "Classic Lichess Brown",
+    "Agatha Royal Cobalt",
 ];
 
 fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
-    // 5 Pro Tournament Lichess Palettes (White & Black pieces pop unmistakably on every square!)
-    match theme_idx % 5 {
+    // 7 Pro Tournament Lichess Palettes (White & Black pieces pop unmistakably on every square!)
+    match theme_idx % LICHESS_PALETTES.len() {
         0 => (
             // Agatha Slate — Warm Cream-Travertine vs Rich Emerald-Slate
             Color32::from_rgb(238, 228, 206),
@@ -123,12 +128,26 @@ fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
             Color32::from_rgb(34, 44, 62),
             Color32::from_rgba_unmultiplied(245, 204, 86, 140),
         ),
-        _ => (
+        4 => (
             // Royal Obsidian-Gold — Warm Ivory Marble vs Deep Charcoal-Bronze!
             Color32::from_rgb(234, 226, 210),
             Color32::from_rgb(86, 82, 92),
             Color32::from_rgb(26, 24, 30),
             Color32::from_rgba_unmultiplied(242, 194, 72, 145),
+        ),
+        5 => (
+            // Classic Lichess Brown — Iconic lichess.org #F0D9B5 / #B58863!
+            Color32::from_rgb(240, 217, 181),
+            Color32::from_rgb(181, 136, 99),
+            Color32::from_rgb(72, 50, 32),
+            Color32::from_rgba_unmultiplied(155, 199, 0, 118),
+        ),
+        _ => (
+            // Agatha Royal Cobalt — Warm Ivory Marble vs Chivalry II Royal Sapphire-Cobalt!
+            Color32::from_rgb(238, 234, 222),
+            Color32::from_rgb(56, 98, 168),
+            Color32::from_rgb(22, 34, 58),
+            Color32::from_rgba_unmultiplied(250, 212, 82, 142),
         ),
     }
 }
@@ -497,19 +516,54 @@ pub fn render_lichess_board_2d(
                 draw_lichess_sprite(&painter, state.atlas, c, sq_size, p.kind, p.color, false);
             }
 
-            // 4. Animating Pieces (and captured defenders bracing until impact!)
+            // 4. Animating Pieces (and captured defenders bracing + crisp tournament impact rings!)
             for a in state.anims {
                 if let Some(ck) = a.captured_kind {
+                    let cc = sq_to_screen(
+                        board_rect,
+                        sq_size,
+                        state.orientation,
+                        sq_file(a.captured_sq) as f32,
+                        sq_rank(a.captured_sq) as f32,
+                    );
                     if !a.impact_fired {
-                        let cc = sq_to_screen(
-                            board_rect,
-                            sq_size,
-                            state.orientation,
-                            sq_file(a.captured_sq) as f32,
-                            sq_rank(a.captured_sq) as f32,
-                        );
                         draw_lichess_sprite(&painter, state.atlas, cc, sq_size, ck, a.captured_color, false);
+                        if a.progress > 0.56 {
+                            let flash_a = (((a.progress - 0.56) / 0.22).clamp(0.0, 1.0) * 155.0) as u8;
+                            painter.circle_filled(cc, sq_size * 0.42, Color32::from_rgba_unmultiplied(255, 244, 214, flash_a));
+                        }
+                    } else {
+                        // Crisp expanding capture shockwave ring on the destination square!
+                        let ring_t = ((a.progress - 0.65) / 0.35).clamp(0.0, 1.0);
+                        let ring_r = sq_size * (0.28 + ring_t * 0.44);
+                        let ring_a = ((1.0 - ring_t) * 215.0) as u8;
+                        painter.circle_stroke(
+                            cc,
+                            ring_r,
+                            Stroke::new(3.5 * (1.0 - ring_t * 0.55), Color32::from_rgba_unmultiplied(255, 96, 68, ring_a)),
+                        );
+                        painter.circle_stroke(
+                            cc,
+                            ring_r * 0.72,
+                            Stroke::new(2.2, Color32::from_rgba_unmultiplied(255, 224, 118, (ring_a as f32 * 0.85) as u8)),
+                        );
                     }
+                } else if a.progress > 0.72 {
+                    // Subtle warm golden landing ripple on quiet moves
+                    let dc = sq_to_screen(
+                        board_rect,
+                        sq_size,
+                        state.orientation,
+                        sq_file(a.dest_sq) as f32,
+                        sq_rank(a.dest_sq) as f32,
+                    );
+                    let rt = ((a.progress - 0.72) / 0.28).clamp(0.0, 1.0);
+                    let ra = ((1.0 - rt) * 125.0) as u8;
+                    painter.circle_stroke(
+                        dc,
+                        sq_size * (0.22 + rt * 0.26),
+                        Stroke::new(2.2, Color32::from_rgba_unmultiplied(248, 214, 112, ra)),
+                    );
                 }
                 let pos = sq_to_screen(
                     board_rect,
@@ -521,68 +575,42 @@ pub fn render_lichess_board_2d(
                 draw_lichess_sprite(&painter, state.atlas, pos, sq_size * a.scale, a.kind, a.color, true);
             }
 
-            // 5. Multi-PV Candidate Arrows & User Tactical Arrows (Right-Click Drag!)
-            for arr in state.pv_arrows.iter().chain(state.arrows.iter()) {
+            // 5. Multi-PV Candidate Arrows, User Tactical Arrows, & Live Arrow Drag Preview!
+            let draw_arrow = |from: u8, to: u8, color: Color32| {
                 let p0 = sq_to_screen(
                     board_rect,
                     sq_size,
                     state.orientation,
-                    sq_file(arr.from) as f32,
-                    sq_rank(arr.from) as f32,
+                    sq_file(from) as f32,
+                    sq_rank(from) as f32,
                 );
                 let p1 = sq_to_screen(
                     board_rect,
                     sq_size,
                     state.orientation,
-                    sq_file(arr.to) as f32,
-                    sq_rank(arr.to) as f32,
+                    sq_file(to) as f32,
+                    sq_rank(to) as f32,
                 );
-                if arr.from == arr.to {
-                    painter.circle_stroke(p0, sq_size * 0.44, Stroke::new(4.0_f32, arr.color));
+                if from == to {
+                    painter.circle_stroke(p0, sq_size * 0.44, Stroke::new(4.2_f32, color));
                 } else {
                     let dir = (p1 - p0).normalized();
                     let perp = Vec2::new(-dir.y, dir.x);
                     let tip_base = p1 - dir * (sq_size * 0.30);
-                    painter.line_segment([p0 + dir * (sq_size * 0.16), tip_base], Stroke::new(sq_size * 0.13, arr.color));
+                    painter.line_segment([p0 + dir * (sq_size * 0.16), tip_base], Stroke::new(sq_size * 0.13, color));
                     painter.add(Shape::convex_polygon(
                         vec![
                             p1,
                             tip_base + perp * (sq_size * 0.22),
                             tip_base - perp * (sq_size * 0.22),
                         ],
-                        arr.color,
+                        color,
                         Stroke::NONE,
                     ));
                 }
-            }
-
-            // 6. Currently Dragged Piece (follows cursor/finger smoothly with lifted drop shadow!)
-            if let (Some(dsq), Some(dpos)) = (state.dragging_sq, state.drag_pos) {
-                if let Some(p) = state.board.squares[dsq as usize] {
-                    if let Some(hover_sq) = screen_to_sq(board_rect, sq_size, state.orientation, dpos) {
-                        let hc = sq_to_screen(
-                            board_rect,
-                            sq_size,
-                            state.orientation,
-                            sq_file(hover_sq) as f32,
-                            sq_rank(hover_sq) as f32,
-                        );
-                        painter.rect_stroke(
-                            Rect::from_center_size(hc, Vec2::splat(sq_size)),
-                            Rounding::ZERO,
-                            Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
-                        );
-                    }
-                    draw_lichess_sprite(&painter, state.atlas, dpos, sq_size, p.kind, p.color, true);
-                }
-            }
-
-            // 7. Pointer Interaction: Drag-and-Drop, Click-to-Move, Multi-Color Right-Click Arrows, & Scroll Zoom!
-            if response.hovered() {
-                let scroll_y = ui.input(|i| i.raw_scroll_delta.y);
-                if scroll_y.abs() > 0.5 {
-                    actions.push(Board2DAction::ZoomDelta(scroll_y * 0.0018));
-                }
+            };
+            for arr in state.pv_arrows.iter().chain(state.arrows.iter()) {
+                draw_arrow(arr.from, arr.to, arr.color);
             }
 
             let arrow_color = ui.input(|i| {
@@ -593,30 +621,101 @@ pub fn render_lichess_board_2d(
                 } else if i.modifiers.alt {
                     Color32::from_rgba_unmultiplied(54, 212, 148, 210) // Emerald
                 } else {
-                    Color32::from_rgba_unmultiplied(242, 184, 52, 210) // Gold
+                    state.arrow_draw_color
                 }
             });
 
-            if response.drag_started_by(egui::PointerButton::Primary) {
-                if let Some(pos) = response.interact_pointer_pos() {
-                    if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
-                        actions.push(Board2DAction::DragStart(sq));
+            // Live translucent preview while dragging a tactical arrow (Right-Click or Touch Arrow Mode!)
+            if let Some(a_from) = *state.right_drag_from {
+                if let Some(cur_pos) = state.drag_pos {
+                    if let Some(a_to) = screen_to_sq(board_rect, sq_size, state.orientation, cur_pos) {
+                        let preview_col = Color32::from_rgba_unmultiplied(
+                            arrow_color.r(),
+                            arrow_color.g(),
+                            arrow_color.b(),
+                            135,
+                        );
+                        draw_arrow(a_from, a_to, preview_col);
                     }
                 }
             }
-            if response.drag_stopped_by(egui::PointerButton::Primary) {
-                if let Some(from) = state.dragging_sq {
+
+            // 6. Currently Dragged Piece (follows cursor/finger smoothly with lifted drop shadow!)
+            if !state.arrow_draw_mode {
+                if let (Some(dsq), Some(dpos)) = (state.dragging_sq, state.drag_pos) {
+                    if let Some(p) = state.board.squares[dsq as usize] {
+                        if let Some(hover_sq) = screen_to_sq(board_rect, sq_size, state.orientation, dpos) {
+                            let hc = sq_to_screen(
+                                board_rect,
+                                sq_size,
+                                state.orientation,
+                                sq_file(hover_sq) as f32,
+                                sq_rank(hover_sq) as f32,
+                            );
+                            painter.rect_stroke(
+                                Rect::from_center_size(hc, Vec2::splat(sq_size)),
+                                Rounding::ZERO,
+                                Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
+                            );
+                        }
+                        draw_lichess_sprite(&painter, state.atlas, dpos, sq_size, p.kind, p.color, true);
+                    }
+                }
+            }
+
+            // 7. Pointer Interaction: Drag-and-Drop, Click-to-Move, Touch Arrow Mode, Multi-Color Right-Click Arrows, & Scroll Zoom!
+            if response.hovered() {
+                let scroll_y = ui.input(|i| i.raw_scroll_delta.y);
+                if scroll_y.abs() > 0.5 {
+                    actions.push(Board2DAction::ZoomDelta(scroll_y * 0.0018));
+                }
+            }
+
+            if state.arrow_draw_mode {
+                // Touch-friendly & single-finger tactical arrow & square circle drawing!
+                if response.drag_started_by(egui::PointerButton::Primary) {
                     if let Some(pos) = response.interact_pointer_pos() {
-                        if let Some(to) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
-                            actions.push(Board2DAction::DragDrop(from, to));
+                        *state.right_drag_from = screen_to_sq(board_rect, sq_size, state.orientation, pos);
+                    }
+                }
+                if response.drag_stopped_by(egui::PointerButton::Primary) {
+                    if let Some(from) = state.right_drag_from.take() {
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            if let Some(to) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
+                                actions.push(Board2DAction::ToggleArrow(from, to, arrow_color));
+                            }
                         }
                     }
                 }
-            }
-            if response.clicked_by(egui::PointerButton::Primary) {
-                if let Some(pos) = response.interact_pointer_pos() {
-                    if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
-                        actions.push(Board2DAction::ClickSquare(sq));
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
+                            actions.push(Board2DAction::ToggleArrow(sq, sq, arrow_color));
+                        }
+                    }
+                }
+            } else {
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
+                            actions.push(Board2DAction::DragStart(sq));
+                        }
+                    }
+                }
+                if response.drag_stopped_by(egui::PointerButton::Primary) {
+                    if let Some(from) = state.dragging_sq {
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            if let Some(to) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
+                                actions.push(Board2DAction::DragDrop(from, to));
+                            }
+                        }
+                    }
+                }
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        if let Some(sq) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
+                            actions.push(Board2DAction::ClickSquare(sq));
+                        }
                     }
                 }
             }

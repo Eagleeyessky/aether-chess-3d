@@ -142,6 +142,7 @@ pub struct GpuRenderer {
     pub queue: wgpu::Queue,
     pub config: wgpu::SurfaceConfiguration,
     pub msaa_samples: u32,
+    pub graphics_quality: u8, // 0 = 120Hz Esports, 1 = Balanced, 2 = Ultra Crisp
     pub adapter_name: String,
 
     // Pipelines
@@ -981,6 +982,7 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
+        let graphics_quality: u8 = 1; // Synchronized immediately with saved user setting after init
         let (scene_msaa_view, scene_color_view, depth_view, blur_a_view, blur_b_view, blur_bg_1, blur_bg_2, blit_bg, glass_bg) =
             Self::create_size_dependent(
                 &device,
@@ -988,6 +990,7 @@ impl GpuRenderer {
                 width,
                 height,
                 msaa_samples,
+                graphics_quality,
                 &blur_bgl,
                 &glass_bgl,
                 &linear_sampler,
@@ -1049,6 +1052,7 @@ impl GpuRenderer {
             queue,
             config,
             msaa_samples,
+            graphics_quality,
             adapter_name,
             sky_pipeline,
             shadow_pipeline,
@@ -1110,6 +1114,7 @@ impl GpuRenderer {
         width: u32,
         height: u32,
         msaa_samples: u32,
+        graphics_quality: u8,
         blur_bgl: &wgpu::BindGroupLayout,
         glass_bgl: &wgpu::BindGroupLayout,
         linear_sampler: &wgpu::Sampler,
@@ -1128,8 +1133,8 @@ impl GpuRenderer {
         wgpu::BindGroup,
         wgpu::BindGroup,
     ) {
-        // On high-DPI Android screens (>1400px), render 3D scene at sharp 0.80x (~1280x2048) + FXAA 3.11 for silky edges at 90-115+ FPS!
-        let (sw, sh) = Self::scene_dims(width, height);
+        // Dynamic user-selectable resolution scaling (0=120Hz Esports, 1=Balanced, 2=Ultra Crisp Native!)
+        let (sw, sh) = Self::scene_dims(width, height, graphics_quality);
 
         let scene_msaa_view = if msaa_samples > 1 {
             let t = device.create_texture(&wgpu::TextureDescriptor {
@@ -1236,12 +1241,69 @@ impl GpuRenderer {
         (scene_msaa_view, scene_color_view, depth_view, blur_a_view, blur_b_view, blur_bg_1, blur_bg_2, blit_bg, glass_bg)
     }
 
-    fn scene_dims(width: u32, height: u32) -> (u32, u32) {
-        if cfg!(target_os = "android") && width.max(height) > 1400 {
-            (((width as f32 * 0.80) as u32).max(1), ((height as f32 * 0.80) as u32).max(1))
+    fn scene_dims(width: u32, height: u32, graphics_quality: u8) -> (u32, u32) {
+        let scale = if cfg!(target_os = "android") {
+            if width.max(height) > 1100 {
+                match graphics_quality {
+                    0 => 0.72, // 120Hz Esports: locked 120 FPS even during heavy captures
+                    1 => 0.85, // Balanced: crisp ~1360x2176 on Y700 + FXAA 3.11
+                    _ => 1.00, // Ultra Crisp: 100% Native 1600x2560 + FXAA 3.11
+                }
+            } else {
+                1.00
+            }
         } else {
-            (width, height)
+            match graphics_quality {
+                0 => 0.85, // 120Hz Esports on integrated GPUs
+                _ => 1.00, // Balanced & Ultra Crisp: Full Native + 4x MSAA
+            }
+        };
+        if scale >= 0.999 {
+            (width.max(1), height.max(1))
+        } else {
+            (((width as f32 * scale) as u32).max(1), ((height as f32 * scale) as u32).max(1))
         }
+    }
+
+    pub fn active_scene_dims(&self) -> (u32, u32) {
+        Self::scene_dims(self.config.width, self.config.height, self.graphics_quality)
+    }
+
+    pub fn set_graphics_quality(&mut self, quality: u8) {
+        let q = quality.min(2);
+        if self.graphics_quality == q {
+            return;
+        }
+        self.graphics_quality = q;
+        let width = self.config.width;
+        let height = self.config.height;
+        if width == 0 || height == 0 {
+            return;
+        }
+        let (msaa, sc, dep, ba, bb, bg1, bg2, bl, gl) = Self::create_size_dependent(
+            &self.device,
+            self.config.format,
+            width,
+            height,
+            self.msaa_samples,
+            self.graphics_quality,
+            &self.blur_bgl,
+            &self.glass_bgl,
+            &self.linear_sampler,
+            &self.blur_buf_1,
+            &self.blur_buf_2,
+            &self.blit_buf,
+            &self.screen_info_buf,
+        );
+        self.scene_msaa_view = msaa;
+        self.scene_color_view = sc;
+        self.depth_view = dep;
+        self.blur_a_view = ba;
+        self.blur_b_view = bb;
+        self.blur_bg_1 = bg1;
+        self.blur_bg_2 = bg2;
+        self.blit_bg = bl;
+        self.glass_bg = gl;
     }
 
     pub fn resize(&mut self, width: u32, height: u32) {
@@ -1277,6 +1339,7 @@ impl GpuRenderer {
             width,
             height,
             self.msaa_samples,
+            self.graphics_quality,
             &self.blur_bgl,
             &self.glass_bgl,
             &self.linear_sampler,
@@ -1635,15 +1698,18 @@ impl GpuRenderer {
         }
         self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
 
-        // Configure Pass 4a Blit: FXAA 3.11 ON in 3D mode (eliminates jagged swords, crowns & rims), crisp 1-tap blit in HD-2D & Lichess 2D!
-        let (sw, sh) = Self::scene_dims(self.config.width, self.config.height);
+        // Configure Pass 4a Blit: FXAA 3.11 ON in 3D mode (always on Android; optional Ultra polish on PC), crisp 1-tap blit in HD-2D & Lichess 2D!
+        let (sw, sh) = Self::scene_dims(self.config.width, self.config.height, self.graphics_quality);
+        let fxaa_on = lists.show_3d_board
+            && !lists.hd2d_mode
+            && (cfg!(target_os = "android") || self.graphics_quality >= 2);
         self.queue.write_buffer(
             &self.blit_buf,
             0,
             bytemuck::bytes_of(&BlurUniform {
                 texel_size: [1.0 / sw as f32, 1.0 / sh as f32],
                 offset: 0.0,
-                mode: if lists.show_3d_board && !lists.hd2d_mode { 1.0 } else { 0.0 },
+                mode: if fxaa_on { 1.0 } else { 0.0 },
             }),
         );
 

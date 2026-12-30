@@ -587,12 +587,23 @@ fn sample_env_ibl(R: vec3<f32>, rough: f32) -> vec3<f32> {
     return env;
 }
 
+// Analytical world-space bump perturbation (projects procedural height gradient onto tangent plane — 100% uniform-control-flow safe!)
+fn perturb_normal(n: vec3<f32>, grad: vec3<f32>, strength: f32) -> vec3<f32> {
+    let tang = grad - n * dot(grad, n);
+    return normalize(n - tang * strength);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let mat_kind = floor(in.color.a + 0.001);
     let v_ao_raw = fract(in.color.a);
     let baked_ao = select(clamp(v_ao_raw, 0.24, 1.0), 1.0, v_ao_raw < 0.05);
-    let N = normalize(in.world_normal);
+    let N_geo = normalize(in.world_normal);
+    // Geometric Specular Anti-Aliasing (Kaplanyan/Hill normal curvature variance — strictly in uniform control flow!)
+    let dndu = dpdx(N_geo);
+    let dndv = dpdy(N_geo);
+    let spec_aa_var = clamp(0.30 * (dot(dndu, dndu) + dot(dndv, dndv)), 0.0, 0.24);
+    var N = N_geo;
     let V = normalize(u.cam_pos.xyz - in.world_pos);
     let L = normalize(u.sun_dir.xyz);
     let t = u.params.x;
@@ -606,7 +617,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // 1 = AGATHA KNIGHTS CLOAK / BANNER (Radiant Chivalry II Royal Agatha Cobalt-Azure Blue + Draped Velvet Folds + Warm Gold Cross!)
     if (mat_kind == 1.0) {
         let uvc = in.uv;
-        let pleat = 0.88 + 0.12 * cos((uvc.x - 0.5) * 22.0 + sin(uvc.y * 5.0) * 0.6);
+        let pleat_phase = (uvc.x - 0.5) * 22.0 + sin(uvc.y * 5.0) * 0.6;
+        let pleat = 0.88 + 0.12 * cos(pleat_phase);
         let hem_shade = smoothstep(0.0, 0.20, uvc.y) * 0.14 + 0.86;
         var srgb_c = mix(vec3<f32>(0.09, 0.28, 0.72), vec3<f32>(0.18, 0.48, 0.94), uvc.y) * pleat * hem_shade;
         let weave = sin(uvc.x * 110.0) * sin(uvc.y * 110.0) * 0.016;
@@ -623,11 +635,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
         albedo = srgb_to_lin(srgb_c);
         roughness = max(roughness, 0.64);
+        // Analytical velvet drape fold normal relief
+        let fold_dx = -sin(pleat_phase) * 0.28;
+        let fold_dy = cos(uvc.y * 5.0) * 0.06;
+        N = perturb_normal(N, vec3<f32>(fold_dx, fold_dy, fold_dx * 0.35), 0.72);
     }
     // 2 = MASON ORDER CLOAK / BANNER (Rich Mason War-Crimson + Charcoal Flanks + Burnished Bronze Chevron!)
     else if (mat_kind == 2.0) {
         let uvc = in.uv;
-        let pleat = 0.88 + 0.12 * cos((uvc.x - 0.5) * 22.0 + sin(uvc.y * 5.0) * 0.6);
+        let pleat_phase = (uvc.x - 0.5) * 22.0 + sin(uvc.y * 5.0) * 0.6;
+        let pleat = 0.88 + 0.12 * cos(pleat_phase);
         let hem_shade = smoothstep(0.0, 0.20, uvc.y) * 0.16 + 0.84;
         var srgb_c = mix(vec3<f32>(0.42, 0.04, 0.05), vec3<f32>(0.72, 0.09, 0.10), uvc.y) * pleat * hem_shade;
         if (uvc.x < 0.13 || uvc.x > 0.87 || uvc.y < 0.085) {
@@ -644,11 +661,23 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
         albedo = srgb_to_lin(srgb_c);
         roughness = max(roughness, 0.64);
+        let fold_dx = -sin(pleat_phase) * 0.28;
+        let fold_dy = cos(uvc.y * 5.0) * 0.06;
+        N = perturb_normal(N, vec3<f32>(fold_dx, fold_dy, fold_dx * 0.35), 0.72);
     }
     // 3 = BRUSHED FORGED PLATE ARMOR (Hammered Micro-Relief + Realistic Polished Steel vs Blackened Iron — ZERO Plastic Neon!)
     else if (mat_kind == 3.0) {
         let is_white_piece = in.tint.a < 0.5;
-        let hammer = sin(in.world_pos.x * 32.0 + in.world_pos.y * 28.0) * cos(in.world_pos.z * 32.0 - in.world_pos.y * 22.0) * 0.065;
+        let px = in.world_pos.x * 32.0 + in.world_pos.y * 28.0;
+        let pz = in.world_pos.z * 32.0 - in.world_pos.y * 22.0;
+        let hammer = sin(px) * cos(pz) * 0.065;
+        // Analytical hammered-steel dimple normal gradient (catches crisp directional sun glints on armor curvature!)
+        let hg = vec3<f32>(
+            cos(px) * cos(pz),
+            cos(px) * cos(pz) * 0.85 + sin(px) * sin(pz) * 0.68,
+            -sin(px) * sin(pz)
+        );
+        N = perturb_normal(N, hg, select(0.11, 0.085, is_white_piece));
         albedo *= (0.96 + hammer);
         metalness = select(0.80, 0.88, is_white_piece);
         roughness = clamp(select(0.32, 0.23, is_white_piece) - hammer * 0.55, 0.16, 0.44);
@@ -658,7 +687,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     // 4 = AGED ANTIQUE GOLD / BURNISHED WAR-BRONZE TRIM (Realistic Patina — ZERO Highlighter Yellow!)
     else if (mat_kind == 4.0) {
-        let patina = sin(in.world_pos.x * 24.0 + in.world_pos.z * 24.0) * 0.04;
+        let gx = in.world_pos.x * 24.0 + in.world_pos.z * 24.0;
+        let patina = sin(gx) * 0.04;
+        N = perturb_normal(N, vec3<f32>(cos(gx), sin(in.world_pos.y * 26.0) * 0.5, cos(gx)), 0.06);
         albedo *= (0.94 + patina);
         metalness = 0.90;
         roughness = 0.26;
@@ -703,7 +734,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         metalness = mix(select(0.22, 0.05, is_light), 0.84, filigree);
         roughness = mix(select(0.28, 0.34, is_light), 0.22, filigree);
 
-        // REAL-TIME 64-BIT PIECE CONTACT AMBIENT OCCLUSION + TILE GROUT AO + BORDER RIM AO!
+        // REAL-TIME 64-BIT PIECE CONTACT AMBIENT OCCLUSION + TILE GROUT AO + BORDER RIM AO + BEVELED STONE NORMALS!
         let sq_f = clamp(i32(floor(in.world_pos.x + 4.0)), 0, 7);
         let sq_r = clamp(i32(floor(4.0 - in.world_pos.z)), 0, 7);
         let sq_idx = u32(sq_r * 8 + sq_f);
@@ -714,6 +745,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let edge_rim = max(abs(in.world_pos.x), abs(in.world_pos.z));
         let frame_ao = mix(0.76, 1.0, smoothstep(4.02, 3.68, edge_rim));
         extra_ao = piece_ao * grout_ao * frame_ao;
+        // Carved tile bevel + subtle polished marble micro-relief
+        let bx_s = (1.0 - smoothstep(0.0, 0.045, uvt.x)) - (1.0 - smoothstep(0.0, 0.045, 1.0 - uvt.x));
+        let bz_s = (1.0 - smoothstep(0.0, 0.045, uvt.y)) - (1.0 - smoothstep(0.0, 0.045, 1.0 - uvt.y));
+        let marble_g = vec3<f32>(
+            cos(mp.x * 1.9 + cos(mp.y * 1.7) * 1.6) * 0.035 + bx_s * 0.24,
+            0.0,
+            cos(mp.y * 2.3 - sin(mp.x * 2.1 + w1) * 1.4) * 0.035 + bz_s * 0.24
+        );
+        N = perturb_normal(N, marble_g, 0.85);
     }
     // 8 = WARM SUNLIT CHISELED SANDSTONE COUNCIL COURTYARD PAVING (Clean Weathered Flagstones + Subtle Tarnished Bronze Compass!)
     else if (mat_kind == 8.0) {
@@ -738,12 +778,21 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(p_s);
         metalness = g * 0.68;
         roughness = mix(0.68, 0.30, g);
+        // Flagstone surface grain & radial mortar channel bump
+        let stone_gx = cos(in.world_pos.x * 4.7) * cos(in.world_pos.z * 4.3) * 0.12 + cos(in.world_pos.x * 13.0 - in.world_pos.z * 11.0) * 0.07;
+        let stone_gz = -sin(in.world_pos.x * 4.7) * sin(in.world_pos.z * 4.3) * 0.12 - cos(in.world_pos.x * 13.0 - in.world_pos.z * 11.0) * 0.07;
+        let m_bump = (1.0 - smoothstep(0.0, 0.06, ring_f)) * 0.28;
+        let rdir = in.world_pos.xz / max(r, 0.001);
+        N = perturb_normal(N, vec3<f32>(stone_gx + rdir.x * m_bump, 0.0, stone_gz + rdir.y * m_bump), 0.75);
     }
-    // 9 = SUNLIT ALPINE RIVER MOAT WATER (Natural Deep Cerulean-Teal Reflections!)
+    // 9 = SUNLIT ALPINE RIVER MOAT WATER (Natural Deep Cerulean-Teal + Real Animated Wave Normals!)
     else if (mat_kind == 9.0) {
         let wp = in.world_pos.xz * 1.4;
-        let wv = sin(wp.x * 2.8 + t * 2.0) * cos(wp.y * 2.5 - t * 1.6) * 0.5 + 0.5;
-        let rip = sin(wp.x * 4.7 - wp.y * 3.9 + t * 1.5) * 0.5 + 0.5;
+        let ph1 = wp.x * 2.8 + t * 2.0;
+        let ph2 = wp.y * 2.5 - t * 1.6;
+        let ph3 = wp.x * 4.7 - wp.y * 3.9 + t * 1.5;
+        let wv = sin(ph1) * cos(ph2) * 0.5 + 0.5;
+        let rip = sin(ph3) * 0.5 + 0.5;
         let caust = pow(abs(sin(wp.x * 3.4 + wp.y * 2.6 + t * 1.7) * cos(wp.x * 2.2 - wp.y * 3.8 - t * 1.4)), 6.0);
         let r_moat = length(in.world_pos.xz);
         let shore_foam = (exp(-abs(r_moat - 19.1) * 4.5) + exp(-abs(r_moat - 25.3) * 4.5)) * (0.45 + 0.45 * sin(wp.x * 5.0 + t * 2.5));
@@ -752,10 +801,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(w_srgb);
         metalness = 0.70;
         roughness = 0.14;
+        // Analytical multi-wave water surface normal (catches real directional sunlight & sky reflections!)
+        let dw_dx = cos(ph1) * cos(ph2) * 0.16 + cos(ph3) * 0.11;
+        let dw_dz = -sin(ph1) * sin(ph2) * 0.15 - cos(ph3) * 0.10;
+        N = perturb_normal(N, vec3<f32>(dw_dx, 0.0, dw_dz), 1.0);
         let spec_glint = pow(max(0.0, sin(wp.x * 5.2 + t * 2.6) * cos(wp.y * 4.8 + t * 2.1)), 10.0);
-        emissive += vec3<f32>(1.0, 0.88, 0.62) * (spec_glint * 0.62 + caust * 0.14);
+        emissive += vec3<f32>(1.0, 0.88, 0.62) * (spec_glint * 0.48 + caust * 0.14);
     }
-    // 10 = CHISELED MEDIEVAL ASHLAR STONE MASONRY (Weathered Fortress Granite + Mossy Grout!)
+    // 10 = CHISELED MEDIEVAL ASHLAR STONE MASONRY (Weathered Fortress Granite + Chiseled Block Relief!)
     else if (mat_kind == 10.0) {
         let sp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 1.45;
         let row = floor(sp.y);
@@ -769,6 +822,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = albedo * block_var * select(1.0, 0.44, mortar > 0.5);
         metalness = 0.04;
         roughness = 0.84;
+        // Chiseled block mortar edge bevel + rough granite normal relief
+        let bev_x = (1.0 - smoothstep(0.0, 0.09, bx)) - (1.0 - smoothstep(0.0, 0.09, 1.0 - bx));
+        let bev_y = (1.0 - smoothstep(0.0, 0.11, by)) - (1.0 - smoothstep(0.0, 0.11, 1.0 - by));
+        let gx_s = cos(sp.x * 8.5) * cos(sp.y * 7.8) * 0.16 + bev_x * 0.34;
+        let gy_s = -sin(sp.x * 8.5) * sin(sp.y * 7.8) * 0.16 + bev_y * 0.36;
+        N = perturb_normal(N, vec3<f32>(gx_s, gy_s, gx_s * 0.7), 0.78);
     }
     // 11 = SUNLIT HIGHLAND VALLEY MEADOW TERRAIN (Rich Natural Emerald-Olive — Bright yet Realistic!)
     else if (mat_kind == 11.0) {
@@ -780,10 +839,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(meadow_s);
         metalness = 0.02;
         roughness = 0.88;
+        let mgx = cos(gp.x * 2.1) * 0.14 + cos(gp.x * 1.4 + gp.y * 0.9 - t * 0.85) * 0.08;
+        let mgz = -sin(gp.y * 3.7) * 0.14;
+        N = perturb_normal(N, vec3<f32>(mgx, 0.0, mgz), 0.65);
     }
     // 12 = STRATIFIED ALPINE GRANITE CLIFFS (Dark Slate Rock Strata + Weathered Snowline!)
     else if (mat_kind == 12.0) {
-        let strata = sin(in.world_pos.y * 1.8 + sin(in.world_pos.x * 0.4 + in.world_pos.z * 0.35) * 1.8) * 0.5 + 0.5;
+        let strata_ph = in.world_pos.y * 1.8 + sin(in.world_pos.x * 0.4 + in.world_pos.z * 0.35) * 1.8;
+        let strata = sin(strata_ph) * 0.5 + 0.5;
         let crag = cos(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.5 + 0.5;
         var rock_s = mix(vec3<f32>(0.16, 0.18, 0.22), vec3<f32>(0.36, 0.34, 0.31), strata * 0.55 + crag * 0.45);
         let snow_f = smoothstep(6.2, 10.4, in.world_pos.y + (crag - 0.5) * 2.2) * smoothstep(0.28, 0.68, N.y);
@@ -791,25 +854,34 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         albedo = srgb_to_lin(rock_s);
         metalness = 0.05;
         roughness = 0.88;
+        N = perturb_normal(N, vec3<f32>(-sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22, cos(strata_ph) * 0.32, sin(in.world_pos.x * 0.75 - in.world_pos.z * 0.65) * 0.22), 0.75);
     }
     // 13 = AGED DARK OAK TIMBER (Weathered Grain + Warm Oiled Sheen!)
     else if (mat_kind == 13.0) {
         let wp = vec2<f32>(in.world_pos.x + in.world_pos.z, in.world_pos.y) * 8.2;
-        let streak = sin(wp.y * 2.6 + sin(wp.x * 1.6) * 2.5) * 0.5 + 0.5;
-        let knot = exp(-pow(fract(wp.x * 0.18) - 0.5, 2.0) * 40.0) * 0.12;
+        let grain_ph = wp.y * 2.6 + sin(wp.x * 1.6) * 2.5;
+        let streak = sin(grain_ph) * 0.5 + 0.5;
+        let kd = fract(wp.x * 0.18) - 0.5;
+        let knot = exp(-(kd * kd) * 40.0) * 0.12;
         albedo *= (0.72 + streak * 0.36 - knot);
         metalness = 0.05;
         roughness = 0.72;
+        N = perturb_normal(N, vec3<f32>(cos(wp.x * 1.6) * cos(grain_ph) * 0.14, cos(grain_ph) * 0.18, cos(wp.x * 1.6) * 0.10), 0.65);
     }
     // 14 = RIPPLED DAMASCUS FORGED STEEL BLADE (Folded Watered-Steel Wave Pattern + Authentic Cold Steel Specular!)
     else if (mat_kind == 14.0) {
         metalness = 0.94;
         roughness = 0.14;
-        let dam = sin(in.world_pos.y * 36.0 + sin(in.world_pos.x * 22.0 + in.world_pos.z * 22.0) * 2.2) * 0.5 + 0.5;
+        let dam_ph = in.world_pos.y * 36.0 + sin(in.world_pos.x * 22.0 + in.world_pos.z * 22.0) * 2.2;
+        let dam = sin(dam_ph) * 0.5 + 0.5;
+        N = perturb_normal(N, vec3<f32>(cos(dam_ph) * 0.06, cos(dam_ph) * 0.08, sin(dam_ph) * 0.06), 0.60);
         albedo *= (0.82 + dam * 0.24);
         let fres = pow(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 3.0);
         emissive += vec3<f32>(0.52, 0.58, 0.66) * fres * 0.18;
     }
+
+    // Apply Geometric Specular Anti-Aliasing (silky shimmer-free crowns, blades & filigree!)
+    let roughness_aa = sqrt(clamp(roughness * roughness + spec_aa_var, 0.015, 0.96));
 
     // Calibrated Gritty Cinematic Linear PBR Sun + Analytical IBL + Multi-Layer Ambient Occlusion + 4-Tap PCF Shadows!
     let H = normalize(L + V);
@@ -836,9 +908,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let f0 = mix(vec3<f32>(0.04), albedo, metalness);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - ndotv, 4.5);
     let ibl_scale = select(mix(0.16, 0.46, metalness), mix(0.24, 0.78, metalness), in.tint.a < 0.5);
-    let env_ibl = sample_env_ibl(R, roughness) * fresnel * ibl_scale * (1.0 - roughness * 0.55);
+    let env_ibl = sample_env_ibl(R, roughness_aa) * fresnel * ibl_scale * (1.0 - roughness_aa * 0.55);
 
-    let spec_pow = mix(140.0, 12.0, roughness * roughness);
+    let spec_pow = mix(140.0, 12.0, roughness_aa * roughness_aa);
     let spec_str = mix(0.05, 1.32, metalness);
     let spec_tint = mix(vec3<f32>(1.0), albedo, metalness);
     let spec = pow(ndoth, spec_pow) * spec_str * spec_tint * sun_col * shadow * mix(0.55, 1.0, total_ao);
@@ -1200,7 +1272,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let luma = dot(col, vec3<f32>(0.2126, 0.7152, 0.0722));
     col = max(mix(vec3<f32>(luma), col, 1.10), vec3<f32>(0.0));
 
-    return vec4<f32>(col, texel.a * in.alpha);
+    // Kinetic HD-2D capture impact white hit-flash (encoded cleanly when alpha > 1.5!)
+    var out_alpha = in.alpha;
+    if (in.alpha > 1.5) {
+        let hit_flash = clamp(in.alpha - 2.0, 0.0, 1.0);
+        col = mix(col, vec3<f32>(1.0, 0.96, 0.86), hit_flash * 0.84);
+        out_alpha = 1.0;
+    }
+
+    return vec4<f32>(col, texel.a * out_alpha);
 }
 "#;
 
