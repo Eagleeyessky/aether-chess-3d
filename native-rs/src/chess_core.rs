@@ -917,17 +917,112 @@ impl Board {
     }
 
     pub fn parse_san(&self, san: &str) -> Option<ChessMove> {
-        let clean = san
+        let raw = san
             .trim()
             .trim_end_matches(|c| matches!(c, '+' | '#' | '!' | '?'));
-        for mv in self.legal_moves() {
+        if raw.is_empty() {
+            return None;
+        }
+        // Normalize castling with zeroes / lowercase (0-0, 0-0-0, o-o, o-o-o) and promotions (e8Q -> e8=Q)
+        let normalized: String = match raw {
+            "0-0" | "o-o" | "O-O" => "O-O".to_string(),
+            "0-0-0" | "o-o-o" | "O-O-O" => "O-O-O".to_string(),
+            _ => {
+                let bytes = raw.as_bytes();
+                if bytes.len() >= 3 {
+                    let last = bytes[bytes.len() - 1] as char;
+                    let prev = bytes[bytes.len() - 2] as char;
+                    if matches!(last.to_ascii_uppercase(), 'Q' | 'R' | 'B' | 'N') {
+                        if prev == '=' {
+                            format!(
+                                "{}{}",
+                                &raw[..raw.len() - 1],
+                                last.to_ascii_uppercase()
+                            )
+                        } else if matches!(prev, '1' | '8') {
+                            format!(
+                                "{}={}",
+                                &raw[..raw.len() - 1],
+                                last.to_ascii_uppercase()
+                            )
+                        } else {
+                            raw.to_string()
+                        }
+                    } else {
+                        raw.to_string()
+                    }
+                } else {
+                    raw.to_string()
+                }
+            }
+        };
+
+        let legal = self.legal_moves();
+        for &mv in &legal {
             let s = self.move_to_san(mv);
             let sc = s.trim_end_matches(|c| matches!(c, '+' | '#'));
-            if sc == clean {
+            if sc == normalized {
                 return Some(mv);
             }
         }
-        self.parse_uci(clean)
+        if let Some(mv) = self.parse_uci(raw) {
+            return Some(mv);
+        }
+        // Fallback for over-disambiguated or long-algebraic SAN (e.g. Nb1d2, Ng1-f3, Ra1xd1)
+        let mut s = normalized.as_str();
+        let piece_kind = match s.chars().next() {
+            Some('K') => {
+                s = &s[1..];
+                PieceKind::King
+            }
+            Some('Q') => {
+                s = &s[1..];
+                PieceKind::Queen
+            }
+            Some('R') => {
+                s = &s[1..];
+                PieceKind::Rook
+            }
+            Some('B') => {
+                s = &s[1..];
+                PieceKind::Bishop
+            }
+            Some('N') => {
+                s = &s[1..];
+                PieceKind::Knight
+            }
+            _ => PieceKind::Pawn,
+        };
+        let (body, promo) = if let Some(idx) = s.find('=') {
+            let pk = s[idx + 1..].chars().next().and_then(PieceKind::from_char);
+            (&s[..idx], pk)
+        } else {
+            (s, None)
+        };
+        let stripped: String = body.chars().filter(|&c| c != 'x' && c != '-').collect();
+        if stripped.len() < 2 {
+            return None;
+        }
+        let to = parse_sq(&stripped[stripped.len() - 2..])?;
+        let disamb = &stripped[..stripped.len() - 2];
+        let mut src_file: Option<i32> = None;
+        let mut src_rank: Option<i32> = None;
+        for ch in disamb.chars() {
+            if ('a'..='h').contains(&ch) {
+                src_file = Some((ch as u8 - b'a') as i32);
+            } else if ('1'..='8').contains(&ch) {
+                src_rank = Some((ch as u8 - b'1') as i32);
+            } else {
+                return None;
+            }
+        }
+        legal.into_iter().find(|&mv| {
+            mv.to == to
+                && mv.promotion == promo
+                && self.squares[mv.from as usize].map(|p| p.kind) == Some(piece_kind)
+                && src_file.map_or(true, |f| sq_file(mv.from) == f)
+                && src_rank.map_or(true, |r| sq_rank(mv.from) == r)
+        })
     }
 
     // ==================== GRANDMASTER PURE-RUST ENGINE (ZOBRIST TT + NMP + LMR + TAPERED EVAL) ====================
@@ -2127,6 +2222,359 @@ pub fn analyze_full_game(
     }
 }
 
+// ==================== FULL STATE-MACHINE PGN PARSER & SEVEN-TAG-ROSTER EXPORTER ====================
+
+const STARTING_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+#[derive(Debug, Clone)]
+pub struct ParsedPgn {
+    pub headers: Vec<(String, String)>,
+    pub initial_fen: Option<String>,
+    pub white: Option<String>,
+    pub black: Option<String>,
+    pub event: Option<String>,
+    pub result: Option<String>,
+    pub moves: Vec<(Board, String, ChessMove, Board)>,
+    pub final_board: Board,
+}
+
+fn strip_move_number(tok: &str) -> &str {
+    let bytes = tok.as_bytes();
+    let mut idx = 0;
+    while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+        idx += 1;
+    }
+    if idx > 0 && idx < bytes.len() && bytes[idx] == b'.' {
+        while idx < bytes.len() && bytes[idx] == b'.' {
+            idx += 1;
+        }
+        return &tok[idx..];
+    }
+    if !bytes.is_empty() && bytes.iter().all(|&b| b == b'.') {
+        return "";
+    }
+    tok
+}
+
+fn escape_pgn_tag(val: &str) -> String {
+    let mut out = String::with_capacity(val.len());
+    for ch in val.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' | '\r' => out.push(' '),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+pub fn parse_pgn_full(pgn: &str) -> Result<ParsedPgn, String> {
+    let chars: Vec<char> = pgn.trim_start_matches('\u{feff}').chars().collect();
+    let n = chars.len();
+    let mut i = 0usize;
+
+    let mut headers: Vec<(String, String)> = Vec::new();
+    let mut move_tokens: Vec<String> = Vec::new();
+    let mut movetext_result: Option<String> = None;
+
+    while i < n {
+        let ch = chars[i];
+        if ch.is_whitespace() {
+            i += 1;
+            continue;
+        }
+
+        // PGN '%' escape line at start of line
+        if ch == '%' && (i == 0 || chars[i - 1] == '\n' || chars[i - 1] == '\r') {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Tag pair: [Key "Value"]
+        if ch == '[' {
+            i += 1;
+            while i < n && chars[i].is_whitespace() {
+                i += 1;
+            }
+            let mut key = String::new();
+            while i < n && !chars[i].is_whitespace() && chars[i] != '"' && chars[i] != ']' {
+                key.push(chars[i]);
+                i += 1;
+            }
+            while i < n && chars[i].is_whitespace() {
+                i += 1;
+            }
+            let mut val = String::new();
+            if i < n && chars[i] == '"' {
+                i += 1;
+                while i < n {
+                    if chars[i] == '\\' && i + 1 < n {
+                        val.push(chars[i + 1]);
+                        i += 2;
+                    } else if chars[i] == '"' {
+                        i += 1;
+                        break;
+                    } else {
+                        val.push(chars[i]);
+                        i += 1;
+                    }
+                }
+            } else {
+                while i < n && chars[i] != ']' {
+                    val.push(chars[i]);
+                    i += 1;
+                }
+                val = val.trim().to_string();
+            }
+            while i < n && chars[i] != ']' {
+                i += 1;
+            }
+            if i < n && chars[i] == ']' {
+                i += 1;
+            }
+            if !key.is_empty() {
+                headers.push((key, val));
+            }
+            continue;
+        }
+
+        // Brace comment: { ... } (including [%clk ...], [%eval ...], etc.)
+        if ch == '{' {
+            i += 1;
+            while i < n && chars[i] != '}' {
+                i += 1;
+            }
+            if i < n && chars[i] == '}' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // End-of-line comment: ; ...
+        if ch == ';' {
+            while i < n && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Recursive Annotation Variation (RAV): ( ... ), nested arbitrarily deep
+        if ch == '(' {
+            let mut depth = 1usize;
+            i += 1;
+            while i < n && depth > 0 {
+                match chars[i] {
+                    '{' => {
+                        i += 1;
+                        while i < n && chars[i] != '}' {
+                            i += 1;
+                        }
+                        if i < n {
+                            i += 1;
+                        }
+                    }
+                    ';' => {
+                        while i < n && chars[i] != '\n' {
+                            i += 1;
+                        }
+                    }
+                    '(' => {
+                        depth += 1;
+                        i += 1;
+                    }
+                    ')' => {
+                        depth -= 1;
+                        i += 1;
+                    }
+                    _ => i += 1,
+                }
+            }
+            continue;
+        }
+
+        if ch == ')' {
+            i += 1;
+            continue;
+        }
+
+        // Numeric Annotation Glyph: $1, $6, ...
+        if ch == '$' {
+            i += 1;
+            while i < n && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            continue;
+        }
+
+        // Contiguous movetext token
+        let mut raw_tok = String::new();
+        while i < n {
+            let c = chars[i];
+            if c.is_whitespace() || matches!(c, '[' | '{' | '(' | ')' | ';' | '$') {
+                break;
+            }
+            raw_tok.push(c);
+            i += 1;
+        }
+
+        if raw_tok.is_empty() {
+            continue;
+        }
+
+        // Game termination markers
+        if matches!(raw_tok.as_str(), "1-0" | "0-1" | "1/2-1/2" | "*") {
+            movetext_result = Some(raw_tok);
+            break;
+        }
+
+        let cleaned = strip_move_number(&raw_tok);
+        if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("e.p.") {
+            continue;
+        }
+        if matches!(cleaned, "1-0" | "0-1" | "1/2-1/2" | "*") {
+            movetext_result = Some(cleaned.to_string());
+            break;
+        }
+        move_tokens.push(cleaned.to_string());
+    }
+
+    if headers.is_empty() && move_tokens.is_empty() && movetext_result.is_none() {
+        return Err("Empty PGN input".to_string());
+    }
+
+    let find_header = |name: &str| -> Option<String> {
+        headers
+            .iter()
+            .rev()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.clone())
+    };
+
+    let initial_fen = find_header("FEN").filter(|f| !f.trim().is_empty());
+    let white = find_header("White");
+    let black = find_header("Black");
+    let event = find_header("Event");
+    let result = find_header("Result").or(movetext_result);
+
+    let mut board = match &initial_fen {
+        Some(fen) => Board::from_fen(fen)
+            .ok_or_else(|| format!("Invalid [FEN] header: '{fen}'"))?,
+        None => Board::starting(),
+    };
+
+    let mut moves = Vec::with_capacity(move_tokens.len());
+    for (ply_idx, tok) in move_tokens.iter().enumerate() {
+        let mv = board
+            .parse_san(tok)
+            .or_else(|| board.parse_uci(tok))
+            .ok_or_else(|| {
+                format!(
+                    "Illegal or unrecognized move '{}' at ply {}",
+                    tok,
+                    ply_idx + 1
+                )
+            })?;
+        let before = board.clone();
+        let norm_san = before.move_to_san(mv);
+        board.make_move(mv);
+        let after = board.clone();
+        moves.push((before, norm_san, mv, after));
+    }
+
+    Ok(ParsedPgn {
+        headers,
+        initial_fen,
+        white,
+        black,
+        event,
+        result,
+        moves,
+        final_board: board,
+    })
+}
+
+pub fn format_pgn_full(
+    event: &str,
+    white: &str,
+    black: &str,
+    result: &str,
+    date_utc: &str,
+    initial_fen: Option<&str>,
+    sans: &[String],
+) -> String {
+    let ev = if event.trim().is_empty() { "Casual Game" } else { event.trim() };
+    let wh = if white.trim().is_empty() { "White" } else { white.trim() };
+    let bl = if black.trim().is_empty() { "Black" } else { black.trim() };
+    let res = if result.trim().is_empty() { "*" } else { result.trim() };
+
+    let date_clean = date_utc.trim();
+    let date_pgn = if date_clean.len() >= 10 {
+        date_clean[..10].replace('-', ".")
+    } else if !date_clean.is_empty() {
+        date_clean.replace('-', ".")
+    } else {
+        "????.??.??".to_string()
+    };
+
+    let mut out = String::with_capacity(256 + sans.len() * 8);
+    out.push_str(&format!("[Event \"{}\"]\n", escape_pgn_tag(ev)));
+    out.push_str("[Site \"ChivalryChess\"]\n");
+    out.push_str(&format!("[Date \"{}\"]\n", escape_pgn_tag(&date_pgn)));
+    out.push_str("[Round \"-\"]\n");
+    out.push_str(&format!("[White \"{}\"]\n", escape_pgn_tag(wh)));
+    out.push_str(&format!("[Black \"{}\"]\n", escape_pgn_tag(bl)));
+    out.push_str(&format!("[Result \"{}\"]\n", escape_pgn_tag(res)));
+
+    let custom_fen = initial_fen
+        .map(str::trim)
+        .filter(|f| !f.is_empty() && *f != STARTING_FEN);
+
+    let (mut move_num, mut white_to_move) = (1usize, true);
+    if let Some(fen) = custom_fen {
+        out.push_str("[SetUp \"1\"]\n");
+        out.push_str(&format!("[FEN \"{}\"]\n", escape_pgn_tag(fen)));
+        if let Some(b) = Board::from_fen(fen) {
+            move_num = b.fullmove.max(1) as usize;
+            white_to_move = b.side == Color::White;
+        }
+    }
+    out.push('\n');
+
+    let mut tokens: Vec<String> = Vec::with_capacity(sans.len() + 1);
+    for (idx, san) in sans.iter().enumerate() {
+        if white_to_move {
+            tokens.push(format!("{move_num}. {san}"));
+            white_to_move = false;
+        } else {
+            if idx == 0 {
+                tokens.push(format!("{move_num}... {san}"));
+            } else {
+                tokens.push(san.clone());
+            }
+            white_to_move = true;
+            move_num += 1;
+        }
+    }
+    tokens.push(res.to_string());
+
+    let mut line_len = 0usize;
+    for tok in tokens {
+        if line_len > 0 && line_len + 1 + tok.len() > 80 {
+            out.push('\n');
+            line_len = 0;
+        } else if line_len > 0 {
+            out.push(' ');
+            line_len += 1;
+        }
+        out.push_str(&tok);
+        line_len += tok.len();
+    }
+    out
+}
+
 pub fn detect_opening_name(sans: &[String]) -> &'static str {
     if sans.is_empty() {
         return "Starting Position";
@@ -2464,5 +2912,107 @@ mod tests {
                 b.make_move(mv);
             }
         }
+    }
+
+    #[test]
+    fn parse_pgn_full_lichess_and_chesscom_annotations() {
+        let pgn = r#"[Event "Rated Rapid game"]
+[Site "https://lichess.org/AbCdEf12"]
+[Date "2026.04.10"]
+[White "Sir \"Agatha\" Knight"]
+[Black "Mason_Warlord"]
+[Result "1-0"]
+
+1. e4 { [%eval 0.17] [%clk 0:10:00] } 1... e5 { [%clk 0:09:58] }
+2. Nf3! $1 (2. f4 exf4 (2... d5 3. exd5 { nested (comment) }) 3. Nf3) 2... Nc6?! $6 ; classical defense
+3. Bc4 Bc5 4. 0-0 Nf6 5. d3 0-0 6. c3 d6 1-0
+"#;
+        let parsed = parse_pgn_full(pgn).expect("should parse annotated Lichess PGN");
+        assert_eq!(parsed.event.as_deref(), Some("Rated Rapid game"));
+        assert_eq!(parsed.white.as_deref(), Some("Sir \"Agatha\" Knight"));
+        assert_eq!(parsed.black.as_deref(), Some("Mason_Warlord"));
+        assert_eq!(parsed.result.as_deref(), Some("1-0"));
+        assert!(parsed.initial_fen.is_none());
+        assert_eq!(parsed.moves.len(), 12);
+        assert_eq!(parsed.moves[0].1, "e4");
+        assert_eq!(parsed.moves[6].1, "O-O");
+        assert_eq!(parsed.moves[9].1, "O-O");
+        assert_eq!(parsed.moves[11].1, "d6");
+    }
+
+    #[test]
+    fn parse_pgn_full_custom_fen_promotions_and_uci_fallback() {
+        let pgn_valid = r#"[Event "Endgame Study"]
+[SetUp "1"]
+[FEN "8/4P1k1/8/8/8/8/5PPP/6K1 w - - 0 40"]
+[Result "*"]
+
+40.e8Q g7f6 41.Qe8-f8+ *
+"#;
+        let parsed = parse_pgn_full(pgn_valid).expect("should parse custom FEN + e8Q + UCI");
+        assert_eq!(
+            parsed.initial_fen.as_deref(),
+            Some("8/4P1k1/8/8/8/8/5PPP/6K1 w - - 0 40")
+        );
+        assert_eq!(parsed.moves.len(), 3);
+        assert_eq!(parsed.moves[0].1, "e8=Q");
+        assert_eq!(parsed.moves[1].1, "Kf6");
+        assert_eq!(parsed.moves[2].1, "Qf8+");
+        assert!(parsed.final_board.in_check(Color::Black));
+
+        // Illegal move must return Err
+        assert!(parse_pgn_full("1. e4 e5 2. Qh5 Ke7 3. Qxe9").is_err());
+        assert!(parse_pgn_full("   \n\t  ").is_err());
+    }
+
+    #[test]
+    fn format_pgn_full_round_trips_startpos_and_custom_fen() {
+        let sans: Vec<String> = ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6", "O-O"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let exported = format_pgn_full(
+            "Agatha Championship",
+            "High King \"Argon\"",
+            "Malric Terrowin",
+            "1-0",
+            "2026-04-12 19:30",
+            None,
+            &sans,
+        );
+        assert!(exported.contains("[Site \"ChivalryChess\"]"));
+        assert!(exported.contains("[Date \"2026.04.12\"]"));
+        assert!(exported.contains("[Round \"-\"]"));
+        assert!(!exported.contains("[SetUp \"1\"]"));
+
+        let parsed = parse_pgn_full(&exported).expect("round-trip startpos PGN must parse");
+        assert_eq!(parsed.event.as_deref(), Some("Agatha Championship"));
+        assert_eq!(parsed.white.as_deref(), Some("High King \"Argon\""));
+        assert_eq!(parsed.black.as_deref(), Some("Malric Terrowin"));
+        assert_eq!(parsed.result.as_deref(), Some("1-0"));
+        let reparsed_sans: Vec<String> = parsed.moves.iter().map(|m| m.1.clone()).collect();
+        assert_eq!(reparsed_sans, sans);
+
+        // Custom FEN with Black to move first
+        let fen = "4k3/8/8/8/8/8/4P3/4K3 b - - 0 25";
+        let fen_sans = vec!["Kd7".to_string(), "e4".to_string(), "Ke6".to_string()];
+        let exported_fen = format_pgn_full(
+            "Custom Endgame",
+            "White",
+            "Black",
+            "1/2-1/2",
+            "2026-04-12",
+            Some(fen),
+            &fen_sans,
+        );
+        assert!(exported_fen.contains("[SetUp \"1\"]"));
+        assert!(exported_fen.contains("[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 25\"]"));
+        assert!(exported_fen.contains("25... Kd7 26. e4 Ke6 1/2-1/2"));
+
+        let parsed_fen = parse_pgn_full(&exported_fen).expect("round-trip custom FEN PGN must parse");
+        assert_eq!(parsed_fen.initial_fen.as_deref(), Some(fen));
+        assert_eq!(parsed_fen.result.as_deref(), Some("1/2-1/2"));
+        let reparsed_fen_sans: Vec<String> = parsed_fen.moves.iter().map(|m| m.1.clone()).collect();
+        assert_eq!(reparsed_fen_sans, fen_sans);
     }
 }

@@ -20,13 +20,14 @@ use crate::board2d::{
     LICHESS_PALETTES,
 };
 use crate::chess_core::{
-    analyze_full_game, detect_opening_name, make_sq, sq_file, sq_name, sq_rank, Board, ChessMove,
-    Color, GameReviewReport, GameStatus, MoveClass, MoveReview, PieceKind, BUILTIN_PUZZLES,
-    CINEMA_GAMES,
+    analyze_full_game, detect_opening_name, format_pgn_full, make_sq, parse_pgn_full, sq_file,
+    sq_name, sq_rank, Board, ChessMove, Color, GameReviewReport, GameStatus, MoveClass, MoveReview,
+    PieceKind, BUILTIN_PUZZLES, CINEMA_GAMES,
 };
 use crate::geometry::InstanceRaw;
 use crate::lichess::{
-    BookMove, IncomingChallenge, LichessClient, LichessEvent, OngoingGame, OnlineChatMsg,
+    BookMove, BroadcastGame, BroadcastTourney, FollowedPlayer, IncomingChallenge,
+    LichessArchivedGame, LichessClient, LichessEvent, OngoingGame, OnlineChatMsg,
 };
 use crate::pixel_art::{
     ov_capture_swords_uv, ov_check_sigil_uv, ov_last_move_uv, ov_legal_gem_uv,
@@ -43,7 +44,8 @@ use crate::renderer::{
     CameraUniform, FrameDrawLists, GlassPanelInstance, GpuRenderer, SpriteInstance,
 };
 use crate::storage::{
-    self, format_utc_timestamp, unix_timestamp_secs, ArchivedGame, SavedSettings,
+    self, format_utc_timestamp, unix_timestamp_secs, ActiveGameSnapshot, ArchivedGame,
+    SavedSettings,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -506,19 +508,38 @@ pub struct ChivalryApp {
     online_winner: Option<Color>,
     online_rated: bool,
     online_speed: String,
+    online_clock_base_sec: f32,
+    online_clock_inc_sec: f32,
     online_wdraw: bool,
     online_bdraw: bool,
+    online_wtakeback: bool,
+    online_btakeback: bool,
+    online_opponent_gone: bool,
+    online_claim_win_secs: Option<u32>,
+    online_claim_accum: f32,
+    online_opponent_username: String,
+    online_stream_status: String,
     online_seeking: bool,
     online_seek_status: String,
     online_seek_rated: bool,
     online_seek_mins: u32,
     online_seek_inc: u32,
     online_seek_color: String,
+    online_challenge_mins: u32,
+    online_challenge_inc: u32,
     online_friend_input: String,
     online_ongoing: Vec<OngoingGame>,
     online_challenges: Vec<IncomingChallenge>,
     online_chat: Vec<OnlineChatMsg>,
     online_chat_input: String,
+    tv_clock_base: f32,
+    broadcasts: Vec<BroadcastTourney>,
+    broadcast_round_name: String,
+    broadcast_games: Vec<BroadcastGame>,
+    followed_players: Vec<FollowedPlayer>,
+    lichess_user_archive: Vec<LichessArchivedGame>,
+    cloud_eval: Option<(String, u8, u64, Vec<(i32, String)>)>,
+    initial_board_fen: Option<String>,
 
     // Async AI & Lichess & Audio
     ai_tx: Sender<AiReply>,
@@ -790,16 +811,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "ChivalryChess v8.8 — Reconnecting Lichess ({} Archived Games)",
+                "ChivalryChess v8.9 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "ChivalryChess v8.8 — GGX PBR, Backface Culling & Tactical Clarity ({} Archived)",
+                "ChivalryChess v8.9 — OAuth2, GM Broadcasts & Cloud Eval ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "ChivalryChess v8.8 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
+            "ChivalryChess v8.9 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
         };
 
         let now = Instant::now();
@@ -951,19 +972,38 @@ impl ChivalryApp {
             online_winner: None,
             online_rated: false,
             online_speed: "rapid".to_string(),
+            online_clock_base_sec: 0.0,
+            online_clock_inc_sec: 0.0,
             online_wdraw: false,
             online_bdraw: false,
+            online_wtakeback: false,
+            online_btakeback: false,
+            online_opponent_gone: false,
+            online_claim_win_secs: None,
+            online_claim_accum: 0.0,
+            online_opponent_username: String::new(),
+            online_stream_status: String::new(),
             online_seeking: false,
             online_seek_status: String::new(),
             online_seek_rated: saved.online_seek_rated,
             online_seek_mins: saved.online_seek_mins.max(5),
             online_seek_inc: saved.online_seek_inc,
             online_seek_color: seek_color,
+            online_challenge_mins: 5,
+            online_challenge_inc: 3,
             online_friend_input: String::new(),
             online_ongoing: Vec::new(),
             online_challenges: Vec::new(),
             online_chat: Vec::new(),
             online_chat_input: String::new(),
+            tv_clock_base: 0.0,
+            broadcasts: Vec::new(),
+            broadcast_round_name: String::new(),
+            broadcast_games: Vec::new(),
+            followed_players: Vec::new(),
+            lichess_user_archive: Vec::new(),
+            cloud_eval: None,
+            initial_board_fen: None,
             ai_tx,
             ai_rx,
             ai_thinking: false,
@@ -991,6 +1031,11 @@ impl ChivalryApp {
             app.cam_dist = 15.6;
             app.cam_pitch = 56.0f32.to_radians();
             app.cam_fov = 38.0;
+        }
+        if let Some(snap) = storage::load_active_game(&app.data_dir) {
+            if !snap.uci_moves.is_empty() {
+                app.restore_active_game_snapshot(snap);
+            }
         }
         app.last_saved_settings = app.capture_settings();
         app
@@ -1078,13 +1123,14 @@ impl ChivalryApp {
             | GameStatus::DrawInsufficient
             | GameStatus::DrawThreefold => "1/2-1/2".to_string(),
             GameStatus::Ongoing => {
-                if self.clock_base_sec > 0.0 && self.white_time <= 0.0 {
+                let eff_base = self.active_clock_base_sec();
+                if eff_base > 0.0 && self.white_time <= 0.0 {
                     if self.board.has_mating_material(Color::Black) {
                         "0-1".to_string()
                     } else {
                         "1/2-1/2".to_string()
                     }
-                } else if self.clock_base_sec > 0.0 && self.black_time <= 0.0 {
+                } else if eff_base > 0.0 && self.black_time <= 0.0 {
                     if self.board.has_mating_material(Color::White) {
                         "1-0".to_string()
                     } else {
@@ -1121,6 +1167,133 @@ impl ChivalryApp {
         }
         storage::save_archive(&self.data_dir, &self.archived_games);
         self.archived_current_game = true;
+        if matches!(self.game_mode, GameMode::VsAi | GameMode::Local2P | GameMode::Sandbox) {
+            storage::clear_active_game(&self.data_dir);
+        }
+    }
+
+    fn active_clock_base_sec(&self) -> f32 {
+        match self.game_mode {
+            GameMode::LichessOnline => self.online_clock_base_sec,
+            GameMode::LichessTv => self.tv_clock_base,
+            _ => self.clock_base_sec,
+        }
+    }
+
+    fn save_offline_snapshot(&self) {
+        let mode_code = match self.game_mode {
+            GameMode::VsAi => 0u8,
+            GameMode::Local2P => 1u8,
+            GameMode::Sandbox => 2u8,
+            _ => return,
+        };
+        if self.game_over_status().is_some() {
+            storage::clear_active_game(&self.data_dir);
+            return;
+        }
+        if self.history.is_empty() {
+            return;
+        }
+        let initial_fen = self
+            .initial_board_fen
+            .clone()
+            .or_else(|| self.history.first().map(|h| h.0.to_fen()))
+            .unwrap_or_else(|| Board::starting().to_fen());
+        let uci_moves: Vec<String> = self.history.iter().map(|h| h.2.uci()).collect();
+        let snap = ActiveGameSnapshot {
+            mode: mode_code,
+            player_color_white: self.player_color == Color::White,
+            initial_fen,
+            uci_moves,
+            white_name: self.white_name.clone(),
+            black_name: self.black_name.clone(),
+            clock_base_sec: self.clock_base_sec,
+            clock_inc_sec: self.clock_inc_sec,
+            white_time: self.white_time,
+            black_time: self.black_time,
+            saved_at: unix_timestamp_secs(),
+        };
+        storage::save_active_game(&self.data_dir, &snap);
+    }
+
+    fn restore_active_game_snapshot(&mut self, snap: ActiveGameSnapshot) {
+        let mode = match snap.mode {
+            0 => GameMode::VsAi,
+            1 => GameMode::Local2P,
+            2 => GameMode::Sandbox,
+            _ => return,
+        };
+        let mut b = Board::from_fen(&snap.initial_fen).unwrap_or_else(Board::starting);
+        let mut hist = Vec::with_capacity(snap.uci_moves.len());
+        let mut evals = Vec::with_capacity(snap.uci_moves.len() + 1);
+        evals.push(b.evaluate_cp());
+        for uci in &snap.uci_moves {
+            let Some(mv) = b.parse_uci(uci) else {
+                break;
+            };
+            let before = b.clone();
+            let san = b.move_to_san(mv);
+            b.make_move(mv);
+            evals.push(b.evaluate_cp());
+            hist.push((before, san, mv, b.clone()));
+        }
+        if hist.is_empty() {
+            return;
+        }
+        self.game_mode = mode;
+        self.player_color = if snap.player_color_white {
+            Color::White
+        } else {
+            Color::Black
+        };
+        self.orientation = self.player_color;
+        self.initial_board_fen = Some(snap.initial_fen);
+        self.board = b;
+        self.history = hist;
+        self.eval_history = evals;
+        self.eval_cp = self.board.evaluate_cp();
+        self.white_name = snap.white_name;
+        self.black_name = snap.black_name;
+        self.clock_base_sec = snap.clock_base_sec.max(0.0);
+        self.clock_inc_sec = snap.clock_inc_sec.max(0.0);
+        self.white_time = snap.white_time.max(0.0);
+        self.black_time = snap.black_time.max(0.0);
+        self.last_move = self.history.last().map(|x| (x.2.from, x.2.to));
+        self.fen_input = self.board.to_fen();
+        self.recompute_captures();
+        let sans: Vec<String> = self.history.iter().map(|(_, s, _, _)| s.clone()).collect();
+        self.opening_name = detect_opening_name(&sans);
+        self.shadow_dirty = true;
+        self.apply_cam_preset(self.cam_preset_idx);
+        self.show_toast(format!(
+            "Resumed interrupted {} match ({} plies)!",
+            mode.label(),
+            self.history.len()
+        ));
+    }
+
+    fn request_online_rematch(&mut self) {
+        if self.game_mode == GameMode::LichessOnline && !self.online_opponent_username.is_empty() {
+            let opp = self.online_opponent_username.clone();
+            let opp_col = if self.player_color == Color::White {
+                "black"
+            } else {
+                "white"
+            };
+            let (mins, inc) = if self.online_clock_base_sec >= 60.0 {
+                (
+                    ((self.online_clock_base_sec / 60.0).round() as u32).clamp(1, 180),
+                    (self.online_clock_inc_sec.round() as u32).min(180),
+                )
+            } else {
+                (self.online_challenge_mins, self.online_challenge_inc)
+            };
+            self.lichess
+                .challenge_user(&opp, mins, inc, self.online_rated, opp_col);
+            self.show_toast(format!("Rematch challenge sent to {opp} ({mins}+{inc})!"));
+        } else {
+            self.show_lobby = true;
+        }
     }
 
     fn displayed_board(&self) -> &Board {
@@ -1157,13 +1330,25 @@ impl ChivalryApp {
         self.online_initial_fen = "startpos".to_string();
         self.online_status = "started".to_string();
         self.online_winner = None;
+        self.online_clock_base_sec = 0.0;
+        self.online_clock_inc_sec = 0.0;
         self.online_wdraw = false;
         self.online_bdraw = false;
+        self.online_wtakeback = false;
+        self.online_btakeback = false;
+        self.online_opponent_gone = false;
+        self.online_claim_win_secs = None;
+        self.online_claim_accum = 0.0;
+        self.online_opponent_username.clear();
+        self.online_stream_status.clear();
         self.online_chat.clear();
         self.archived_current_game = false;
         self.game_review = None;
         self.review_running = false;
         self.board = Board::starting();
+        self.initial_board_fen = None;
+        self.tv_clock_base = 0.0;
+        self.cloud_eval = None;
         self.history.clear();
         self.review_ply = None;
         self.redo_stack.clear();
@@ -1195,16 +1380,22 @@ impl ChivalryApp {
     fn sync_online_state(
         &mut self,
         moves_str: &str,
-        wtime_ms: u64,
-        btime_ms: u64,
+        wtime_ms: Option<u64>,
+        btime_ms: Option<u64>,
         status: String,
         winner: Option<String>,
         wdraw: bool,
         bdraw: bool,
+        wtakeback: bool,
+        btakeback: bool,
         force_rebuild: bool,
     ) {
-        self.white_time = (wtime_ms as f32) / 1000.0;
-        self.black_time = (btime_ms as f32) / 1000.0;
+        if let Some(wt) = wtime_ms {
+            self.white_time = (wt as f32) / 1000.0;
+        }
+        if let Some(bt) = btime_ms {
+            self.black_time = (bt as f32) / 1000.0;
+        }
         let prev_status = self.online_status.clone();
         self.online_status = status.clone();
         self.online_winner = match winner.as_deref() {
@@ -1217,10 +1408,20 @@ impl ChivalryApp {
         } else {
             wdraw && !self.online_wdraw
         };
+        let opp_offered_tb = if self.player_color == Color::White {
+            btakeback && !self.online_btakeback
+        } else {
+            wtakeback && !self.online_wtakeback
+        };
         self.online_wdraw = wdraw;
         self.online_bdraw = bdraw;
+        self.online_wtakeback = wtakeback;
+        self.online_btakeback = btakeback;
         if opp_offered_draw {
             self.show_toast("Opponent offered a draw! Check Match Deck to Accept/Decline.");
+        }
+        if opp_offered_tb {
+            self.show_toast("Opponent requested a takeback! Accept or Decline in Match Deck.");
         }
 
         let uci_list: Vec<&str> = moves_str.split_whitespace().collect();
@@ -1286,6 +1487,8 @@ impl ChivalryApp {
         }
 
         if prev_status == "started" && status != "started" {
+            self.online_opponent_gone = false;
+            self.online_claim_win_secs = None;
             self.sound.play_victory();
             if let Some(msg) = self.game_over_status() {
                 self.trigger_callout(msg.clone(), egui::Color32::from_rgb(255, 224, 112));
@@ -1568,6 +1771,9 @@ impl ChivalryApp {
         self.cinema_playing = false;
         self.game_mode = GameMode::Vision;
         self.board = Board::starting();
+        self.initial_board_fen = None;
+        self.tv_clock_base = 0.0;
+        self.cloud_eval = None;
         self.history.clear();
         self.review_ply = None;
         self.selected_sq = None;
@@ -1865,8 +2071,8 @@ impl ChivalryApp {
             MoveStyle::March => if self.visual_mode == VisualMode::LichessFlat { 0.18 } else { (0.34 + dist * 0.036).min(0.56) },
         };
 
-        // Add Fischer clock increment to side that just moved
-        if self.clock_inc_sec > 0.0 && self.clock_base_sec > 0.0 {
+        // Add Fischer clock increment to side that just moved (offline timed games only; Lichess server is authoritative online!)
+        if self.game_mode != GameMode::LichessOnline && self.clock_inc_sec > 0.0 && self.clock_base_sec > 0.0 {
             if piece.color == Color::White {
                 self.white_time += self.clock_inc_sec;
             } else {
@@ -2059,6 +2265,14 @@ impl ChivalryApp {
             }
         }
 
+        // Persist offline match snapshot for crash recovery (or clear once completed!)
+        if matches!(
+            self.game_mode,
+            GameMode::VsAi | GameMode::Local2P | GameMode::Sandbox
+        ) {
+            self.save_offline_snapshot();
+        }
+
         // If playing Live Online on Lichess, submit player move directly to the Lichess Board API!
         if self.game_mode == GameMode::LichessOnline && !from_auto {
             if let Some(gid) = self.online_game_id.clone() {
@@ -2176,61 +2390,77 @@ impl ChivalryApp {
     }
 
     fn export_pgn(&self) -> String {
-        let mut out = String::new();
-        for (i, (_, san, _, _)) in self.history.iter().enumerate() {
-            if i % 2 == 0 {
-                out.push_str(&format!("{}. {} ", i / 2 + 1, san));
+        let sans: Vec<String> = self.history.iter().map(|(_, san, _, _)| san.clone()).collect();
+        let initial_fen = self.initial_board_fen.as_deref().or_else(|| {
+            if self.game_mode == GameMode::LichessOnline
+                && !self.online_initial_fen.is_empty()
+                && self.online_initial_fen != "startpos"
+            {
+                Some(self.online_initial_fen.as_str())
             } else {
-                out.push_str(&format!("{} ", san));
+                None
             }
+        });
+        if sans.is_empty() && initial_fen.is_none() {
+            return String::new();
         }
-        out.trim().to_string()
+        let event = format!("ChivalryChess — {}", self.game_mode.label());
+        let result = self.infer_game_result();
+        let date_utc = format_utc_timestamp(unix_timestamp_secs());
+        format_pgn_full(
+            &event,
+            &self.white_name,
+            &self.black_name,
+            &result,
+            &date_utc,
+            initial_fen,
+            &sans,
+        )
     }
 
     fn load_pgn(&mut self, pgn: &str) {
-        let mut b = Board::starting();
-        let mut new_hist = Vec::new();
-        let tokens: Vec<&str> = pgn
-            .split_whitespace()
-            .filter(|t| {
-                !t.starts_with('[')
-                    && !t.ends_with(']')
-                    && !t.ends_with('.')
-                    && !matches!(*t, "1-0" | "0-1" | "1/2-1/2" | "*")
-            })
-            .collect();
-        for tok in tokens {
-            let clean = tok.split('.').last().unwrap_or(tok);
-            if clean.is_empty() {
-                continue;
+        match parse_pgn_full(pgn) {
+            Ok(parsed) => {
+                self.initial_board_fen = parsed.initial_fen.clone();
+                if let Some(w) = parsed.white.filter(|s| !s.trim().is_empty()) {
+                    self.white_name = w;
+                }
+                if let Some(b) = parsed.black.filter(|s| !s.trim().is_empty()) {
+                    self.black_name = b;
+                }
+                let start_eval = parsed
+                    .moves
+                    .first()
+                    .map(|(before, _, _, _)| before.evaluate_cp())
+                    .unwrap_or_else(|| parsed.final_board.evaluate_cp());
+                self.eval_history = vec![start_eval];
+                for (_, _, _, after) in &parsed.moves {
+                    self.eval_history.push(after.evaluate_cp());
+                }
+                self.board = parsed.final_board;
+                self.history = parsed.moves;
+                self.review_ply = None;
+                self.game_review = None;
+                self.review_running = false;
+                self.redo_stack.clear();
+                self.move_anims.clear();
+                self.knockbacks.clear();
+                self.arrows.clear();
+                self.selected_sq = None;
+                self.legal_for_selected.clear();
+                self.resigned_winner = None;
+                self.drawn_by_agreement = false;
+                self.recompute_captures();
+                self.last_move = self.history.last().map(|x| (x.2.from, x.2.to));
+                self.fen_input = self.board.to_fen();
+                self.eval_cp = self.board.evaluate_cp();
+                self.refresh_opening_and_book();
+                self.shadow_dirty = true;
+                self.show_toast(format!("Loaded {} moves from PGN!", self.history.len()));
             }
-            if let Some(mv) = b.parse_san(clean) {
-                let before = b.clone();
-                let san = b.move_to_san(mv);
-                b.make_move(mv);
-                new_hist.push((before, san, mv, b.clone()));
+            Err(err) => {
+                self.show_toast(format!("PGN parse error: {err}"));
             }
-        }
-        if !new_hist.is_empty() {
-            self.eval_history = vec![0];
-            for (_, _, _, after) in &new_hist {
-                self.eval_history.push(after.evaluate_cp());
-            }
-            self.board = b;
-            self.history = new_hist;
-            self.review_ply = None;
-            self.game_review = None;
-            self.review_running = false;
-            self.redo_stack.clear();
-            self.recompute_captures();
-            self.last_move = self.history.last().map(|x| (x.2.from, x.2.to));
-            self.fen_input = self.board.to_fen();
-            self.eval_cp = self.board.evaluate_cp();
-            self.refresh_opening_and_book();
-            self.shadow_dirty = true;
-            self.show_toast(format!("Loaded {} moves from PGN!", self.history.len()));
-        } else {
-            self.show_toast("Could not parse moves from PGN");
         }
     }
 
@@ -2240,6 +2470,9 @@ impl ChivalryApp {
         let cg = &CINEMA_GAMES[self.cinema_idx];
         self.game_mode = GameMode::Cinema;
         self.board = Board::starting();
+        self.initial_board_fen = None;
+        self.tv_clock_base = 0.0;
+        self.cloud_eval = None;
         self.history.clear();
         self.review_ply = None;
         self.redo_stack.clear();
@@ -2274,6 +2507,10 @@ impl ChivalryApp {
         self.player_color = as_color;
         self.orientation = as_color;
         self.board = Board::starting();
+        self.initial_board_fen = None;
+        self.tv_clock_base = 0.0;
+        self.cloud_eval = None;
+        storage::clear_active_game(&self.data_dir);
         self.history.clear();
         self.review_ply = None;
         self.redo_stack.clear();
@@ -2953,7 +3190,8 @@ impl ChivalryApp {
         }
 
         // Clocks tick in live timed games (and in active LichessOnline games after move 1!)
-        if self.clock_base_sec > 0.0
+        let eff_clock_base = self.active_clock_base_sec();
+        if eff_clock_base > 0.0
             && self.game_over_status().is_none()
             && !self.is_reviewing()
             && (matches!(self.game_mode, GameMode::VsAi | GameMode::Local2P)
@@ -2976,6 +3214,19 @@ impl ChivalryApp {
                     && (prev.ceil() as i32) != (self.black_time.ceil() as i32)
                 {
                     self.sound.play_low_clock();
+                }
+            }
+        }
+
+        // Tick down OpponentGone claim-victory countdown when opponent disconnects online
+        if self.online_opponent_gone {
+            if let Some(secs) = self.online_claim_win_secs.as_mut() {
+                if *secs > 0 {
+                    self.online_claim_accum += clock_dt;
+                    while self.online_claim_accum >= 1.0 && *secs > 0 {
+                        self.online_claim_accum -= 1.0;
+                        *secs -= 1;
+                    }
                 }
             }
         }
@@ -3051,23 +3302,58 @@ impl ChivalryApp {
                 LichessEvent::TvFeatured {
                     white,
                     black,
+                    white_title,
+                    black_title,
                     white_elo,
                     black_elo,
                     fen,
+                    wc,
+                    bc,
                 } => {
-                    self.white_name = white;
-                    self.black_name = black;
+                    self.white_name = if white_title.is_empty() {
+                        white
+                    } else {
+                        format!("{white_title} {white}")
+                    };
+                    self.black_name = if black_title.is_empty() {
+                        black
+                    } else {
+                        format!("{black_title} {black}")
+                    };
                     self.white_elo = white_elo;
                     self.black_elo = black_elo;
+                    if wc.is_some() || bc.is_some() {
+                        let w_s = wc.unwrap_or(0) as f32;
+                        let b_s = bc.unwrap_or(0) as f32;
+                        self.white_time = w_s;
+                        self.black_time = b_s;
+                        self.tv_clock_base = w_s.max(b_s).max(60.0);
+                    } else {
+                        self.tv_clock_base = 0.0;
+                    }
                     if let Some(b) = Board::from_fen(&fen) {
                         self.board = b;
                         self.review_ply = None;
+                        self.last_move = None;
                         self.fen_input = fen;
                         self.shadow_dirty = true;
                         self.show_toast("Lichess TV Live Connected!");
                     }
                 }
-                LichessEvent::TvMove { fen, last_move } => {
+                LichessEvent::TvMove {
+                    fen,
+                    last_move,
+                    wc,
+                    bc,
+                } => {
+                    if let Some(w_s) = wc {
+                        self.white_time = w_s as f32;
+                        self.tv_clock_base = self.tv_clock_base.max(self.white_time).max(60.0);
+                    }
+                    if let Some(b_s) = bc {
+                        self.black_time = b_s as f32;
+                        self.tv_clock_base = self.tv_clock_base.max(self.black_time).max(60.0);
+                    }
                     if let Some(b) = Board::from_fen(&fen) {
                         self.board = b;
                         self.review_ply = None;
@@ -3154,25 +3440,44 @@ impl ChivalryApp {
                         self.show_toast(format!("Lichess Game Created: {url}"));
                     }
                 }
+                LichessEvent::OAuthToken(tok) => {
+                    self.lichess_token_input = tok.clone();
+                    self.lichess.verify_token(tok);
+                }
+                LichessEvent::StreamStatus(st) => {
+                    self.online_stream_status = st;
+                }
                 LichessEvent::Profile {
+                    token,
                     id,
                     username,
                     blitz_elo,
                     rapid_elo,
                     classical_elo,
+                    bullet_elo,
                 } => {
+                    self.lichess.set_verified_token(token.clone());
+                    self.lichess_token_input = token;
                     self.lichess.user_id = Some(id);
                     self.lichess.username = Some(username.clone());
                     self.lichess.blitz_elo = blitz_elo;
                     self.lichess.rapid_elo = rapid_elo;
                     self.lichess.classical_elo = classical_elo;
-                    self.white_name = username.clone();
-                    self.white_elo = rapid_elo.max(blitz_elo);
+                    self.lichess.bullet_elo = bullet_elo;
+                    if !matches!(
+                        self.game_mode,
+                        GameMode::LichessTv | GameMode::LichessOnline
+                    ) {
+                        self.white_name = username.clone();
+                        self.white_elo = rapid_elo.max(blitz_elo).max(bullet_elo);
+                    }
                     self.lichess.start_event_stream();
                     self.lichess.fetch_ongoing_games();
+                    self.lichess.fetch_following();
+                    self.lichess.fetch_user_games(&username);
                     self.flush_settings_if_dirty(true);
                     self.show_toast(format!(
-                        "Signed in to Lichess as {username} (Rapid {rapid_elo} · Blitz {blitz_elo})!"
+                        "Signed in to Lichess as {username} (Bullet {bullet_elo} · Blitz {blitz_elo} · Rapid {rapid_elo} · Classical {classical_elo})!"
                     ));
                 }
                 LichessEvent::OngoingGames(games) => {
@@ -3223,6 +3528,8 @@ impl ChivalryApp {
                     winner,
                     wdraw,
                     bdraw,
+                    wtakeback,
+                    btakeback,
                 } => {
                     if self.online_game_id.as_deref() == Some(game_id.as_str()) {
                         self.online_initial_fen = initial_fen;
@@ -3232,8 +3539,8 @@ impl ChivalryApp {
                         self.black_name = format!("{black_name} ({black_rating})");
                         self.white_elo = white_rating;
                         self.black_elo = black_rating;
-                        self.clock_base_sec = (clock_initial_ms as f32) / 1000.0;
-                        self.clock_inc_sec = (clock_inc_ms as f32) / 1000.0;
+                        self.online_clock_base_sec = (clock_initial_ms as f32) / 1000.0;
+                        self.online_clock_inc_sec = (clock_inc_ms as f32) / 1000.0;
                         let my_id = self.lichess.user_id.as_deref().unwrap_or("");
                         self.player_color = if !my_id.is_empty() && black_id == my_id {
                             Color::Black
@@ -3242,10 +3549,22 @@ impl ChivalryApp {
                         } else {
                             Color::White
                         };
+                        self.online_opponent_username = if self.player_color == Color::White {
+                            if !black_id.is_empty() {
+                                black_name.clone()
+                            } else {
+                                String::new()
+                            }
+                        } else if !white_id.is_empty() {
+                            white_name.clone()
+                        } else {
+                            String::new()
+                        };
                         self.orientation = self.player_color;
                         self.apply_cam_preset(self.cam_preset_idx);
                         self.sync_online_state(
-                            &moves, wtime_ms, btime_ms, status, winner, wdraw, bdraw, true,
+                            &moves, wtime_ms, btime_ms, status, winner, wdraw, bdraw, wtakeback,
+                            btakeback, true,
                         );
                         self.show_toast(format!(
                             "Live Lichess {}: {} vs {}",
@@ -3264,11 +3583,35 @@ impl ChivalryApp {
                     winner,
                     wdraw,
                     bdraw,
+                    wtakeback,
+                    btakeback,
                 } => {
                     if self.online_game_id.as_deref() == Some(game_id.as_str()) {
                         self.sync_online_state(
-                            &moves, wtime_ms, btime_ms, status, winner, wdraw, bdraw, false,
+                            &moves, wtime_ms, btime_ms, status, winner, wdraw, bdraw, wtakeback,
+                            btakeback, false,
                         );
+                    }
+                }
+                LichessEvent::OpponentGone {
+                    gone,
+                    claim_win_in_secs,
+                } => {
+                    self.online_opponent_gone = gone;
+                    self.online_claim_win_secs = claim_win_in_secs;
+                    self.online_claim_accum = 0.0;
+                    if gone {
+                        if claim_win_in_secs == Some(0) {
+                            self.show_toast("Opponent left — tap Claim Victory in Match Controls!");
+                        } else if let Some(s) = claim_win_in_secs {
+                            self.show_toast(format!(
+                                "Opponent disconnected — Claim Victory available in {s}s"
+                            ));
+                        } else {
+                            self.show_toast("Opponent disconnected!");
+                        }
+                    } else {
+                        self.show_toast("Opponent reconnected!");
                     }
                 }
                 LichessEvent::OnlineChat { game_id, msg } => {
@@ -3290,6 +3633,33 @@ impl ChivalryApp {
                     if let Some(gid) = self.online_game_id.clone() {
                         self.lichess.start_game_stream(&gid);
                     }
+                }
+                LichessEvent::BroadcastList(list) => {
+                    let n = list.len();
+                    self.broadcasts = list;
+                    self.show_toast(format!("Loaded {n} GM Broadcast tournaments!"));
+                }
+                LichessEvent::BroadcastGames { round_name, games } => {
+                    let n = games.len();
+                    self.broadcast_round_name = round_name.clone();
+                    self.broadcast_games = games;
+                    self.show_toast(format!("{round_name}: {n} broadcast games loaded"));
+                }
+                LichessEvent::CloudEval {
+                    fen,
+                    depth,
+                    knodes,
+                    pvs,
+                } => {
+                    self.cloud_eval = Some((fen, depth, knodes, pvs));
+                }
+                LichessEvent::UserArchive(games) => {
+                    let n = games.len();
+                    self.lichess_user_archive = games;
+                    self.show_toast(format!("Synced {n} Lichess online games!"));
+                }
+                LichessEvent::FollowingList(list) => {
+                    self.followed_players = list;
                 }
                 LichessEvent::Notice(msg) => self.show_toast(msg),
                 LichessEvent::Error(e) => self.show_toast(e),
@@ -4677,6 +5047,12 @@ impl ChivalryApp {
         let disp_for_ui = self.displayed_board().clone();
         let online_fair_play = self.is_online_active();
 
+        // Poll OAuth2 PKCE deep-link callback (chivalrychess://oauth?code=...)
+        if let Some(cb) = self.sound.poll_oauth_callback() {
+            self.lichess.complete_oauth_callback(&cb);
+            self.show_toast("Completing Lichess OAuth2 sign-in...");
+        }
+
         // Handle Android native text-input dialog result (bulletproof IME/paste for Token, Chat, Friend, FEN, PGN!)
         if let Some(txt) = self.sound.poll_prompt_result() {
             if let Some(target) = self.active_prompt_target.take() {
@@ -5702,7 +6078,8 @@ impl ChivalryApp {
                 format!("{:02}:{:02}", sec / 60, sec % 60)
             }
         };
-        let unlim = self.clock_base_sec <= 0.0;
+        let eff_clock_base = self.active_clock_base_sec();
+        let unlim = eff_clock_base <= 0.0;
 
         if compact {
             let short_name = |name: &str| -> String {
@@ -5724,6 +6101,14 @@ impl ChivalryApp {
                 } else {
                     self.online_wdraw
                 };
+            let opp_tb = self.is_online_active()
+                && if self.player_color == Color::White {
+                    self.online_btakeback
+                } else {
+                    self.online_wtakeback
+                };
+            let opp_gone = self.is_online_active() && self.online_opponent_gone;
+            let urgent_online = opp_draw || opp_tb || opp_gone;
 
             let r = egui::Area::new(egui::Id::new("clock_ribbon_compact"))
                 .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe + 94.0])
@@ -5773,7 +6158,11 @@ impl ChivalryApp {
                                         egui::Color32::from_rgb(200, 210, 228)
                                     }),
                                 );
-                                let act_lbl = if opp_draw {
+                                let act_lbl = if opp_gone {
+                                    "Claim Win!"
+                                } else if opp_tb {
+                                    "Takeback!"
+                                } else if opp_draw {
                                     "Draw Offer!"
                                 } else if self.is_online_active() {
                                     "Match"
@@ -5782,7 +6171,7 @@ impl ChivalryApp {
                                 };
                                 let act_btn = egui::Button::new(
                                     egui::RichText::new(act_lbl).strong().size(12.0).color(
-                                        if opp_draw {
+                                        if urgent_online {
                                             egui::Color32::from_rgb(18, 14, 6)
                                         } else {
                                             egui::Color32::from_rgb(248, 220, 134)
@@ -5790,7 +6179,7 @@ impl ChivalryApp {
                                     ),
                                 )
                                 .min_size(egui::vec2(58.0, 28.0))
-                                .fill(if opp_draw {
+                                .fill(if urgent_online {
                                     egui::Color32::from_rgb(248, 208, 102)
                                 } else {
                                     egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
@@ -5992,7 +6381,7 @@ impl ChivalryApp {
                                             );
                                         });
                                     });
-                                    draw_clock_bar(ui, self.black_time, self.clock_base_sec, b_active, egui::Color32::from_rgb(245, 92, 98));
+                                    draw_clock_bar(ui, self.black_time, eff_clock_base, b_active, egui::Color32::from_rgb(245, 92, 98));
                                 });
                             if !self.captured_by_black.is_empty() {
                                 let diff = b_mat - w_mat;
@@ -6055,7 +6444,7 @@ impl ChivalryApp {
                                             );
                                         });
                                     });
-                                    draw_clock_bar(ui, self.white_time, self.clock_base_sec, w_active, egui::Color32::from_rgb(104, 186, 255));
+                                    draw_clock_bar(ui, self.white_time, eff_clock_base, w_active, egui::Color32::from_rgb(104, 186, 255));
                                 });
                             if !self.captured_by_white.is_empty() {
                                 let diff = w_mat - b_mat;
@@ -6073,6 +6462,7 @@ impl ChivalryApp {
                                 ui.horizontal(|ui| {
                                     if ui.small_button("Draw").clicked() {
                                         self.drawn_by_agreement = true;
+                                        storage::clear_active_game(&self.data_dir);
                                         self.show_toast("Game Drawn by Agreement");
                                     }
                                     if ui.small_button("Resign").clicked() {
@@ -6089,17 +6479,31 @@ impl ChivalryApp {
                                     self.online_speed.to_uppercase(),
                                     if self.online_rated { "RATED" } else { "CASUAL" }
                                 );
-                                ui.label(
-                                    egui::RichText::new(badge)
-                                        .monospace()
-                                        .strong()
-                                        .size(10.5)
-                                        .color(egui::Color32::from_rgb(112, 245, 186)),
-                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(badge)
+                                            .monospace()
+                                            .strong()
+                                            .size(10.5)
+                                            .color(egui::Color32::from_rgb(112, 245, 186)),
+                                    );
+                                    if !self.online_stream_status.is_empty() {
+                                        ui.label(
+                                            egui::RichText::new(format!("· {}", self.online_stream_status))
+                                                .size(10.0)
+                                                .color(egui::Color32::from_rgb(255, 214, 122)),
+                                        );
+                                    }
+                                });
                                 let opp_draw = if self.player_color == Color::White {
                                     self.online_bdraw
                                 } else {
                                     self.online_wdraw
+                                };
+                                let opp_tb = if self.player_color == Color::White {
+                                    self.online_btakeback
+                                } else {
+                                    self.online_wtakeback
                                 };
                                 if self.is_online_active() {
                                     if opp_draw {
@@ -6120,6 +6524,43 @@ impl ChivalryApp {
                                             }
                                         });
                                     }
+                                    if opp_tb {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new("Takeback requested:")
+                                                    .strong()
+                                                    .size(11.5)
+                                                    .color(egui::Color32::from_rgb(152, 234, 255)),
+                                            );
+                                            if let Some(gid) = self.online_game_id.clone() {
+                                                if ui.small_button("Accept").clicked() {
+                                                    self.lichess.handle_takeback(&gid, true);
+                                                }
+                                                if ui.small_button("Decline").clicked() {
+                                                    self.lichess.handle_takeback(&gid, false);
+                                                }
+                                            }
+                                        });
+                                    }
+                                    if self.online_opponent_gone {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let gone_lbl = match self.online_claim_win_secs {
+                                                Some(s) if s > 0 => format!("Opponent left ({s}s)"),
+                                                _ => "Opponent left!".to_string(),
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(gone_lbl)
+                                                    .strong()
+                                                    .size(11.2)
+                                                    .color(egui::Color32::from_rgb(255, 198, 108)),
+                                            );
+                                            if let Some(gid) = self.online_game_id.clone() {
+                                                if ui.small_button("Claim Victory").clicked() {
+                                                    self.lichess.claim_victory(&gid);
+                                                }
+                                            }
+                                        });
+                                    }
                                     ui.horizontal_wrapped(|ui| {
                                         if let Some(gid) = self.online_game_id.clone() {
                                             if self.history.len() < 2 {
@@ -6129,6 +6570,10 @@ impl ChivalryApp {
                                             } else {
                                                 if ui.small_button("Offer Draw").clicked() {
                                                     self.lichess.handle_draw(&gid, true);
+                                                }
+                                                if ui.small_button("Request Takeback").clicked() {
+                                                    self.lichess.handle_takeback(&gid, true);
+                                                    self.show_toast("Takeback requested");
                                                 }
                                                 if ui.small_button("Resign").clicked() {
                                                     self.confirm_action = Some(ConfirmAction::Resign);
@@ -6141,7 +6586,12 @@ impl ChivalryApp {
                                         }
                                     });
                                 } else {
-                                    ui.horizontal(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        if !self.online_opponent_username.is_empty()
+                                            && ui.small_button("Rematch").clicked()
+                                        {
+                                            self.request_online_rematch();
+                                        }
                                         if ui.small_button("New Online Match").clicked() {
                                             self.show_lobby = true;
                                         }
@@ -6177,7 +6627,11 @@ impl ChivalryApp {
                                     .color(egui::Color32::from_rgb(255, 226, 130)),
                             );
                             if ui.button("Rematch").clicked() {
-                                self.new_game(self.game_mode, self.player_color.opp());
+                                if self.game_mode == GameMode::LichessOnline {
+                                    self.request_online_rematch();
+                                } else {
+                                    self.new_game(self.game_mode, self.player_color.opp());
+                                }
                             }
                             if ui.button("Review").clicked() {
                                 self.review_ply = Some(0);
@@ -6754,8 +7208,16 @@ impl ChivalryApp {
                                 }
                             }
                             LedgerTab::Engine => {
+                                if online_fair_play {
+                                    ui.label(
+                                        egui::RichText::new("Engine & Cloud Eval are disabled during live Lichess games (Fair Play).")
+                                            .strong()
+                                            .size(12.0)
+                                            .color(egui::Color32::from_rgb(255, 208, 118)),
+                                    );
+                                } else {
                                 let phase = disp_for_ui.game_phase_label();
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label(
                                         egui::RichText::new(format!("Phase: {phase}"))
                                             .strong()
@@ -6764,12 +7226,16 @@ impl ChivalryApp {
                                     if ui.small_button("Analyze Top-3").clicked() {
                                         self.trigger_multi_pv();
                                     }
+                                    if ui.small_button("Cloud Eval (Lichess SF)").clicked() {
+                                        self.lichess.fetch_cloud_eval(disp_for_ui.to_fen());
+                                        self.show_toast("Fetching Lichess Stockfish Cloud Eval...");
+                                    }
                                 });
                                 ui.checkbox(&mut self.show_pv_arrows, "Draw Multi-PV Candidate Arrows");
                                 ui.separator();
                                 if self.multi_pv.is_empty() {
                                     ui.label(
-                                        egui::RichText::new("Tap 'Analyze Top-3' to compute candidate lines.")
+                                        egui::RichText::new("Tap 'Analyze Top-3' to compute local lines, or 'Cloud Eval (Lichess SF)' for GM-depth cloud analysis.")
                                             .size(11.5)
                                             .color(egui::Color32::from_rgb(190, 200, 220)),
                                     );
@@ -6782,11 +7248,7 @@ impl ChivalryApp {
                                     let mut play_mv: Option<ChessMove> = None;
                                     for (idx, (mv, cp, line)) in self.multi_pv.iter().enumerate() {
                                         let (tag, col) = pv_tags[idx.min(2)];
-                                        let sc_str = if *cp >= 0 {
-                                            format!("+{:.2}", *cp as f32 / 100.0)
-                                        } else {
-                                            format!("{:.2}", *cp as f32 / 100.0)
-                                        };
+                                        let sc_str = fmt_cp_eval(*cp);
                                         ui.horizontal(|ui| {
                                             ui.label(egui::RichText::new(tag).strong().color(col));
                                             ui.label(egui::RichText::new(sc_str).monospace().strong().size(11.5));
@@ -6798,6 +7260,49 @@ impl ChivalryApp {
                                     if let Some(m) = play_mv {
                                         self.execute_move(m, false);
                                     }
+                                }
+                                if let Some((cfen, depth, knodes, pvs)) = self.cloud_eval.clone() {
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                    let cur_fen = disp_for_ui.to_fen();
+                                    let stale_tag = if cfen == cur_fen { "" } else { " (other pos)" };
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Lichess Cloud SF · d{depth} · {knodes}k nodes{stale_tag}"
+                                        ))
+                                        .strong()
+                                        .size(11.5)
+                                        .color(egui::Color32::from_rgb(122, 245, 194)),
+                                    );
+                                    let pv_tags = [
+                                        ("SF#1", egui::Color32::from_rgb(248, 206, 86)),
+                                        ("SF#2", egui::Color32::from_rgb(88, 224, 248)),
+                                        ("SF#3", egui::Color32::from_rgb(186, 134, 255)),
+                                    ];
+                                    let mut cloud_play_uci: Option<String> = None;
+                                    for (idx, (cp, pv_line)) in pvs.iter().take(3).enumerate() {
+                                        let (tag, col) = pv_tags[idx.min(2)];
+                                        ui.horizontal(|ui| {
+                                            ui.label(egui::RichText::new(tag).strong().size(11.0).color(col));
+                                            ui.label(
+                                                egui::RichText::new(fmt_cp_eval(*cp))
+                                                    .monospace()
+                                                    .strong()
+                                                    .size(11.5),
+                                            );
+                                            if ui.selectable_label(false, pv_line.as_str()).clicked() && cfen == cur_fen {
+                                                if let Some(first_uci) = pv_line.split_whitespace().next() {
+                                                    cloud_play_uci = Some(first_uci.to_string());
+                                                }
+                                            }
+                                        });
+                                    }
+                                    if let Some(uci) = cloud_play_uci {
+                                        if let Some(m) = self.board.parse_uci(&uci) {
+                                            self.execute_move(m, false);
+                                        }
+                                    }
+                                }
                                 }
                             }
                             LedgerTab::Book => {
@@ -6891,6 +7396,8 @@ impl ChivalryApp {
                                             let f = self.fen_input.trim().to_string();
                                             if let Some(b) = Board::from_fen(&f) {
                                                 self.board = b;
+                                                self.initial_board_fen = Some(self.board.to_fen());
+                                                self.cloud_eval = None;
                                                 self.history.clear();
                                                 self.eval_history = vec![self.board.evaluate_cp()];
                                                 self.review_ply = None;
@@ -6930,6 +7437,21 @@ impl ChivalryApp {
                                         self.pgn_input = self.export_pgn();
                                         self.sound.set_clipboard_text(&self.pgn_input);
                                         self.show_toast("Exported game PGN");
+                                    }
+                                    if ui.button("Share PGN").clicked() {
+                                        let pgn = self.export_pgn();
+                                        if pgn.is_empty() {
+                                            self.show_toast("Play or load moves before sharing PGN");
+                                        } else {
+                                            self.pgn_input = pgn.clone();
+                                            self.sound.set_clipboard_text(&pgn);
+                                            let title = format!(
+                                                "{} vs {} — ChivalryChess PGN",
+                                                self.white_name, self.black_name
+                                            );
+                                            self.sound.share_text(&title, &pgn);
+                                            self.show_toast("Copied & shared PGN!");
+                                        }
                                     }
                                     if ui.button("Load PGN").clicked() {
                                         if online_fair_play {
@@ -7033,9 +7555,9 @@ impl ChivalryApp {
                                 }
                             }
                             LedgerTab::Archive => {
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label(
-                                        egui::RichText::new("Local Game Archive")
+                                        egui::RichText::new("Game Archive")
                                             .strong()
                                             .size(12.5)
                                             .color(egui::Color32::from_rgb(248, 214, 122)),
@@ -7047,20 +7569,34 @@ impl ChivalryApp {
                                         self.archive_current_game(&reason);
                                         self.show_toast("Saved current game to Local Archive!");
                                     }
+                                    if ui.small_button("Sync Lichess").clicked() {
+                                        if let Some(uname) = self.lichess.username.clone() {
+                                            self.lichess.fetch_user_games(&uname);
+                                            self.show_toast(format!("Syncing Lichess games for {uname}..."));
+                                        } else {
+                                            self.show_toast("Sign in to Lichess in Lobby to sync online games!");
+                                        }
+                                    }
                                 });
                                 ui.label(
-                                    egui::RichText::new("Finished AI, 2P & Lichess Online matches auto-save here (up to 100 games).")
+                                    egui::RichText::new("Finished AI, 2P & Lichess Online matches auto-save locally (up to 100 games).")
                                         .size(10.5)
                                         .color(egui::Color32::from_rgb(176, 188, 208)),
                                 );
                                 ui.add_space(4.0);
-                                let mut review_entry: Option<ArchivedGame> = None;
+                                let mut review_entry: Option<(String, String, String)> = None;
                                 let mut delete_id: Option<u64> = None;
-                                egui::ScrollArea::vertical().max_height(255.0).show(ui, |ui| {
+                                egui::ScrollArea::vertical().max_height(265.0).show(ui, |ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!("Local Saved Games ({})", self.archived_games.len()))
+                                            .strong()
+                                            .size(11.5)
+                                            .color(egui::Color32::from_rgb(152, 234, 255)),
+                                    );
                                     if self.archived_games.is_empty() {
                                         ui.label(
-                                            egui::RichText::new("No archived games yet. Finish a match or tap Save Current!")
-                                                .size(11.5)
+                                            egui::RichText::new("No local archived games yet. Finish a match or tap Save Current!")
+                                                .size(11.0)
                                                 .color(egui::Color32::from_rgb(190, 200, 220)),
                                         );
                                     }
@@ -7090,7 +7626,7 @@ impl ChivalryApp {
                                             );
                                             ui.horizontal(|ui| {
                                                 if ui.small_button("Review").clicked() {
-                                                    review_entry = Some(g.clone());
+                                                    review_entry = Some((g.white.clone(), g.black.clone(), g.pgn.clone()));
                                                 }
                                                 if ui.small_button("Del").clicked() {
                                                     delete_id = Some(g.id);
@@ -7099,17 +7635,75 @@ impl ChivalryApp {
                                         });
                                         ui.add_space(3.0);
                                     }
+
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "Lichess Online Games ({})",
+                                            self.lichess_user_archive.len()
+                                        ))
+                                        .strong()
+                                        .size(11.5)
+                                        .color(egui::Color32::from_rgb(122, 245, 194)),
+                                    );
+                                    if self.lichess_user_archive.is_empty() {
+                                        ui.label(
+                                            egui::RichText::new("Tap 'Sync Lichess' to pull your recent rated & casual Lichess games.")
+                                                .size(11.0)
+                                                .color(egui::Color32::from_rgb(190, 200, 220)),
+                                        );
+                                    }
+                                    for lg in &self.lichess_user_archive {
+                                        ui.group(|ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(format!("[{}]", lg.result))
+                                                        .strong()
+                                                        .monospace()
+                                                        .size(11.5)
+                                                        .color(egui::Color32::from_rgb(248, 214, 122)),
+                                                );
+                                                ui.label(
+                                                    egui::RichText::new(format!("{} vs {}", lg.white, lg.black))
+                                                        .strong()
+                                                        .size(11.5),
+                                                );
+                                            });
+                                            let dt_lbl = if lg.created_at > 0 {
+                                                format_utc_timestamp(lg.created_at / 1000)
+                                            } else {
+                                                String::new()
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(format!(
+                                                    "{} · {} · {}",
+                                                    dt_lbl, lg.speed, lg.opening
+                                                ))
+                                                .size(10.2)
+                                                .color(egui::Color32::from_rgb(184, 196, 216)),
+                                            );
+                                            if ui.small_button("Review Lichess Game").clicked() {
+                                                review_entry = Some((
+                                                    lg.white.clone(),
+                                                    lg.black.clone(),
+                                                    lg.pgn.clone(),
+                                                ));
+                                            }
+                                        });
+                                        ui.add_space(3.0);
+                                    }
                                 });
-                                if let Some(entry) = review_entry {
+                                if let Some((w_nm, b_nm, pgn)) = review_entry {
                                     self.lichess.stop_tv();
                                     self.lichess.stop_game_stream();
                                     self.online_game_id = None;
                                     self.cinema_playing = false;
                                     self.game_mode = GameMode::Sandbox;
-                                    self.white_name = entry.white;
-                                    self.black_name = entry.black;
-                                    self.pgn_input = entry.pgn.clone();
-                                    self.load_pgn(&entry.pgn);
+                                    self.white_name = w_nm;
+                                    self.black_name = b_nm;
+                                    self.pgn_input = pgn.clone();
+                                    self.load_pgn(&pgn);
                                     self.review_ply = Some(0);
                                     self.archived_current_game = true;
                                     self.ledger_tab = LedgerTab::Moves;
@@ -7592,23 +8186,42 @@ impl ChivalryApp {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(
                                     egui::RichText::new(format!(
-                                        "Signed in: {uname}  |  Rapid {} · Blitz {} · Classical {}",
-                                        self.lichess.rapid_elo, self.lichess.blitz_elo, self.lichess.classical_elo
+                                        "Signed in: {uname}  |  Bullet {} · Blitz {} · Rapid {} · Classical {}",
+                                        self.lichess.bullet_elo,
+                                        self.lichess.blitz_elo,
+                                        self.lichess.rapid_elo,
+                                        self.lichess.classical_elo
                                     ))
                                     .size(11.5)
                                     .color(egui::Color32::from_rgb(184, 240, 255)),
                                 );
                                 if ui.small_button("Refresh Games").clicked() {
                                     self.lichess.fetch_ongoing_games();
+                                    self.lichess.fetch_following();
                                 }
                                 if ui.small_button("Sign Out").clicked() {
                                     self.confirm_action = Some(ConfirmAction::SignOut);
                                 }
                             });
                         } else {
+                            let oauth_btn = egui::Button::new(
+                                egui::RichText::new("Sign in with Lichess (1-Tap OAuth2)")
+                                    .strong()
+                                    .size(13.0)
+                                    .color(egui::Color32::from_rgb(14, 18, 28)),
+                            )
+                            .min_size(egui::vec2((lob_w - 24.0).max(210.0), 36.0))
+                            .fill(egui::Color32::from_rgb(246, 208, 108))
+                            .rounding(10.0);
+                            if ui.add(oauth_btn).clicked() {
+                                let url = self.lichess.start_oauth_login();
+                                self.sound.open_external_url(&url);
+                                self.show_toast("Opening Lichess OAuth2 sign-in in browser...");
+                            }
+                            ui.add_space(4.0);
                             ui.label(
-                                egui::RichText::new("Paste a Lichess Personal Access Token (lichess.org/account/oauth/token with board:play + challenge:write scopes):")
-                                    .size(11.0)
+                                egui::RichText::new("Or paste a Lichess Personal Access Token (board:play + challenge:write + follow:read):")
+                                    .size(10.8)
                                     .color(egui::Color32::from_rgb(198, 208, 226)),
                             );
                         }
@@ -7745,8 +8358,33 @@ impl ChivalryApp {
                                 }
                             });
                         }
-                        // Challenge a Specific Friend + Live Lichess Stockfish (plays inside app!)
-                        ui.add_space(4.0);
+                        // Challenge a Specific Friend + Live Lichess Stockfish (Bullet / Blitz / Rapid presets!)
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new("Direct Challenge & Stockfish Time Control:")
+                                .strong()
+                                .size(11.5)
+                                .color(egui::Color32::from_rgb(152, 234, 255)),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            for (mins, inc, lbl) in [
+                                (1u32, 0u32, "1+0"),
+                                (2, 1, "2+1"),
+                                (3, 0, "3+0"),
+                                (3, 2, "3+2"),
+                                (5, 0, "5+0"),
+                                (5, 3, "5+3"),
+                                (10, 0, "10+0"),
+                                (15, 10, "15+10"),
+                            ] {
+                                let sel = self.online_challenge_mins == mins && self.online_challenge_inc == inc;
+                                if ui.selectable_label(sel, lbl).clicked() {
+                                    self.online_challenge_mins = mins;
+                                    self.online_challenge_inc = inc;
+                                }
+                            }
+                        });
+                        ui.add_space(3.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.online_friend_input)
@@ -7763,8 +8401,8 @@ impl ChivalryApp {
                                 let col = self.online_seek_color.clone();
                                 self.lichess.challenge_user(
                                     &opp,
-                                    self.online_seek_mins,
-                                    self.online_seek_inc,
+                                    self.online_challenge_mins,
+                                    self.online_challenge_inc,
                                     self.online_seek_rated,
                                     &col,
                                 );
@@ -7781,11 +8419,136 @@ impl ChivalryApp {
                                 self.lichess.challenge_ai(
                                     self.lichess_ai_level,
                                     col,
-                                    self.online_seek_mins,
-                                    self.online_seek_inc,
+                                    self.online_challenge_mins,
+                                    self.online_challenge_inc,
                                 );
                             }
                         });
+
+                        // LIVE GM BROADCASTS & FRIENDS WATCHLIST
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("Live GM Broadcasts & Friends")
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
+                            if ui.small_button("Load GM Broadcasts").clicked() {
+                                self.lichess.fetch_broadcasts();
+                            }
+                            if self.lichess.is_authenticated() && ui.small_button("Refresh Friends").clicked() {
+                                self.lichess.fetch_following();
+                            }
+                        });
+                        if !self.broadcasts.is_empty() {
+                            let mut open_round: Option<(String, String)> = None;
+                            for bt in self.broadcasts.iter().take(6) {
+                                ui.horizontal_wrapped(|ui| {
+                                    let live_tag = if bt.ongoing { "LIVE" } else { "REPLAY" };
+                                    let live_col = if bt.ongoing {
+                                        egui::Color32::from_rgb(122, 245, 194)
+                                    } else {
+                                        egui::Color32::from_rgb(180, 192, 212)
+                                    };
+                                    ui.label(egui::RichText::new(live_tag).monospace().strong().size(10.0).color(live_col));
+                                    let lbl = format!("{} — {}", bt.name, bt.round_name);
+                                    if ui.selectable_label(false, lbl.as_str()).clicked() {
+                                        open_round = Some((bt.round_id.clone(), lbl));
+                                    }
+                                });
+                            }
+                            if let Some((rid, rname)) = open_round {
+                                self.lichess.fetch_broadcast_round(&rid, rname);
+                            }
+                        }
+                        if !self.broadcast_games.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(format!("Round: {}", self.broadcast_round_name))
+                                    .strong()
+                                    .size(11.5)
+                                    .color(egui::Color32::from_rgb(152, 234, 255)),
+                            );
+                            let mut watch_bg: Option<BroadcastGame> = None;
+                            for bg in self.broadcast_games.iter().take(8) {
+                                ui.horizontal_wrapped(|ui| {
+                                    let w_elo = if bg.white_elo.is_empty() { String::new() } else { format!(" ({})", bg.white_elo) };
+                                    let b_elo = if bg.black_elo.is_empty() { String::new() } else { format!(" ({})", bg.black_elo) };
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{}{} vs {}{} [{}]",
+                                            bg.white, w_elo, bg.black, b_elo, bg.result
+                                        ))
+                                        .size(11.0),
+                                    );
+                                    if ui.small_button("Watch").clicked() {
+                                        watch_bg = Some(bg.clone());
+                                    }
+                                });
+                            }
+                            if let Some(bg) = watch_bg {
+                                self.lichess.stop_tv();
+                                self.lichess.stop_game_stream();
+                                self.online_game_id = None;
+                                self.cinema_playing = false;
+                                self.game_mode = GameMode::Sandbox;
+                                self.white_name = bg.white;
+                                self.black_name = bg.black;
+                                self.pgn_input = bg.pgn.clone();
+                                self.load_pgn(&bg.pgn);
+                                self.show_lobby = false;
+                            }
+                        }
+                        if self.lichess.is_authenticated() && !self.followed_players.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Followed Players ({}):",
+                                    self.followed_players.len()
+                                ))
+                                .strong()
+                                .size(11.5)
+                                .color(egui::Color32::from_rgb(184, 240, 255)),
+                            );
+                            let mut challenge_friend: Option<String> = None;
+                            for fp in self.followed_players.iter().take(10) {
+                                ui.horizontal(|ui| {
+                                    let dot_col = if fp.online {
+                                        egui::Color32::from_rgb(92, 244, 152)
+                                    } else {
+                                        egui::Color32::from_rgb(122, 132, 152)
+                                    };
+                                    ui.label(egui::RichText::new("●").size(10.0).color(dot_col));
+                                    let title_prefix = if fp.title.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!("{} ", fp.title)
+                                    };
+                                    ui.label(
+                                        egui::RichText::new(format!("{title_prefix}{}", fp.username))
+                                            .size(11.5),
+                                    );
+                                    if ui.small_button("Challenge").clicked() {
+                                        challenge_friend = Some(fp.username.clone());
+                                    }
+                                });
+                            }
+                            if let Some(opp) = challenge_friend {
+                                let col = self.online_seek_color.clone();
+                                self.lichess.challenge_user(
+                                    &opp,
+                                    self.online_challenge_mins,
+                                    self.online_challenge_inc,
+                                    self.online_seek_rated,
+                                    &col,
+                                );
+                                self.show_toast(format!(
+                                    "Challenged {opp} ({}+{})!",
+                                    self.online_challenge_mins, self.online_challenge_inc
+                                ));
+                            }
+                        }
 
                         ui.add_space(6.0);
                         ui.separator();
@@ -7926,6 +8689,11 @@ impl ChivalryApp {
                             } else {
                                 self.online_wdraw
                             };
+                            let opp_tb = if self.player_color == Color::White {
+                                self.online_btakeback
+                            } else {
+                                self.online_wtakeback
+                            };
                             if opp_draw {
                                 ui.label(
                                     egui::RichText::new("Your opponent offered a draw:")
@@ -7946,6 +8714,50 @@ impl ChivalryApp {
                                 });
                                 ui.add_space(6.0);
                             }
+                            if opp_tb {
+                                ui.label(
+                                    egui::RichText::new("Your opponent requested a takeback:")
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(152, 234, 255)),
+                                );
+                                ui.horizontal(|ui| {
+                                    if let Some(gid) = self.online_game_id.clone() {
+                                        if ui.add(egui::Button::new("Accept Takeback").min_size(egui::vec2(124.0, 38.0))).clicked() {
+                                            self.lichess.handle_takeback(&gid, true);
+                                            self.show_mobile_actions = false;
+                                        }
+                                        if ui.add(egui::Button::new("Decline").min_size(egui::vec2(92.0, 38.0))).clicked() {
+                                            self.lichess.handle_takeback(&gid, false);
+                                            self.show_mobile_actions = false;
+                                        }
+                                    }
+                                });
+                                ui.add_space(6.0);
+                            }
+                            if self.online_opponent_gone {
+                                let gone_lbl = match self.online_claim_win_secs {
+                                    Some(s) if s > 0 => format!("Opponent disconnected ({s}s):"),
+                                    _ => "Opponent disconnected:".to_string(),
+                                };
+                                ui.label(
+                                    egui::RichText::new(gone_lbl)
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(255, 198, 108)),
+                                );
+                                if let Some(gid) = self.online_game_id.clone() {
+                                    if ui
+                                        .add(
+                                            egui::Button::new("Claim Victory")
+                                                .min_size(egui::vec2(140.0, 38.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.lichess.claim_victory(&gid);
+                                        self.show_mobile_actions = false;
+                                    }
+                                }
+                                ui.add_space(6.0);
+                            }
                             ui.horizontal_wrapped(|ui| {
                                 if let Some(gid) = self.online_game_id.clone() {
                                     if self.history.len() < 2 {
@@ -7957,6 +8769,11 @@ impl ChivalryApp {
                                         if ui.add(egui::Button::new("Offer Draw").min_size(egui::vec2(110.0, 38.0))).clicked() {
                                             self.lichess.handle_draw(&gid, true);
                                             self.show_mobile_actions = false;
+                                        }
+                                        if ui.add(egui::Button::new("Request Takeback").min_size(egui::vec2(130.0, 38.0))).clicked() {
+                                            self.lichess.handle_takeback(&gid, true);
+                                            self.show_mobile_actions = false;
+                                            self.show_toast("Takeback requested");
                                         }
                                         if ui.add(egui::Button::new("Resign").min_size(egui::vec2(96.0, 38.0))).clicked() {
                                             self.show_mobile_actions = false;
@@ -7980,6 +8797,7 @@ impl ChivalryApp {
                             ui.horizontal_wrapped(|ui| {
                                 if ui.add(egui::Button::new("Agree Draw").min_size(egui::vec2(106.0, 38.0))).clicked() {
                                     self.drawn_by_agreement = true;
+                                    storage::clear_active_game(&self.data_dir);
                                     self.show_mobile_actions = false;
                                     self.show_toast("Game Drawn by Agreement");
                                 }
@@ -8077,6 +8895,7 @@ impl ChivalryApp {
                                             }
                                         } else {
                                             self.resigned_winner = Some(self.board.side.opp());
+                                            storage::clear_active_game(&self.data_dir);
                                             self.show_toast("Match Resigned");
                                         }
                                     }
@@ -8093,6 +8912,9 @@ impl ChivalryApp {
                                         self.lichess_token_input.clear();
                                         self.online_ongoing.clear();
                                         self.online_challenges.clear();
+                                        self.followed_players.clear();
+                                        self.lichess_user_archive.clear();
+                                        self.online_stream_status.clear();
                                         self.online_seeking = false;
                                         self.online_seek_status.clear();
                                         self.flush_settings_if_dirty(true);
@@ -8511,11 +9333,19 @@ impl ChivalryApp {
 impl ApplicationHandler for ChivalryApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         self.sound.set_suspended(false);
+        if self.lichess.is_authenticated() {
+            self.lichess.start_event_stream();
+            if self.is_online_active() {
+                if let Some(gid) = self.online_game_id.clone() {
+                    self.lichess.start_game_stream(&gid);
+                }
+            }
+        }
         if self.window.is_some() {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("ChivalryChess v8.8 — 3D, HD-2D & Tournament Lichess War-Table")
+            .with_title("ChivalryChess v8.9 — 3D, HD-2D & Tournament Lichess War-Table")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -8543,6 +9373,7 @@ impl ApplicationHandler for ChivalryApp {
         self.sound.hide_soft_input();
         self.ime_shown = false;
         self.flush_settings_if_dirty(true);
+        self.save_offline_snapshot();
         // Drop GPU renderer AND reset egui_ctx + 2D piece atlas so resumed() re-uploads all font & piece textures cleanly!
         self.renderer = None;
         self.egui_state = None;
@@ -8582,6 +9413,7 @@ impl ApplicationHandler for ChivalryApp {
         match event {
             WindowEvent::CloseRequested => {
                 self.flush_settings_if_dirty(true);
+                self.save_offline_snapshot();
                 event_loop.exit();
             }
             WindowEvent::Resized(new_size) => {

@@ -847,6 +847,62 @@ mod android_backend {
                 let _ = env.exception_clear();
             }
         }
+
+        pub fn open_external_url(&self, url: &str) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                if let Ok(jurl) = env.new_string(url) {
+                    let _ = env.call_method(
+                        self.activity.as_obj(),
+                        "openExternalUrl",
+                        "(Ljava/lang/String;)V",
+                        &[jni::objects::JValue::from(&jurl)],
+                    );
+                }
+                let _ = env.exception_clear();
+            }
+        }
+
+        pub fn poll_oauth_callback(&self) -> Option<String> {
+            let mut env = self.vm.attach_current_thread().ok()?;
+            let res = env
+                .call_method(
+                    self.activity.as_obj(),
+                    "pollOAuthCallbackUrl",
+                    "()Ljava/lang/String;",
+                    &[],
+                )
+                .ok()
+                .and_then(|v| v.l().ok());
+            let out = res.and_then(|obj| {
+                if obj.is_null() {
+                    None
+                } else {
+                    let jstr = jni::objects::JString::from(obj);
+                    env.get_string(&jstr)
+                        .ok()
+                        .and_then(|s| s.to_str().ok().map(|v| v.to_string()))
+                }
+            });
+            let _ = env.exception_clear();
+            out
+        }
+
+        pub fn share_text(&self, title: &str, text: &str) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                if let (Ok(jtitle), Ok(jtext)) = (env.new_string(title), env.new_string(text)) {
+                    let _ = env.call_method(
+                        self.activity.as_obj(),
+                        "shareText",
+                        "(Ljava/lang/String;Ljava/lang/String;)V",
+                        &[
+                            jni::objects::JValue::from(&jtitle),
+                            jni::objects::JValue::from(&jtext),
+                        ],
+                    );
+                }
+                let _ = env.exception_clear();
+            }
+        }
     }
 }
 
@@ -1108,6 +1164,49 @@ impl SoundEngine {
         #[cfg(target_os = "android")]
         if let Some(h) = &self.android_haptics {
             h.finish_app();
+        }
+    }
+
+    pub fn open_external_url(&self, url: &str) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.open_external_url(url);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            let safe_url = url.replace('"', "");
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", ""])
+                .raw_arg(format!("\"{}\"", safe_url))
+                .spawn();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = std::process::Command::new("open").arg(url).spawn();
+        }
+        #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+        {
+            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        }
+    }
+
+    pub fn poll_oauth_callback(&self) -> Option<String> {
+        #[cfg(target_os = "android")]
+        {
+            return self
+                .android_haptics
+                .as_ref()
+                .and_then(|h| h.poll_oauth_callback());
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
+
+    pub fn share_text(&self, _title: &str, _text: &str) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.share_text(_title, _text);
         }
     }
 }

@@ -7,7 +7,9 @@ import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
@@ -43,18 +45,39 @@ public class MainActivity extends NativeActivity {
     private volatile int safeInsetRight = 0;
     private final AtomicBoolean backPressedPending = new AtomicBoolean(false);
     private final AtomicReference<String> pendingPromptResult = new AtomicReference<>(null);
+    private final AtomicReference<String> pendingOAuthCallback = new AtomicReference<>(null);
     private OnBackInvokedCallback backCallback = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        captureOAuthIntent(getIntent());
         initVibrator();
         configureHighRefreshRate();
         configureGameMode();
         installWindowInsetsListener();
         registerBackHandler();
         applyImmersiveMode();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureOAuthIntent(intent);
+    }
+
+    private void captureOAuthIntent(Intent intent) {
+        if (intent == null) return;
+        try {
+            Uri data = intent.getData();
+            if (data != null
+                && "chivalrychess".equals(data.getScheme())
+                && "oauth".equals(data.getHost())) {
+                pendingOAuthCallback.set(data.toString());
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -223,6 +246,41 @@ public class MainActivity extends NativeActivity {
 
     public String pollPromptResult() {
         return pendingPromptResult.getAndSet(null);
+    }
+
+    public String pollOAuthCallbackUrl() {
+        return pendingOAuthCallback.getAndSet(null);
+    }
+
+    public void openExternalUrl(final String url) {
+        if (url == null || url.isEmpty()) return;
+        runOnUiThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public void shareText(final String title, final String text) {
+        if (text == null) return;
+        runOnUiThread(() -> {
+            try {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                if (title != null && !title.isEmpty()) {
+                    send.putExtra(Intent.EXTRA_SUBJECT, title);
+                }
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                Intent chooser = Intent.createChooser(
+                    send,
+                    title != null && !title.isEmpty() ? title : "Share"
+                );
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(chooser);
+            } catch (Throwable ignored) {}
+        });
     }
 
     public String getClipboardText() {
