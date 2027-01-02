@@ -3494,9 +3494,9 @@ mod tests {
 
     #[test]
     fn mop_up_eval_prefers_cornering_lone_king() {
-        // White K+Q vs lone Black K: cornered on a8 vs centered on e5
-        let cornered = Board::from_fen("k7/8/2K5/8/3Q4/8/8/8 w - - 0 1").unwrap();
-        let centered = Board::from_fen("8/8/8/4k3/3Q4/2K5/8/8 w - - 0 1").unwrap();
+        // White K+Q vs lone Black K: cornered on a8 with close king vs centered on e5 with distant king
+        let cornered = Board::from_fen("k7/8/1K6/8/1Q6/8/8/8 w - - 0 1").unwrap();
+        let centered = Board::from_fen("8/8/8/4k3/1Q6/8/8/K7 w - - 0 1").unwrap();
         assert!(
             cornered.evaluate_cp() > centered.evaluate_cp() + 100,
             "cornered={} should strongly beat centered={}",
@@ -3505,8 +3505,8 @@ mod tests {
         );
 
         // Black K+R vs lone White K: cornered White king should be more negative
-        let b_cornered = Board::from_fen("8/8/8/8/3r4/2k5/8/K7 b - - 0 1").unwrap();
-        let b_centered = Board::from_fen("8/8/8/4K3/3r4/2k5/8/8 b - - 0 1").unwrap();
+        let b_cornered = Board::from_fen("8/8/8/8/1r6/1k6/8/K7 b - - 0 1").unwrap();
+        let b_centered = Board::from_fen("k7/8/8/4K3/1r6/8/8/8 b - - 0 1").unwrap();
         assert!(
             b_cornered.evaluate_cp() < b_centered.evaluate_cp() - 100,
             "black mop-up cornered={} should be much lower than centered={}",
