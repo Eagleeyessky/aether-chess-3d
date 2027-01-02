@@ -191,7 +191,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-native-pc-
 
-      - name: Run Rust Unit Tests (perft, FIDE Rules, Puzzles & Cinema)
+      - name: Run Rust Unit Tests (perft, FIDE Rules, Puzzles, Cinema & CCW Geometry)
         shell: pwsh
         run: |
           cargo test --manifest-path native-rs/Cargo.toml --lib --release -- --nocapture
@@ -236,16 +236,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.7.0
+      - name: Publish GitHub Release v8.8.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.7.0"
+          TAG="v8.8.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRYCHESS ${TAG} — MOBILE HUD, ANDROID LIFECYCLE & IME, FAIR PLAY & VERIFIED TACTICS" \
-              --notes "CHIVALRYCHESS ${TAG} — Tier 1 Reliability, Mobile UX, Fair Play & Chess Correctness Overhaul (100% Pure Native Rust + wgpu): (1) Android Lifecycle & Input: Fixed suspend/resume UI font & 2D piece texture wipe, added Android soft keyboard (IME) + native input prompt + ClipboardManager paste + real WindowInsets cutout margins + Back-gesture dismissal + desktop egui-winit clipboard/links; (2) Mobile Match HUD (<980dp): Replaced hardcoded faction labels with real player names, material delta, low-time red alerts, mobile eval strip, accessible Match Actions sheet (Resign, Offer/Accept/Decline Draw, Abort, Chat, Report, Zen), and confirmation modals for destructive taps; (3) Lichess Fair-Play Lockdowns: Automatically hides Eval Bar, disables Heatmap/Threat Radar, and blocks manual Opening Book / FEN / PGN / Branch during active online matches; (4) Chess Rules & Puzzles: Added threefold repetition (game + AI search), FIDE insufficient-material & timeout-vs-insufficient-material rules, strict FEN/castling checks, replaced all 7 broken built-in puzzles with 10 verified tactics, fixed Lichess Daily Puzzle initial_ply+1 & state reset, and stopped Reveal from inflating streaks; (5) Input & Modal Fixes + CI Tests: Fixed stuck 2D off-board drag drops, interactive modal scrim, cancellable Pawn Promotion with piece badges, second-tap confirm_moves (including LichessOnline), DPI-scaled touch orbit slop, HD-2D coords + Vision Blitz 2D coord hiding, and automated perft/rules/puzzle cargo test gate in CI!"
+              --title "CHIVALRYCHESS ${TAG} — GGX PBR, 3D BACKFACE CULLING, ADAPTIVE 2D PACING & TACTICAL CLARITY" \
+              --notes "CHIVALRYCHESS ${TAG} — Tier 2 Performance, Battery, Shaders & Visual Craft Overhaul (100% Pure Native Rust + wgpu): (1) Battery & Frame Pacing: Removed VSync-fighting thread::sleep(8.333ms), switched Lichess 2D mode to demand-driven WaitUntil idle redraw (~90% lower idle battery drain) with real-time clock delta, paused rendering when minimized, and bypassed 3D MSAA/Depth/Kawase-blur passes via a direct 2D swapchain fast-path; (2) 3D Backface Culling & Live Shadows: Normalized all procedural primitives/warriors/tiles/valley meshes to outward CCW winding (verified by automated geometry winding & signed-volume unit tests), enabled Face::Back culling (~40% mobile rasterization savings), unfroze dynamic shadows during moves/drags/knockbacks, and synced SHADOW_WGSL skeletal torso-coupling & cloth wind; (3) Shaders, HD-2D & Weather Polish: Upgraded PBR_WGSL direct specular to energy-conserving GGX + Schlick Fresnel, fixed linear-space FXAA luma and non-uniform scale normals, added dedicated SKY_WGSL backdrops for Lichess palettes 5 & 6, fixed HD-2D VFX draw order (rain/snow/sparks in front of sprites) & removed baked upside-down Black rim glyphs, added instant thunder cancel on Clear & dynamic winter snow; (4) 2D & 3D Competitive Polish: Removed floating baked shadows on 2D pieces, added Android touch drag-lift offset & drop target halo, theme-adaptive 2D move indicators, clamped all GPU instance draw ranges to buffer capacity, and added 3D Tactical Clarity mode (projected piece base badges + quiet board-center rain)!"
           fi

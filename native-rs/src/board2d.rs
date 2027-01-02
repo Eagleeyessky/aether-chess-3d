@@ -154,6 +154,37 @@ fn board_palette(theme_idx: usize) -> (Color32, Color32, Color32, Color32) {
     }
 }
 
+fn palette_move_marker(theme_idx: usize) -> (Color32, Color32, Color32) {
+    // Returns (quiet_move_dot, capture_wedge, hover_target_fill) tuned for crisp contrast on every palette.
+    match theme_idx % LICHESS_PALETTES.len() {
+        0 => (
+            // Agatha Slate — Warm Amber-Gold pops clearly on cream-travertine & dark teal-slate
+            Color32::from_rgba_unmultiplied(234, 166, 30, 178),
+            Color32::from_rgba_unmultiplied(234, 166, 30, 202),
+            Color32::from_rgba_unmultiplied(245, 186, 52, 94),
+        ),
+        4 => (
+            // Royal Obsidian-Gold — Crisp Royal Gold-Amber on warm ivory marble & deep charcoal-obsidian
+            Color32::from_rgba_unmultiplied(238, 174, 38, 182),
+            Color32::from_rgba_unmultiplied(238, 174, 38, 206),
+            Color32::from_rgba_unmultiplied(248, 194, 62, 96),
+        ),
+        6 => (
+            // Agatha Royal Cobalt — Luminous Cyan-Mint pops vividly on sapphire-cobalt & ivory
+            Color32::from_rgba_unmultiplied(28, 196, 176, 176),
+            Color32::from_rgba_unmultiplied(28, 196, 176, 202),
+            Color32::from_rgba_unmultiplied(46, 212, 192, 94),
+        ),
+        _ => (
+            // Tournament Walnut (1), Championship Emerald (2), Lichess Blue-Steel (3), Classic Lichess Brown (5)
+            // Classic Lichess tournament green
+            Color32::from_rgba_unmultiplied(20, 85, 30, 138),
+            Color32::from_rgba_unmultiplied(20, 85, 30, 164),
+            Color32::from_rgba_unmultiplied(36, 168, 92, 92),
+        ),
+    }
+}
+
 fn sq_to_screen(rect: Rect, sq_size: f32, orientation: Color, file: f32, rank: f32) -> Pos2 {
     let col = if orientation == Color::White { file } else { 7.0 - file };
     let row = if orientation == Color::White { 7.0 - rank } else { rank };
@@ -358,10 +389,6 @@ pub fn render_lichess_board_2d(
                             Color32::from_rgba_unmultiplied(248, 214, 120, if is_light { 38 } else { 30 }),
                         );
                     }
-                    painter.line_segment(
-                        [r_sq.left_top(), r_sq.right_top()],
-                        Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, if is_light { 34 } else { 14 })),
-                    );
 
                     if let Some((lf, lt)) = state.last_move {
                         if sq == lf || sq == lt {
@@ -482,6 +509,7 @@ pub fn render_lichess_board_2d(
             );
 
             // 2. Authentic Lichess Legal Move Dots, Hover Target Highlight & 4-Corner Capture Wedges!
+            let (move_dot_col, capture_wedge_col, hover_fill_col) = palette_move_marker(state.theme_idx);
             let hover_sq_2d = response
                 .hover_pos()
                 .and_then(|hp| screen_to_sq(board_rect, sq_size, state.orientation, hp));
@@ -495,29 +523,20 @@ pub fn render_lichess_board_2d(
                 );
                 let r_sq = Rect::from_center_size(c, Vec2::splat(sq_size));
                 if hover_sq_2d == Some(mv.to) {
-                    painter.rect_filled(
-                        r_sq,
-                        Rounding::ZERO,
-                        Color32::from_rgba_unmultiplied(36, 168, 92, 92),
-                    );
+                    painter.rect_filled(r_sq, Rounding::ZERO, hover_fill_col);
                 }
                 if mv.captured.is_some() || mv.is_en_passant {
                     let d = sq_size * 0.22;
-                    let wcol = Color32::from_rgba_unmultiplied(20, 85, 30, 158);
                     for tri in [
                         vec![r_sq.left_top(), r_sq.left_top() + Vec2::new(d, 0.0), r_sq.left_top() + Vec2::new(0.0, d)],
                         vec![r_sq.right_top(), r_sq.right_top() + Vec2::new(-d, 0.0), r_sq.right_top() + Vec2::new(0.0, d)],
                         vec![r_sq.left_bottom(), r_sq.left_bottom() + Vec2::new(d, 0.0), r_sq.left_bottom() + Vec2::new(0.0, -d)],
                         vec![r_sq.right_bottom(), r_sq.right_bottom() + Vec2::new(-d, 0.0), r_sq.right_bottom() + Vec2::new(0.0, -d)],
                     ] {
-                        painter.add(Shape::convex_polygon(tri, wcol, Stroke::NONE));
+                        painter.add(Shape::convex_polygon(tri, capture_wedge_col, Stroke::NONE));
                     }
                 } else {
-                    painter.circle_filled(
-                        c,
-                        sq_size * 0.148,
-                        Color32::from_rgba_unmultiplied(20, 85, 30, 132),
-                    );
+                    painter.circle_filled(c, sq_size * 0.148, move_dot_col);
                 }
             }
 
@@ -664,7 +683,7 @@ pub fn render_lichess_board_2d(
                 }
             }
 
-            // 6. Currently Dragged Piece (follows cursor/finger smoothly with lifted drop shadow!)
+            // 6. Currently Dragged Piece (mobile touch drag-lift offset, drop target halo, & separated grounded shadow!)
             if !state.arrow_draw_mode {
                 if let (Some(dsq), Some(dpos)) = (state.dragging_sq, state.drag_pos) {
                     if let Some(p) = state.board.squares[dsq as usize] {
@@ -676,13 +695,67 @@ pub fn render_lichess_board_2d(
                                 sq_file(hover_sq) as f32,
                                 sq_rank(hover_sq) as f32,
                             );
+                            let is_legal_drop = state.legal_moves.iter().any(|m| m.to == hover_sq);
+                            let (hr, hg, hb) = if is_legal_drop {
+                                (255u8, 232u8, 120u8)
+                            } else {
+                                (228u8, 236u8, 248u8)
+                            };
+                            // Crisp Lichess-style circular target halo + bright square border on exact drop square
+                            let halo_r = sq_size * if cfg!(target_os = "android") { 0.62 } else { 0.52 };
+                            painter.circle_filled(
+                                hc,
+                                halo_r,
+                                Color32::from_rgba_unmultiplied(hr, hg, hb, 42),
+                            );
+                            painter.circle_stroke(
+                                hc,
+                                halo_r,
+                                Stroke::new(2.6_f32, Color32::from_rgba_unmultiplied(hr, hg, hb, 185)),
+                            );
                             painter.rect_stroke(
-                                Rect::from_center_size(hc, Vec2::splat(sq_size)),
+                                Rect::from_center_size(hc, Vec2::splat(sq_size)).shrink(1.5),
                                 Rounding::ZERO,
-                                Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(255, 232, 120, 210)),
+                                Stroke::new(3.0_f32, Color32::from_rgba_unmultiplied(hr, hg, hb, 225)),
                             );
                         }
-                        draw_lichess_sprite(&painter, state.atlas, dpos, sq_size, p.kind, p.color, true);
+
+                        // Offset dragged piece upward on Android so fingers never obscure the piece or target square
+                        let drag_lift_y = if cfg!(target_os = "android") {
+                            -sq_size * 0.62
+                        } else {
+                            -sq_size * 0.08
+                        };
+                        let lifted_center = Pos2::new(dpos.x, dpos.y + drag_lift_y);
+
+                        // Dynamic grounded shadow stays anchored down near the drop plane (separating cleanly when lifted!)
+                        let ao_center = Pos2::new(dpos.x, dpos.y + sq_size * 0.30);
+                        let ao_r = sq_size * 0.36;
+                        painter.circle_filled(
+                            ao_center,
+                            ao_r,
+                            Color32::from_rgba_unmultiplied(8, 10, 16, 24),
+                        );
+                        painter.circle_filled(
+                            ao_center,
+                            ao_r * 0.68,
+                            Color32::from_rgba_unmultiplied(4, 6, 12, 42),
+                        );
+
+                        // Render lifted dragged piece on Foreground layer so top-rank Android lift never clips
+                        let drag_painter = ctx.layer_painter(egui::LayerId::new(
+                            egui::Order::Foreground,
+                            egui::Id::new("lichess_2d_drag_overlay"),
+                        ));
+                        let draw_sz = sq_size * 1.12;
+                        let sprite_rect = Rect::from_center_size(lifted_center, Vec2::splat(draw_sz));
+                        let tex = state.atlas.get(p.color, p.kind);
+                        drag_painter.image(
+                            tex.id(),
+                            sprite_rect,
+                            Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
                     }
                 }
             }

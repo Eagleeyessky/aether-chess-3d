@@ -118,12 +118,12 @@ impl MeshData {
 
     pub fn add_box(&mut self, half: Vec3, xform: Mat4, color: [f32; 4]) {
         let faces = [
-            (Vec3::Z,  [Vec3::new(-1.0,  1.0,  1.0), Vec3::new( 1.0,  1.0,  1.0), Vec3::new( 1.0, -1.0,  1.0), Vec3::new(-1.0, -1.0,  1.0)]),
-            (-Vec3::Z, [Vec3::new( 1.0,  1.0, -1.0), Vec3::new(-1.0,  1.0, -1.0), Vec3::new(-1.0, -1.0, -1.0), Vec3::new( 1.0, -1.0, -1.0)]),
-            (Vec3::X,  [Vec3::new( 1.0,  1.0,  1.0), Vec3::new( 1.0,  1.0, -1.0), Vec3::new( 1.0, -1.0, -1.0), Vec3::new( 1.0, -1.0,  1.0)]),
-            (-Vec3::X, [Vec3::new(-1.0,  1.0, -1.0), Vec3::new(-1.0,  1.0,  1.0), Vec3::new(-1.0, -1.0,  1.0), Vec3::new(-1.0, -1.0, -1.0)]),
-            (Vec3::Y,  [Vec3::new(-1.0,  1.0, -1.0), Vec3::new( 1.0,  1.0, -1.0), Vec3::new( 1.0,  1.0,  1.0), Vec3::new(-1.0,  1.0,  1.0)]),
-            (-Vec3::Y, [Vec3::new(-1.0, -1.0,  1.0), Vec3::new( 1.0, -1.0,  1.0), Vec3::new( 1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, -1.0)]),
+            (Vec3::Z,  [Vec3::new(-1.0, -1.0,  1.0), Vec3::new( 1.0, -1.0,  1.0), Vec3::new( 1.0,  1.0,  1.0), Vec3::new(-1.0,  1.0,  1.0)]),
+            (-Vec3::Z, [Vec3::new( 1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0, -1.0), Vec3::new(-1.0,  1.0, -1.0), Vec3::new( 1.0,  1.0, -1.0)]),
+            (Vec3::X,  [Vec3::new( 1.0, -1.0,  1.0), Vec3::new( 1.0, -1.0, -1.0), Vec3::new( 1.0,  1.0, -1.0), Vec3::new( 1.0,  1.0,  1.0)]),
+            (-Vec3::X, [Vec3::new(-1.0, -1.0, -1.0), Vec3::new(-1.0, -1.0,  1.0), Vec3::new(-1.0,  1.0,  1.0), Vec3::new(-1.0,  1.0, -1.0)]),
+            (Vec3::Y,  [Vec3::new(-1.0,  1.0,  1.0), Vec3::new( 1.0,  1.0,  1.0), Vec3::new( 1.0,  1.0, -1.0), Vec3::new(-1.0,  1.0, -1.0)]),
+            (-Vec3::Y, [Vec3::new(-1.0, -1.0, -1.0), Vec3::new( 1.0, -1.0, -1.0), Vec3::new( 1.0, -1.0,  1.0), Vec3::new(-1.0, -1.0,  1.0)]),
         ];
         for (n, pts) in faces {
             let wn = xform.transform_vector3(n).normalize_or_zero();
@@ -182,7 +182,7 @@ impl MeshData {
                 let i1 = i0 + 1;
                 let i2 = i0 + cols as u32;
                 let i3 = i2 + 1;
-                self.indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+                self.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
             }
         }
     }
@@ -223,12 +223,16 @@ impl MeshData {
                 let ang = u * TAU;
                 let (sa, ca) = ang.sin_cos();
                 let p = Vec3::new(rx * sa, y, rz * ca);
-                let inv_rx = if rx > 0.002 { 1.0 / rx } else { 1.0 };
-                let inv_rz = if rz > 0.002 { 1.0 / rz } else { 1.0 };
-                let nx = sa * inv_rx * dy;
-                let nz = ca * inv_rz * dy;
-                let ny = -avg_dr * (rx.max(rz).max(0.01));
-                let n = Vec3::new(nx, ny, nz).normalize_or_zero();
+                let n = if rx > 0.0005 && rz > 0.0005 {
+                    Vec3::new(
+                        rz * dy * sa,
+                        -(rz * drx * sa * sa + rx * drz * ca * ca),
+                        rx * dy * ca,
+                    )
+                    .normalize_or_zero()
+                } else {
+                    Vec3::new(0.0, -avg_dr, 0.0).normalize_or_zero()
+                };
                 let wp = xform.transform_point3(p);
                 let wn = xform.transform_vector3(n).normalize_or_zero();
                 self.vertices.push(Vertex {
@@ -246,7 +250,7 @@ impl MeshData {
                 let i1 = i0 + 1;
                 let i2 = i0 + cols as u32;
                 let i3 = i2 + 1;
-                self.indices.extend_from_slice(&[i0, i2, i1, i1, i2, i3]);
+                self.indices.extend_from_slice(&[i0, i1, i2, i1, i3, i2]);
             }
         }
     }
@@ -504,10 +508,10 @@ impl MeshData {
         let b1 = xform.transform_point3(Vec3::new(-0.015, 0.055, -0.02));
         let b2 = xform.transform_point3(Vec3::new(-0.015, -0.015, -0.02));
         let b3 = xform.transform_point3(Vec3::new(0.015, -0.015, -0.02));
-        self.push_tri(b0, b1, tip, blade_col);
-        self.push_tri(b1, b2, tip, blade_col);
-        self.push_tri(b2, b3, tip, blade_col);
-        self.push_tri(b3, b0, tip, blade_col);
+        self.push_tri(b0, tip, b1, blade_col);
+        self.push_tri(b1, tip, b2, blade_col);
+        self.push_tri(b2, tip, b3, blade_col);
+        self.push_tri(b3, tip, b0, blade_col);
     }
 
     /// True Sculpted Two-Handed Gothic Claymore / Greatsword (Swept Quillons, Parrying Lugs, Teardrop Pommel & Diamond Blade!)
@@ -607,11 +611,11 @@ impl MeshData {
                     let c = xform.transform_point3(Vec3::new(u1 * w1, y1, z01));
                     let d = xform.transform_point3(Vec3::new(u0 * w1, y1, z00));
                     if face_s > 0.0 {
-                        let n = (b - a).cross(d - a).normalize_or_zero();
-                        self.push_quad(a, b, c, d, n, col);
-                    } else {
                         let n = (d - a).cross(b - a).normalize_or_zero();
                         self.push_quad(a, d, c, b, n, col);
+                    } else {
+                        let n = (b - a).cross(d - a).normalize_or_zero();
+                        self.push_quad(a, b, c, d, n, col);
                     }
                 }
             }
@@ -689,7 +693,7 @@ impl MeshData {
                     let arch_z = (1.0 - nx * nx) * (-curve_depth * (0.55 + hang * 0.65));
                     let drape_z = -hang * (0.068 + len * 0.145) + (nx * PI * 2.0).cos() * 0.016 * hang;
                     let z = arch_z + drape_z + side * 0.005;
-                    let n = Vec3::new(nx * 0.35 * side, 0.15, -side).normalize_or_zero();
+                    let n = Vec3::new(-nx * 0.35 * side, -0.15 * side, side).normalize_or_zero();
                     let wp = xform.transform_point3(Vec3::new(x, y, z));
                     let wn = xform.transform_vector3(n).normalize_or_zero();
                     self.vertices.push(Vertex {
@@ -731,7 +735,7 @@ impl MeshData {
         }
         for i in 0..segs {
             let i0 = base + (i * 2) as u32;
-            self.indices.extend_from_slice(&[i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2]);
+            self.indices.extend_from_slice(&[i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3]);
         }
     }
     /// Bake true 3D geometric crevice + height + cavity Ambient Occlusion into `Vertex.color[3]`!
@@ -2114,11 +2118,11 @@ pub fn build_tile_mesh(is_light: bool) -> MeshData {
     let b1 = Vec3::new( o, y0, -o);
     let b2 = Vec3::new( o, y0,  o);
     let b3 = Vec3::new(-o, y0,  o);
-    m.push_quad(t0, t1, t2, t3, Vec3::Y, col);
-    m.push_quad(b0, b1, t1, t0, Vec3::new(0.0, 0.72, -0.70).normalize(), bevel_col);
-    m.push_quad(b1, b2, t2, t1, Vec3::new(0.70, 0.72, 0.0).normalize(), bevel_col);
-    m.push_quad(b2, b3, t3, t2, Vec3::new(0.0, 0.72, 0.70).normalize(), bevel_col);
-    m.push_quad(b3, b0, t0, t3, Vec3::new(-0.70, 0.72, 0.0).normalize(), bevel_col);
+    m.push_quad(t0, t3, t2, t1, Vec3::Y, col);
+    m.push_quad(b0, t0, t1, b1, Vec3::new(0.0, 0.72, -0.70).normalize(), bevel_col);
+    m.push_quad(b1, t1, t2, b2, Vec3::new(0.70, 0.72, 0.0).normalize(), bevel_col);
+    m.push_quad(b2, t2, t3, b3, Vec3::new(0.0, 0.72, 0.70).normalize(), bevel_col);
+    m.push_quad(b3, t3, t0, b0, Vec3::new(-0.70, 0.72, 0.0).normalize(), bevel_col);
     m
 }
 
@@ -2661,6 +2665,11 @@ pub fn build_bird_vfx_mesh() -> MeshData {
     let r_mid = Vec3::new( 0.38, 0.12, 0.06);
     let l_tip = Vec3::new(-0.86, 0.24, -0.18);
     let r_tip = Vec3::new( 0.86, 0.24, -0.18);
+    // Double-sided soaring wings so birds render cleanly from both above and below with backface culling
+    m.push_tri(nose, tail, l_mid, body_c);
+    m.push_tri(l_mid, tail, l_tip, wing_c);
+    m.push_tri(nose, r_mid, tail, body_c);
+    m.push_tri(r_mid, r_tip, tail, wing_c);
     m.push_tri(nose, l_mid, tail, body_c);
     m.push_tri(l_mid, l_tip, tail, wing_c);
     m.push_tri(nose, tail, r_mid, body_c);
@@ -2718,11 +2727,125 @@ pub fn build_square_vfx_mesh() -> MeshData {
     let s = 0.46;
     m.push_quad(
         Vec3::new(-s, 0.0, -s),
-        Vec3::new( s, 0.0, -s),
-        Vec3::new( s, 0.0,  s),
         Vec3::new(-s, 0.0,  s),
+        Vec3::new( s, 0.0,  s),
+        Vec3::new( s, 0.0, -s),
         Vec3::Y,
         [1.0, 1.0, 1.0, 1.0],
     );
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outward_winding_ratio(mesh: &MeshData) -> (usize, usize) {
+        let mut valid = 0usize;
+        let mut outward = 0usize;
+        for tri in mesh.indices.chunks_exact(3) {
+            let v0 = Vec3::from_array(mesh.vertices[tri[0] as usize].pos);
+            let v1 = Vec3::from_array(mesh.vertices[tri[1] as usize].pos);
+            let v2 = Vec3::from_array(mesh.vertices[tri[2] as usize].pos);
+            let cross = (v1 - v0).cross(v2 - v0);
+            if cross.length_squared() <= 1e-12 {
+                continue;
+            }
+            let n_sum = Vec3::from_array(mesh.vertices[tri[0] as usize].normal)
+                + Vec3::from_array(mesh.vertices[tri[1] as usize].normal)
+                + Vec3::from_array(mesh.vertices[tri[2] as usize].normal);
+            if n_sum.length_squared() <= 1e-12 {
+                continue;
+            }
+            valid += 1;
+            if cross.dot(n_sum) >= 0.0 {
+                outward += 1;
+            }
+        }
+        (outward, valid)
+    }
+
+    fn signed_volume_6x(mesh: &MeshData) -> f32 {
+        let mut vol = 0.0f32;
+        for tri in mesh.indices.chunks_exact(3) {
+            let v0 = Vec3::from_array(mesh.vertices[tri[0] as usize].pos);
+            let v1 = Vec3::from_array(mesh.vertices[tri[1] as usize].pos);
+            let v2 = Vec3::from_array(mesh.vertices[tri[2] as usize].pos);
+            vol += v0.dot(v1.cross(v2));
+        }
+        vol
+    }
+
+    fn assert_outward_ccw(label: &str, mesh: &MeshData) {
+        let (outward, valid) = outward_winding_ratio(mesh);
+        assert!(valid > 0, "{label} emitted no non-degenerate triangles");
+        let ratio = outward as f64 / valid as f64;
+        assert!(
+            ratio > 0.98,
+            "{label} outward CCW winding ratio too low: {outward}/{valid} ({:.2}%)",
+            ratio * 100.0
+        );
+    }
+
+    #[test]
+    fn closed_primitives_have_positive_outward_ccw_winding() {
+        let col = [1.0, 1.0, 1.0, MAT_MATTE];
+
+        let mut b = MeshData::new();
+        b.add_box(Vec3::splat(0.5), Mat4::IDENTITY, col);
+        assert_outward_ccw("add_box", &b);
+        assert!(signed_volume_6x(&b) > 0.0, "add_box must have positive signed volume");
+
+        let mut s = MeshData::new();
+        s.add_sphere(1.0, 12, 8, Mat4::IDENTITY, col);
+        assert_outward_ccw("add_sphere", &s);
+        assert!(signed_volume_6x(&s) > 0.0, "add_sphere must have positive signed volume");
+
+        let mut c = MeshData::new();
+        c.add_cylinder(0.5, 0.4, 1.0, 12, Mat4::IDENTITY, col);
+        assert_outward_ccw("add_cylinder", &c);
+        assert!(signed_volume_6x(&c) > 0.0, "add_cylinder must have positive signed volume");
+
+        let mut k = MeshData::new();
+        k.add_cone(0.5, 1.0, 12, Mat4::IDENTITY, col);
+        assert_outward_ccw("add_cone", &k);
+        assert!(signed_volume_6x(&k) > 0.0, "add_cone must have positive signed volume");
+
+        let mut t = MeshData::new();
+        t.add_torus(1.0, 0.25, 16, 8, Mat4::IDENTITY, col);
+        assert_outward_ccw("add_torus", &t);
+        assert!(signed_volume_6x(&t) > 0.0, "add_torus must have positive signed volume");
+
+        let mut e = MeshData::new();
+        e.add_elliptical_lathe(&[(0.0, 0.0, -0.5), (0.6, 0.4, 0.0), (0.0, 0.0, 0.5)], 12, Mat4::IDENTITY, col);
+        assert_outward_ccw("add_elliptical_lathe", &e);
+        assert!(signed_volume_6x(&e) > 0.0, "add_elliptical_lathe must have positive signed volume");
+    }
+
+    #[test]
+    fn piece_and_board_tile_meshes_have_outward_ccw_winding() {
+        let kinds = [
+            PieceKind::Pawn,
+            PieceKind::Rook,
+            PieceKind::Knight,
+            PieceKind::Bishop,
+            PieceKind::Queen,
+            PieceKind::King,
+        ];
+        for color in [Color::White, Color::Black] {
+            for kind in kinds {
+                let mesh = build_piece_mesh(kind, color);
+                assert_outward_ccw(&format!("{color:?} {kind:?}"), &mesh);
+            }
+        }
+        assert_outward_ccw("light tile", &build_tile_mesh(true));
+        assert_outward_ccw("dark tile", &build_tile_mesh(false));
+        assert_outward_ccw("chivalry world", &build_chivalry_world_mesh());
+        assert_outward_ccw("bird vfx", &build_bird_vfx_mesh());
+        assert_outward_ccw("windmill sail", &build_windmill_sail_mesh());
+        assert_outward_ccw("waterwheel", &build_waterwheel_mesh());
+        assert_outward_ccw("ring vfx", &build_ring_vfx_mesh(0.3, 0.45));
+        assert_outward_ccw("orb vfx", &build_orb_vfx_mesh());
+        assert_outward_ccw("square vfx", &build_square_vfx_mesh());
+    }
 }

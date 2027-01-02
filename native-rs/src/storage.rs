@@ -18,6 +18,8 @@ pub struct SavedSettings {
     pub board2d_zoom: f32,
     pub confirm_moves: bool,
     pub show_coords_3d: bool,
+    #[serde(default)]
+    pub tactical_clarity_3d: bool,
     pub show_pv_arrows: bool,
     pub muted: bool,
     pub volume: f32,
@@ -49,6 +51,7 @@ impl Default for SavedSettings {
             board2d_zoom: 1.0,
             confirm_moves: false,
             show_coords_3d: true,
+            tactical_clarity_3d: false,
             show_pv_arrows: true,
             muted: false,
             volume: 0.85,

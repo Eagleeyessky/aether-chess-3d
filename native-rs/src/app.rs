@@ -10,7 +10,7 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::ActiveEventLoop;
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowAttributes, WindowId};
 
@@ -418,6 +418,7 @@ pub struct ChivalryApp {
     show_heatmap: bool,
     show_threats: bool,
     show_coords_3d: bool,
+    tactical_clarity_3d: bool,
     show_pv_arrows: bool,
     arrows: Vec<Arrow2D>,
     right_drag_from_2d: Option<u8>,
@@ -541,6 +542,8 @@ pub struct ChivalryApp {
     // Timing & FPS
     start_time: Instant,
     last_frame: Instant,
+    next_idle_redraw: Instant,
+    redraw_pending_2d: bool,
     fps_accum: f32,
     fps_frames: u32,
     current_fps: u32,
@@ -612,6 +615,7 @@ fn ui_modern_toggle(ui: &mut egui::Ui, value: &mut bool, title: &str, subtitle: 
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.set_max_width((ui.available_width() - 52.0).max(120.0));
             ui.spacing_mut().item_spacing.y = 1.0;
             ui.label(
                 egui::RichText::new(title)
@@ -786,16 +790,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "ChivalryChess v8.7 — Reconnecting Lichess ({} Archived Games)",
+                "ChivalryChess v8.8 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "ChivalryChess v8.7 — Mobile HUD, Fair Play & Verified Tactics ({} Archived)",
+                "ChivalryChess v8.8 — GGX PBR, Backface Culling & Tactical Clarity ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "ChivalryChess v8.7 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
+            "ChivalryChess v8.8 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
         };
 
         let now = Instant::now();
@@ -873,6 +877,7 @@ impl ChivalryApp {
             show_heatmap: false,
             show_threats: false,
             show_coords_3d: saved.show_coords_3d,
+            tactical_clarity_3d: saved.tactical_clarity_3d,
             show_pv_arrows: saved.show_pv_arrows,
             arrows: Vec::new(),
             right_drag_from_2d: None,
@@ -976,6 +981,8 @@ impl ChivalryApp {
             archived_current_game: false,
             start_time: now,
             last_frame: now,
+            next_idle_redraw: now,
+            redraw_pending_2d: true,
             fps_accum: 0.0,
             fps_frames: 0,
             current_fps: 120,
@@ -1022,6 +1029,7 @@ impl ChivalryApp {
             board2d_zoom: self.board2d_zoom,
             confirm_moves: self.confirm_moves,
             show_coords_3d: self.show_coords_3d,
+            tactical_clarity_3d: self.tactical_clarity_3d,
             show_pv_arrows: self.show_pv_arrows,
             muted: self.sound.muted,
             volume: self.sound.volume,
@@ -2752,14 +2760,47 @@ impl ChivalryApp {
         }
     }
 
+    fn is_window_minimized(&self) -> bool {
+        let Some(win) = self.window.as_ref() else {
+            return true;
+        };
+        let sz = win.inner_size();
+        sz.width == 0 || sz.height == 0 || win.is_minimized() == Some(true)
+    }
+
+    fn needs_continuous_redraw(&self) -> bool {
+        if self.visual_mode != VisualMode::LichessFlat {
+            return true;
+        }
+        !self.move_anims.is_empty()
+            || self.dragging_sq.is_some()
+            || self.right_drag_from_2d.is_some()
+            || self.toast_timer > 0.0
+            || self.callout_timer > 0.0
+            || self.ai_thinking
+            || self.review_running
+            || self.cinema_playing
+            || (self.game_mode == GameMode::Vision && self.vision_active)
+            || self.online_seeking
+    }
+
     fn update_and_render(&mut self) {
+        let Some(window) = self.window.clone() else { return };
+        let inner_sz = window.inner_size();
+        if inner_sz.width == 0 || inner_sz.height == 0 || window.is_minimized() == Some(true) {
+            self.last_frame = Instant::now();
+            return;
+        }
+
         let now = Instant::now();
-        let dt = (now - self.last_frame).as_secs_f32().min(0.05);
+        let raw_dt = (now - self.last_frame).as_secs_f32().max(0.0);
+        let dt = raw_dt.min(0.05);
+        let clock_dt = raw_dt.min(0.5);
         self.last_frame = now;
         let elapsed = (now - self.start_time).as_secs_f32();
 
-        // FPS counter (strictly capped at 120 FPS)
-        self.fps_accum += dt;
+        // FPS counter (reflects real rendered cadence, capped at 120 FPS display)
+        self.fps_accum += raw_dt;
         self.fps_frames += 1;
         if self.fps_accum >= 0.45 {
             self.current_fps = (((self.fps_frames as f32) / self.fps_accum).round() as u32).min(120);
@@ -2767,13 +2808,13 @@ impl ChivalryApp {
             self.fps_frames = 0;
         }
         if self.toast_timer > 0.0 {
-            self.toast_timer = (self.toast_timer - dt).max(0.0);
+            self.toast_timer = (self.toast_timer - clock_dt).max(0.0);
         }
         if self.callout_timer > 0.0 {
-            self.callout_timer = (self.callout_timer - dt).max(0.0);
+            self.callout_timer = (self.callout_timer - clock_dt).max(0.0);
         }
         if self.game_mode == GameMode::Vision && self.vision_active {
-            self.vision_timer = (self.vision_timer - dt).max(0.0);
+            self.vision_timer = (self.vision_timer - clock_dt).max(0.0);
             if self.vision_timer <= 0.0 {
                 self.vision_active = false;
                 if self.vision_score > self.vision_best {
@@ -2801,14 +2842,32 @@ impl ChivalryApp {
         // Dynamic Battlefield Weather Simulation (smooth transitions, battle escalation, lightning + thunder & ambient rain/wind!)
         let (t_rain, t_snow, t_mist, t_wind, storm_active) = match self.weather_mode {
             0 => {
-                // Dynamic Battle Weather: Sunlit Opening -> Overcast Midgame -> Siege Rain -> Storm in Check/Endgame -> Clears on Victory!
+                // Dynamic Battle Weather: Sunlit Opening -> Overcast Midgame -> Siege Rain (or Highland Snowfall on winter/frost/alpine realms!) -> Clears on Victory!
                 if self.game_over_status().is_some() {
                     (0.0f32, 0.0f32, 0.0f32, 0.90f32, false)
                 } else {
                     let piece_cnt = self.board.squares.iter().filter(|s| s.is_some()).count();
                     let captured_cnt = 32usize.saturating_sub(piece_cnt);
                     let in_check = self.board.in_check(self.board.side);
-                    if in_check || captured_cnt >= 14 {
+                    let theme_lower = THEMES[self.theme_idx % THEMES.len()]
+                        .name
+                        .to_ascii_lowercase();
+                    let is_winter_realm = theme_lower.contains("frost")
+                        || theme_lower.contains("winter")
+                        || theme_lower.contains("alpine")
+                        || theme_lower.contains("snow")
+                        || theme_lower.contains("cyber");
+                    if is_winter_realm {
+                        if in_check || captured_cnt >= 14 {
+                            (0.0, 0.92, 0.42, 1.85, false)
+                        } else if captured_cnt >= 6 {
+                            (0.0, 0.64, 0.30, 1.42, false)
+                        } else if self.history.len() >= 10 || captured_cnt >= 2 {
+                            (0.0, 0.32, 0.46, 1.12, false)
+                        } else {
+                            (0.0, 0.14, 0.0, 0.92, false)
+                        }
+                    } else if in_check || captured_cnt >= 14 {
                         (1.0, 0.0, 0.44, 2.15, true)
                     } else if captured_cnt >= 6 {
                         (0.76, 0.0, 0.30, 1.65, false)
@@ -2836,7 +2895,9 @@ impl ChivalryApp {
         } else {
             self.weather_flash = 0.0;
         }
-        if self.weather_thunder_delay > 0.0 {
+        if !storm_active {
+            self.weather_thunder_delay = 0.0;
+        } else if self.weather_thunder_delay > 0.0 {
             self.weather_thunder_delay -= dt;
             if self.weather_thunder_delay <= 0.0 {
                 self.weather_thunder_delay = 0.0;
@@ -2874,7 +2935,7 @@ impl ChivalryApp {
         }
 
         // Periodic dirty-diff settings auto-save + automatic archival of completed games!
-        self.save_check_timer += dt;
+        self.save_check_timer += clock_dt;
         if self.save_check_timer >= 1.5 {
             self.save_check_timer = 0.0;
             self.flush_settings_if_dirty(false);
@@ -2900,7 +2961,7 @@ impl ChivalryApp {
         {
             if self.board.side == Color::White {
                 let prev = self.white_time;
-                self.white_time = (self.white_time - dt).max(0.0);
+                self.white_time = (self.white_time - clock_dt).max(0.0);
                 let is_human = self.game_mode == GameMode::Local2P || self.player_color == Color::White;
                 if is_human && self.white_time > 0.0 && self.white_time <= 30.0
                     && (prev.ceil() as i32) != (self.white_time.ceil() as i32)
@@ -2909,7 +2970,7 @@ impl ChivalryApp {
                 }
             } else {
                 let prev = self.black_time;
-                self.black_time = (self.black_time - dt).max(0.0);
+                self.black_time = (self.black_time - clock_dt).max(0.0);
                 let is_human = self.game_mode == GameMode::Local2P || self.player_color == Color::Black;
                 if is_human && self.black_time > 0.0 && self.black_time <= 30.0
                     && (prev.ceil() as i32) != (self.black_time.ceil() as i32)
@@ -2921,7 +2982,7 @@ impl ChivalryApp {
 
         // Cinema Classics auto-playback!
         if self.game_mode == GameMode::Cinema && self.cinema_playing && self.move_anims.is_empty() {
-            self.cinema_timer -= dt * self.cinema_speed;
+            self.cinema_timer -= clock_dt * self.cinema_speed;
             if self.cinema_timer <= 0.0 {
                 let cg = &CINEMA_GAMES[self.cinema_idx % CINEMA_GAMES.len()];
                 if self.cinema_step < cg.moves.len() {
@@ -3320,10 +3381,14 @@ impl ChivalryApp {
             self.spawn_capture_vfx(cpos, ccol);
         }
 
+        let had_knockbacks = !self.knockbacks.is_empty();
         self.knockbacks.retain_mut(|k| {
             k.elapsed += dt;
             k.elapsed < k.duration
         });
+        if had_knockbacks && self.knockbacks.is_empty() {
+            self.shadow_dirty = true;
+        }
         self.shockwaves.retain_mut(|s| {
             s.elapsed += dt;
             s.elapsed < s.duration
@@ -3340,7 +3405,6 @@ impl ChivalryApp {
         });
 
         // Build egui UI (including crisp 2D Lichess Vector Board & 3D/HD-2D projected overlays!)
-        let Some(window) = self.window.clone() else { return };
         let (cfg_w, cfg_h) = match self.renderer.as_ref() {
             Some(r) => (r.config.width.max(1), r.config.height.max(1)),
             None => return,
@@ -3366,6 +3430,10 @@ impl ChivalryApp {
         let full_output = egui_ctx.run(raw_input, |ctx| {
             self.build_liquid_glass_ui(ctx, eff_ppp, vp_for_ui, &mut glass_panels);
         });
+        let egui_wants_immediate = full_output
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
         if let Some(egui_state) = self.egui_state.as_mut() {
             egui_state.handle_platform_output(&window, full_output.platform_output);
         }
@@ -3444,6 +3512,12 @@ impl ChivalryApp {
         lists.show_3d_board = !is_lichess_2d;
         lists.show_world = !is_lichess_2d && !is_hd2d;
         lists.hd2d_mode = is_hd2d;
+        if !self.move_anims.is_empty()
+            || self.dragging_sq.is_some()
+            || !self.knockbacks.is_empty()
+        {
+            self.shadow_dirty = true;
+        }
         lists.shadow_dirty = self.shadow_dirty;
         self.shadow_dirty = false;
         lists.glass_panels = glass_panels;
@@ -4376,31 +4450,38 @@ impl ChivalryApp {
                     let fall = (elapsed * (1.85 + (r_i % 5) as f32 * 0.22) + f * 0.173) % 1.0;
                     let y = 13.5 * (1.0 - fall);
                     let x = sx + fall * 1.65 * self.weather_wind;
+                    let alpha_mul = if self.tactical_clarity_3d && x.abs() < 4.2 && sz.abs() < 4.2 {
+                        0.25
+                    } else {
+                        1.0
+                    };
                     lists.vfx_orbs.push(InstanceRaw::from_mat4(
                         Mat4::from_scale_rotation_translation(
                             Vec3::new(0.048, 1.85, 0.048),
                             tilt,
                             Vec3::new(x, y, sz),
                         ),
-                        [0.68, 0.82, 1.0, 0.32 * self.weather_rain],
+                        [0.68, 0.82, 1.0, 0.32 * self.weather_rain * alpha_mul],
                     ));
                 }
-                // Crisp subtle raindrop splash rings on the wet tournament marble board
-                for sp_i in 0..10u32 {
-                    let f = sp_i as f32;
-                    let cycle = (elapsed * 2.1 + f * 0.31) % 1.0;
-                    let step_id = (elapsed * 2.1 + f * 0.31).floor();
-                    let rx = (((step_id * 19.7 + f * 31.3).sin() * 43758.5).abs().fract()) * 7.6 - 3.8;
-                    let rz = (((step_id * 27.1 + f * 17.9).cos() * 23421.6).abs().fract()) * 7.6 - 3.8;
-                    let sc = 0.08 + cycle * 0.26;
-                    lists.vfx_rings.push(InstanceRaw::from_mat4(
-                        Mat4::from_scale_rotation_translation(
-                            Vec3::new(sc, 1.0, sc),
-                            Quat::IDENTITY,
-                            Vec3::new(rx, 0.018, rz),
-                        ),
-                        [0.74, 0.88, 1.0, (1.0 - cycle) * 0.42 * self.weather_rain],
-                    ));
+                // Crisp subtle raindrop splash rings on the wet tournament marble board (skipped in 3D Tactical Clarity!)
+                if !self.tactical_clarity_3d {
+                    for sp_i in 0..10u32 {
+                        let f = sp_i as f32;
+                        let cycle = (elapsed * 2.1 + f * 0.31) % 1.0;
+                        let step_id = (elapsed * 2.1 + f * 0.31).floor();
+                        let rx = (((step_id * 19.7 + f * 31.3).sin() * 43758.5).abs().fract()) * 7.6 - 3.8;
+                        let rz = (((step_id * 27.1 + f * 17.9).cos() * 23421.6).abs().fract()) * 7.6 - 3.8;
+                        let sc = 0.08 + cycle * 0.26;
+                        lists.vfx_rings.push(InstanceRaw::from_mat4(
+                            Mat4::from_scale_rotation_translation(
+                                Vec3::new(sc, 1.0, sc),
+                                Quat::IDENTITY,
+                                Vec3::new(rx, 0.018, rz),
+                            ),
+                            [0.74, 0.88, 1.0, (1.0 - cycle) * 0.42 * self.weather_rain],
+                        ));
+                    }
                 }
             }
             if self.weather_snow > 0.16 {
@@ -4413,13 +4494,20 @@ impl ChivalryApp {
                     let y = 12.0 * (1.0 - fall);
                     let sway = (elapsed * 1.45 + f * 1.37).sin() * 0.65;
                     let flake_sz = 0.20 + (s_i % 3) as f32 * 0.07;
+                    let fx = sx + sway + fall * 1.5 * self.weather_wind;
+                    let fz = sz + sway * 0.4;
+                    let alpha_mul = if self.tactical_clarity_3d && fx.abs() < 4.2 && fz.abs() < 4.2 {
+                        0.25
+                    } else {
+                        1.0
+                    };
                     lists.vfx_orbs.push(InstanceRaw::from_mat4(
                         Mat4::from_scale_rotation_translation(
                             Vec3::splat(flake_sz),
                             Quat::IDENTITY,
-                            Vec3::new(sx + sway + fall * 1.5 * self.weather_wind, y, sz + sway * 0.4),
+                            Vec3::new(fx, y, fz),
                         ),
-                        [0.94, 0.97, 1.0, 0.70 * self.weather_snow],
+                        [0.94, 0.97, 1.0, 0.70 * self.weather_snow * alpha_mul],
                     ));
                 }
             }
@@ -4509,15 +4597,13 @@ impl ChivalryApp {
             renderer.render(&lists, &egui_tris, &full_output.textures_delta, &screen_desc)
         {
             let s = window.inner_size();
-            renderer.resize(s.width, s.height);
+            if s.width > 0 && s.height > 0 {
+                renderer.resize(s.width, s.height);
+            }
         }
-        // Strict 120 FPS software frame pacer (8.333ms min frame time) — guarantees <=120 FPS even if driver ignores Fifo!
-        let min_frame = Duration::from_micros(8_333);
-        let frame_elapsed = now.elapsed();
-        if frame_elapsed < min_frame {
-            thread::sleep(min_frame - frame_elapsed);
-        }
-        window.request_redraw();
+        // Native PresentMode::Fifo VSync pacing (no software thread::sleep stutter); adaptive redraw scheduling happens in about_to_wait().
+        self.redraw_pending_2d = egui_wants_immediate;
+        self.next_idle_redraw = Instant::now() + Duration::from_millis(120);
     }
 
     // ==================== TRUE GPU APPLE LIQUID GLASS HUD + 2D LICHESS BOARD ====================
@@ -4814,6 +4900,63 @@ impl ChivalryApp {
                         let s = (r + 1).to_string();
                         bg_painter.rect_filled(egui::Rect::from_center_size(sp, egui::vec2(15.0, 15.0)), egui::Rounding::same(4.0), badge_bg);
                         bg_painter.text(sp, egui::Align2::CENTER_CENTER, s, coord_font.clone(), gold_col);
+                    }
+                }
+            }
+
+            // 3D Tactical Clarity: High-Contrast Circular Piece Base Badges (K, Q, R, B, N, P) for Instant Blitz/Bullet Readability!
+            if self.tactical_clarity_3d && self.visual_mode == VisualMode::Mode3D {
+                let radius = (135.0 / self.cam_dist.max(7.5)).clamp(8.0, 12.5);
+                let badge_font = egui::FontId::new(
+                    (radius * 1.24).clamp(10.0, 14.5),
+                    egui::FontFamily::Monospace,
+                );
+                let shadow_col = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 142);
+                let white_fill = egui::Color32::from_rgba_unmultiplied(20, 62, 146, 236);
+                let white_rim = egui::Stroke::new(1.6, egui::Color32::from_rgb(248, 212, 116));
+                let white_text = egui::Color32::from_rgb(255, 251, 240);
+                let black_fill = egui::Color32::from_rgba_unmultiplied(76, 18, 26, 238);
+                let black_rim = egui::Stroke::new(1.6, egui::Color32::from_rgb(236, 188, 92));
+                let black_text = egui::Color32::from_rgb(252, 238, 232);
+
+                for sq in 0..64u8 {
+                    let Some(p) = disp_for_ui.squares[sq as usize] else {
+                        continue;
+                    };
+                    if self.dragging_sq == Some(sq)
+                        || (!self.is_reviewing()
+                            && self.move_anims.iter().any(|a| a.dest_sq == sq))
+                    {
+                        continue;
+                    }
+                    let wp = sq_to_world(sq) + Vec3::Y * 0.05;
+                    if let Some(sp) = self.world_to_screen(wp, vp, screen) {
+                        let letter = match p.kind {
+                            PieceKind::King => "K",
+                            PieceKind::Queen => "Q",
+                            PieceKind::Rook => "R",
+                            PieceKind::Bishop => "B",
+                            PieceKind::Knight => "N",
+                            PieceKind::Pawn => "P",
+                        };
+                        let (fill, rim, text_col) = if p.color == Color::White {
+                            (white_fill, white_rim, white_text)
+                        } else {
+                            (black_fill, black_rim, black_text)
+                        };
+                        bg_painter.circle_filled(
+                            sp + egui::vec2(0.0, 1.2),
+                            radius + 0.9,
+                            shadow_col,
+                        );
+                        bg_painter.circle(sp, radius, fill, rim);
+                        bg_painter.text(
+                            sp,
+                            egui::Align2::CENTER_CENTER,
+                            letter,
+                            badge_font.clone(),
+                            text_col,
+                        );
                     }
                 }
             }
@@ -7177,6 +7320,15 @@ impl ChivalryApp {
                                                     .color(egui::Color32::from_rgb(126, 238, 192)),
                                                 );
                                             }
+                                            ui.add_space(8.0);
+                                            if ui_modern_toggle(
+                                                ui,
+                                                &mut self.tactical_clarity_3d,
+                                                "3D Tactical Clarity (Base Badges & Quiet Board Rain)",
+                                                "Project K/Q/R/B/N/P piece badges & calm inner-board precipitation",
+                                            ) {
+                                                self.flush_settings_if_dirty(false);
+                                            }
                                         });
 
                                         ui_settings_card(ui, card_w, "BATTLEFIELD WEATHER  [W]", |ui| {
@@ -8363,7 +8515,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("ChivalryChess v8.7 — 3D, HD-2D & Tournament Lichess War-Table")
+            .with_title("ChivalryChess v8.8 — 3D, HD-2D & Tournament Lichess War-Table")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -8381,6 +8533,8 @@ impl ApplicationHandler for ChivalryApp {
         self.window = Some(window);
         self.renderer = Some(renderer);
         self.egui_state = Some(egui_state);
+        self.redraw_pending_2d = true;
+        self.next_idle_redraw = Instant::now();
     }
 
     #[cfg(target_os = "android")]
@@ -8420,6 +8574,9 @@ impl ApplicationHandler for ChivalryApp {
             let resp = st.on_window_event(win, &event);
             consumed = resp.consumed;
         }
+        if !matches!(event, WindowEvent::RedrawRequested) {
+            self.redraw_pending_2d = true;
+        }
         let over_ui = self.egui_ctx.is_pointer_over_area() || self.egui_ctx.wants_pointer_input();
 
         match event {
@@ -8428,8 +8585,10 @@ impl ApplicationHandler for ChivalryApp {
                 event_loop.exit();
             }
             WindowEvent::Resized(new_size) => {
-                if let Some(r) = self.renderer.as_mut() {
-                    r.resize(new_size.width, new_size.height);
+                if new_size.width > 0 && new_size.height > 0 {
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.resize(new_size.width, new_size.height);
+                    }
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -8481,7 +8640,9 @@ impl ApplicationHandler for ChivalryApp {
                         self.left_down = false;
                         self.right_down = false;
                         self.orbit_dragging = false;
-                        self.dragging_sq = None;
+                        if self.dragging_sq.take().is_some() {
+                            self.shadow_dirty = true;
+                        }
                     }
                     return;
                 }
@@ -8515,6 +8676,9 @@ impl ApplicationHandler for ChivalryApp {
                         let was_orbit = self.orbit_dragging;
                         self.orbit_dragging = false;
                         let dragged = self.dragging_sq.take();
+                        if dragged.is_some() {
+                            self.shadow_dirty = true;
+                        }
                         let moved_dist = (self.cursor_pos - self.drag_origin_px).length();
                         if !was_orbit {
                             if let Some((_, Some(sq))) = self.raycast_board(self.cursor_pos) {
@@ -8547,7 +8711,9 @@ impl ApplicationHandler for ChivalryApp {
                         self.active_touches.insert(touch.id, p);
                         if self.active_touches.len() >= 2 {
                             // Enter 2-finger pinch-to-zoom! Cancel single-finger drag/orbit cleanly.
-                            self.dragging_sq = None;
+                            if self.dragging_sq.take().is_some() {
+                                self.shadow_dirty = true;
+                            }
                             self.orbit_dragging = false;
                             let pts: Vec<Vec2> = self.active_touches.values().copied().collect();
                             self.pinch_prev_dist = Some(pts[0].distance(pts[1]).max(1.0));
@@ -8621,6 +8787,9 @@ impl ApplicationHandler for ChivalryApp {
                             let was_orbit = self.orbit_dragging;
                             self.orbit_dragging = false;
                             let dragged = self.dragging_sq.take();
+                            if dragged.is_some() {
+                                self.shadow_dirty = true;
+                            }
                             let scale = self.window.as_ref().map(|w| w.scale_factor() as f32).unwrap_or(1.0);
                             let tap_slop = (10.0 * scale).max(12.0);
                             let moved_dist = (p - self.drag_origin_px).length();
@@ -8751,5 +8920,29 @@ impl ApplicationHandler for ChivalryApp {
             }
             _ => {}
         }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.is_window_minimized() {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        if self.needs_continuous_redraw() {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+            return;
+        }
+        // Idle Lichess 2D adaptive pacing: ~8Hz (120ms) clock/network poll cadence, waking immediately on any user input!
+        let now = Instant::now();
+        if self.redraw_pending_2d || now >= self.next_idle_redraw {
+            self.redraw_pending_2d = false;
+            self.next_idle_redraw = now + Duration::from_millis(120);
+            if let Some(win) = self.window.as_ref() {
+                win.request_redraw();
+            }
+        }
+        event_loop.set_control_flow(ControlFlow::WaitUntil(self.next_idle_redraw));
     }
 }

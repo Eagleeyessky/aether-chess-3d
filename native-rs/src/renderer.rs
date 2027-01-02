@@ -18,6 +18,17 @@ use crate::shaders::{
     BLUR_WGSL, LIQUID_GLASS_WGSL, PBR_WGSL, SHADOW_WGSL, SKY_WGSL, SPRITE_WGSL, VFX_WGSL,
 };
 
+const MAX_INSTANCES: u32 = 1536;
+const MAX_SPRITES: u32 = 512;
+const MAX_GLASS_PANELS: usize = 64;
+
+#[inline]
+fn clamped_range(off: u32, cnt: u32, max_cap: u32) -> Option<std::ops::Range<u32>> {
+    let start = off.min(max_cap);
+    let end = off.saturating_add(cnt).min(max_cap);
+    (start < end).then_some(start..end)
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct CameraUniform {
@@ -148,6 +159,7 @@ pub struct GpuRenderer {
 
     // Pipelines
     sky_pipeline: wgpu::RenderPipeline,
+    sky_2d_pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     pbr_pipeline: wgpu::RenderPipeline,
     sprite_ground_pipeline: wgpu::RenderPipeline,
@@ -188,6 +200,7 @@ pub struct GpuRenderer {
     blit_bg: wgpu::BindGroup,
     screen_info_buf: wgpu::Buffer,
     glass_bg: wgpu::BindGroup,
+    glass_2d_bg: wgpu::BindGroup,
 
     // Static GPU Meshes
     world_mesh: GpuMesh,
@@ -689,7 +702,7 @@ impl GpuRenderer {
         });
         let sprite_inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("hd2d_sprites"),
-            size: (std::mem::size_of::<SpriteInstance>() * 512) as u64,
+            size: (std::mem::size_of::<SpriteInstance>() * MAX_SPRITES as usize) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -699,13 +712,14 @@ impl GpuRenderer {
             label: Some("sky_wgsl"),
             source: wgpu::ShaderSource::Wgsl(SKY_WGSL.into()),
         });
+        let sky_pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sky_pl"),
+            bind_group_layouts: &[&cam_bgl],
+            push_constant_ranges: &[],
+        });
         let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sky_pipe"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: None,
-                bind_group_layouts: &[&cam_bgl],
-                push_constant_ranges: &[],
-            })),
+            layout: Some(&sky_pipe_layout),
             vertex: wgpu::VertexState {
                 module: &sky_mod,
                 entry_point: "vs_main",
@@ -735,6 +749,32 @@ impl GpuRenderer {
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
+            multiview: None,
+            cache: None,
+        });
+        // Direct-to-swapchain 1x sky pipeline (no MSAA, no depth) for Flat Lichess 2D Mode!
+        let sky_2d_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky_2d_pipe"),
+            layout: Some(&sky_pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &sky_mod,
+                entry_point: "vs_main",
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_mod,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
             multiview: None,
             cache: None,
         });
@@ -805,7 +845,8 @@ impl GpuRenderer {
                 compilation_options: Default::default(),
             }),
             primitive: wgpu::PrimitiveState {
-                cull_mode: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -984,6 +1025,43 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
+        // 1x1 neutral dark backdrop for Flat Lichess 2D HUD capsules (bypasses all Kawase blur passes!)
+        let glass_2d_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("glass_2d_backdrop"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &glass_2d_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[14u8, 18, 28, 255],
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+        let glass_2d_view = glass_2d_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let glass_2d_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("glass_2d_bg"),
+            layout: &glass_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&glass_2d_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&linear_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: screen_info_buf.as_entire_binding() },
+            ],
+        });
+
         let graphics_quality: u8 = 1; // Synchronized immediately with saved user setting after init
         let (scene_msaa_view, scene_color_view, depth_view, blur_a_view, blur_b_view, blur_bg_1, blur_bg_2, blit_bg, glass_bg) =
             Self::create_size_dependent(
@@ -1035,13 +1113,13 @@ impl GpuRenderer {
         // Pre-allocated dynamic instance buffers (zero reallocations per frame — sized for full weather precipitation + sparks!)
         let inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dynamic_instances"),
-            size: (std::mem::size_of::<InstanceRaw>() * 1536) as u64,
+            size: (std::mem::size_of::<InstanceRaw>() * MAX_INSTANCES as usize) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let glass_inst_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("glass_instances"),
-            size: (std::mem::size_of::<GlassPanelInstance>() * 64) as u64,
+            size: (std::mem::size_of::<GlassPanelInstance>() * MAX_GLASS_PANELS) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1057,6 +1135,7 @@ impl GpuRenderer {
             graphics_quality,
             adapter_name,
             sky_pipeline,
+            sky_2d_pipeline,
             shadow_pipeline,
             pbr_pipeline,
             sprite_ground_pipeline,
@@ -1089,6 +1168,7 @@ impl GpuRenderer {
             blit_bg,
             screen_info_buf,
             glass_bg,
+            glass_2d_bg,
             world_mesh,
             world_inst_buf,
             light_tile_mesh,
@@ -1368,6 +1448,84 @@ impl GpuRenderer {
         egui_textures_delta: &egui::TexturesDelta,
         screen_desc: &egui_wgpu::ScreenDescriptor,
     ) -> Result<(), wgpu::SurfaceError> {
+        let glass_cnt = lists.glass_panels.len().min(MAX_GLASS_PANELS);
+        if glass_cnt > 0 {
+            self.queue.write_buffer(
+                &self.glass_inst_buf,
+                0,
+                bytemuck::cast_slice(&lists.glass_panels[..glass_cnt]),
+            );
+        }
+
+        self.queue.write_buffer(&self.cam_buf, 0, bytemuck::bytes_of(&lists.camera));
+        self.queue.write_buffer(
+            &self.screen_info_buf,
+            0,
+            bytemuck::bytes_of(&ScreenInfoUniform {
+                size: [self.config.width as f32, self.config.height as f32],
+                time: lists.camera.params[0],
+                _pad: 0.0,
+            }),
+        );
+
+        let frame = self.surface.get_current_texture()?;
+        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("chivalry_encoder"),
+        });
+
+        // FAST PATH: Flat Lichess 2D Mode — bypasses Shadow Map, offscreen MSAA, Depth32Float, Kawase Blur & Blit!
+        // Renders SKY_WGSL + HUD capsules + egui 2D board in a single direct swapchain pass!
+        if !lists.show_3d_board {
+            for (id, delta) in &egui_textures_delta.set {
+                self.egui_renderer.update_texture(&self.device, &self.queue, *id, delta);
+            }
+            self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
+
+            {
+                let mut fp = encoder
+                    .begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("flat_2d_direct_pass"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &surface_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        ..Default::default()
+                    })
+                    .forget_lifetime();
+
+                // 1. Render Royal Grandmaster Study backdrop (SKY_WGSL) directly onto swapchain!
+                fp.set_pipeline(&self.sky_2d_pipeline);
+                fp.set_bind_group(0, &self.cam_bg, &[]);
+                fp.draw(0..3, 0..1);
+
+                // 2. Render HUD capsules directly onto swapchain (zero Kawase blur passes!)
+                if glass_cnt > 0 {
+                    fp.set_pipeline(&self.glass_pipeline);
+                    fp.set_bind_group(0, &self.glass_2d_bg, &[]);
+                    fp.set_vertex_buffer(0, self.glass_inst_buf.slice(..));
+                    fp.draw(0..6, 0..glass_cnt as u32);
+                }
+
+                // 3. Render crisp egui 2D board, pieces, typography, buttons, clocks & modals!
+                self.egui_renderer.render(&mut fp, egui_tris, screen_desc);
+            }
+
+            self.queue.submit(std::iter::once(encoder.finish()));
+            frame.present();
+
+            for id in &egui_textures_delta.free {
+                self.egui_renderer.free_texture(id);
+            }
+            return Ok(());
+        }
+
         // Pack all dynamic instances into pre-allocated scratch slice (ZERO per-frame heap allocations!)
         self.all_inst_scratch.clear();
         let off_lt = self.all_inst_scratch.len() as u32;
@@ -1410,63 +1568,30 @@ impl GpuRenderer {
         let cnt_wheels = lists.waterwheels.len() as u32;
 
         if !self.all_inst_scratch.is_empty() {
-            let cap_count = self.all_inst_scratch.len().min(1536);
+            let cap_count = self.all_inst_scratch.len().min(MAX_INSTANCES as usize);
             self.queue.write_buffer(&self.inst_buf, 0, bytemuck::cast_slice(&self.all_inst_scratch[..cap_count]));
         }
 
-        let glass_cnt = lists.glass_panels.len().min(64);
-        if glass_cnt > 0 {
-            self.queue.write_buffer(
-                &self.glass_inst_buf,
-                0,
-                bytemuck::cast_slice(&lists.glass_panels[..glass_cnt]),
-            );
-        }
-
-        self.queue.write_buffer(&self.cam_buf, 0, bytemuck::bytes_of(&lists.camera));
-        self.queue.write_buffer(
-            &self.blit_buf,
-            0,
-            bytemuck::bytes_of(&BlurUniform {
-                texel_size: [
-                    1.0 / self.config.width.max(1) as f32,
-                    1.0 / self.config.height.max(1) as f32,
-                ],
-                offset: 0.0,
-                mode: 0.0,
-            }),
-        );
         // Pack HD-2D ground shadows + upright pixel-art sprites into pre-allocated scratch buffer!
-        self.all_sprites_scratch.clear();
-        let off_sh = 0u32;
-        self.all_sprites_scratch.extend_from_slice(&lists.hd2d_shadows);
-        let cnt_sh = lists.hd2d_shadows.len() as u32;
-        let off_sp = self.all_sprites_scratch.len() as u32;
-        self.all_sprites_scratch.extend_from_slice(&lists.hd2d_sprites);
-        let cnt_sp = lists.hd2d_sprites.len() as u32;
-        if !self.all_sprites_scratch.is_empty() {
-            let cap = self.all_sprites_scratch.len().min(512);
-            self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&self.all_sprites_scratch[..cap]));
-        }
-        self.queue.write_buffer(
-            &self.screen_info_buf,
-            0,
-            bytemuck::bytes_of(&ScreenInfoUniform {
-                size: [self.config.width as f32, self.config.height as f32],
-                time: lists.camera.params[0],
-                _pad: 0.0,
-            }),
-        );
-
-        let frame = self.surface.get_current_texture()?;
-        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-
-        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("chivalry_encoder"),
-        });
+        let (off_sh, cnt_sh, off_sp, cnt_sp) = if lists.hd2d_mode {
+            self.all_sprites_scratch.clear();
+            let o_sh = 0u32;
+            self.all_sprites_scratch.extend_from_slice(&lists.hd2d_shadows);
+            let c_sh = lists.hd2d_shadows.len() as u32;
+            let o_sp = self.all_sprites_scratch.len() as u32;
+            self.all_sprites_scratch.extend_from_slice(&lists.hd2d_sprites);
+            let c_sp = lists.hd2d_sprites.len() as u32;
+            if !self.all_sprites_scratch.is_empty() {
+                let cap = self.all_sprites_scratch.len().min(MAX_SPRITES as usize);
+                self.queue.write_buffer(&self.sprite_inst_buf, 0, bytemuck::cast_slice(&self.all_sprites_scratch[..cap]));
+            }
+            (o_sh, c_sh, o_sp, c_sp)
+        } else {
+            (0, 0, 0, 0)
+        };
 
         // PASS 1: On-Demand Directional Shadow Depth Map (3D mode only!)
-        if lists.show_3d_board && !lists.hd2d_mode && (!self.shadow_initialized || lists.shadow_dirty) {
+        if !lists.hd2d_mode && (!self.shadow_initialized || lists.shadow_dirty) {
             self.shadow_initialized = true;
             let mut sp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow_pass"),
@@ -1485,13 +1610,12 @@ impl GpuRenderer {
             sp.set_bind_group(0, &self.cam_bg, &[]);
             sp.set_vertex_buffer(1, self.inst_buf.slice(..));
             for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
-                if *cnt == 0 {
-                    continue;
+                if let Some(range) = clamped_range(*off, *cnt, MAX_INSTANCES) {
+                    let mesh = &self.piece_meshes[i];
+                    sp.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                    sp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    sp.draw_indexed(0..mesh.index_count, 0, range);
                 }
-                let mesh = &self.piece_meshes[i];
-                sp.set_vertex_buffer(0, mesh.vbuf.slice(..));
-                sp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                sp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
             }
         }
 
@@ -1531,15 +1655,15 @@ impl GpuRenderer {
                 ..Default::default()
             });
 
-            // 2a. Sky Dome first ONLY for HD-2D & Lichess 2D (In 3D mode we draw Front-to-Back and Sky LAST for huge Early-Z speedup!)
-            if !lists.show_3d_board || lists.hd2d_mode {
+            // 2a. Sky Dome first ONLY for HD-2D (In 3D mode we draw Front-to-Back and Sky LAST for huge Early-Z speedup!)
+            if lists.hd2d_mode {
                 rp.set_pipeline(&self.sky_pipeline);
                 rp.set_bind_group(0, &self.cam_bg, &[]);
                 rp.draw(0..3, 0..1);
             }
 
             // 2b. Either True Songs-of-Conquest HD-2D Pixel-Art Diorama OR Full 4K 3D Sunlit Siege Valley!
-            if lists.show_3d_board && lists.hd2d_mode {
+            if lists.hd2d_mode {
                 // Draw 1024x1024 Pixel Courtyard + 640x640 Chiseled Pixel Stone Chessboard
                 rp.set_pipeline(&self.sprite_ground_pipeline);
                 rp.set_vertex_buffer(0, self.hd2d_static_ground_buf.slice(..));
@@ -1549,40 +1673,40 @@ impl GpuRenderer {
                 rp.draw(0..6, 1..2);
 
                 // Draw Crisp Pixel-Dithered Ground Shadows & Pixel Tactical Overlays underneath all warriors
-                if cnt_sh > 0 {
+                if let Some(range) = clamped_range(off_sh, cnt_sh, MAX_SPRITES) {
                     rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
                     rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
-                    rp.draw(0..6, off_sh..(off_sh + cnt_sh).min(512));
-                }
-
-                // Draw Additive Tactical Overlays (Last Move, Legal Orbs, Selection Rune, Check Pulse, Sparks!)
-                rp.set_pipeline(&self.vfx_pipeline);
-                rp.set_bind_group(0, &self.cam_bg, &[]);
-                rp.set_vertex_buffer(1, self.inst_buf.slice(..));
-                if cnt_sqs > 0 {
-                    rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
-                    rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, off_sqs..(off_sqs + cnt_sqs));
-                }
-                if cnt_rings > 0 {
-                    rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
-                    rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, off_rings..(off_rings + cnt_rings));
-                }
-                if cnt_orbs > 0 {
-                    rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
-                    rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
+                    rp.draw(0..6, range);
                 }
 
                 // Draw ALL 32 Animated 64x88 Pixel-Art Warriors + Surrounding Castle Keeps, Pines, Oaks, Runestones, Trebuchets, Tents & Flames!
-                if cnt_sp > 0 {
+                if let Some(range) = clamped_range(off_sp, cnt_sp, MAX_SPRITES) {
                     rp.set_pipeline(&self.sprite_billboard_pipeline);
                     rp.set_bind_group(0, &self.hd2d_atlas_bg, &[]);
                     rp.set_vertex_buffer(0, self.sprite_inst_buf.slice(..));
-                    rp.draw(0..6, off_sp..(off_sp + cnt_sp).min(512));
+                    rp.draw(0..6, range);
                 }
-            } else if lists.show_3d_board {
+
+                // Draw Additive Weather & Combat VFX AFTER sprite billboards so foreground rain, snow, fireflies & sparks render IN FRONT of warriors, castles & trees!
+                rp.set_pipeline(&self.vfx_pipeline);
+                rp.set_bind_group(0, &self.cam_bg, &[]);
+                rp.set_vertex_buffer(1, self.inst_buf.slice(..));
+                if let Some(range) = clamped_range(off_sqs, cnt_sqs, MAX_INSTANCES) {
+                    rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, range);
+                }
+                if let Some(range) = clamped_range(off_rings, cnt_rings, MAX_INSTANCES) {
+                    rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, range);
+                }
+                if let Some(range) = clamped_range(off_orbs, cnt_orbs, MAX_INSTANCES) {
+                    rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
+                    rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, range);
+                }
+            } else {
                 // FRONT-TO-BACK EARLY-Z DRAW ORDER (Pieces -> 64 Tiles -> World -> Sky LAST!)
                 // Hardware Early-Z rejects 100% of occluded world & sky pixels behind the board & warriors!
                 rp.set_pipeline(&self.pbr_pipeline);
@@ -1590,23 +1714,22 @@ impl GpuRenderer {
                 rp.set_vertex_buffer(1, self.inst_buf.slice(..));
 
                 for (i, (off, cnt)) in piece_ranges.iter().enumerate() {
-                    if *cnt == 0 {
-                        continue;
+                    if let Some(range) = clamped_range(*off, *cnt, MAX_INSTANCES) {
+                        let mesh = &self.piece_meshes[i];
+                        rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
+                        rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                        rp.draw_indexed(0..mesh.index_count, 0, range);
                     }
-                    let mesh = &self.piece_meshes[i];
-                    rp.set_vertex_buffer(0, mesh.vbuf.slice(..));
-                    rp.set_index_buffer(mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..mesh.index_count, 0, *off..(*off + *cnt));
                 }
-                if cnt_lt > 0 {
+                if let Some(range) = clamped_range(off_lt, cnt_lt, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.light_tile_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.light_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.light_tile_mesh.index_count, 0, off_lt..(off_lt + cnt_lt));
+                    rp.draw_indexed(0..self.light_tile_mesh.index_count, 0, range);
                 }
-                if cnt_dt > 0 {
+                if let Some(range) = clamped_range(off_dt, cnt_dt, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.dark_tile_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.dark_tile_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.dark_tile_mesh.index_count, 0, off_dt..(off_dt + cnt_dt));
+                    rp.draw_indexed(0..self.dark_tile_mesh.index_count, 0, range);
                 }
                 if lists.show_world {
                     rp.set_vertex_buffer(0, self.world_mesh.vbuf.slice(..));
@@ -1614,23 +1737,23 @@ impl GpuRenderer {
                     rp.set_index_buffer(self.world_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
                     rp.draw_indexed(0..self.world_mesh.index_count, 0, 0..1);
                 }
-                if cnt_birds > 0 {
+                if let Some(range) = clamped_range(off_birds, cnt_birds, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.bird_mesh.vbuf.slice(..));
                     rp.set_vertex_buffer(1, self.inst_buf.slice(..));
                     rp.set_index_buffer(self.bird_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.bird_mesh.index_count, 0, off_birds..(off_birds + cnt_birds));
+                    rp.draw_indexed(0..self.bird_mesh.index_count, 0, range);
                 }
-                if cnt_sails > 0 {
+                if let Some(range) = clamped_range(off_sails, cnt_sails, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.windmill_sail_mesh.vbuf.slice(..));
                     rp.set_vertex_buffer(1, self.inst_buf.slice(..));
                     rp.set_index_buffer(self.windmill_sail_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.windmill_sail_mesh.index_count, 0, off_sails..(off_sails + cnt_sails));
+                    rp.draw_indexed(0..self.windmill_sail_mesh.index_count, 0, range);
                 }
-                if cnt_wheels > 0 {
+                if let Some(range) = clamped_range(off_wheels, cnt_wheels, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.waterwheel_mesh.vbuf.slice(..));
                     rp.set_vertex_buffer(1, self.inst_buf.slice(..));
                     rp.set_index_buffer(self.waterwheel_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.waterwheel_mesh.index_count, 0, off_wheels..(off_wheels + cnt_wheels));
+                    rp.draw_indexed(0..self.waterwheel_mesh.index_count, 0, range);
                 }
 
                 // Sky Dome drawn AFTER opaque 3D geometry (z = 0.9999) — skips 80-90% of cloud/sun pixels via Early-Z!
@@ -1642,20 +1765,20 @@ impl GpuRenderer {
                 rp.set_pipeline(&self.vfx_pipeline);
                 rp.set_bind_group(0, &self.cam_bg, &[]);
                 rp.set_vertex_buffer(1, self.inst_buf.slice(..));
-                if cnt_sqs > 0 {
+                if let Some(range) = clamped_range(off_sqs, cnt_sqs, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.vfx_square_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.vfx_square_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, off_sqs..(off_sqs + cnt_sqs));
+                    rp.draw_indexed(0..self.vfx_square_mesh.index_count, 0, range);
                 }
-                if cnt_rings > 0 {
+                if let Some(range) = clamped_range(off_rings, cnt_rings, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.vfx_ring_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.vfx_ring_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, off_rings..(off_rings + cnt_rings));
+                    rp.draw_indexed(0..self.vfx_ring_mesh.index_count, 0, range);
                 }
-                if cnt_orbs > 0 {
+                if let Some(range) = clamped_range(off_orbs, cnt_orbs, MAX_INSTANCES) {
                     rp.set_vertex_buffer(0, self.vfx_orb_mesh.vbuf.slice(..));
                     rp.set_index_buffer(self.vfx_orb_mesh.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, off_orbs..(off_orbs + cnt_orbs));
+                    rp.draw_indexed(0..self.vfx_orb_mesh.index_count, 0, range);
                 }
             }
         }
@@ -1700,10 +1823,9 @@ impl GpuRenderer {
         }
         self.egui_renderer.update_buffers(&self.device, &self.queue, &mut encoder, egui_tris, screen_desc);
 
-        // Configure Pass 4a Blit: Fast Console FXAA ON in Balanced/Ultra 3D mode (skipped in Esports 0 on Android for raw 120 FPS speed, and crisp 1-tap blit in HD-2D & Lichess 2D!)
+        // Configure Pass 4a Blit (single upload per frame!): Fast Console FXAA ON in Balanced/Ultra 3D mode (crisp 1-tap blit in HD-2D & Esports 0!)
         let (sw, sh) = Self::scene_dims(self.config.width, self.config.height, self.graphics_quality);
-        let fxaa_on = lists.show_3d_board
-            && !lists.hd2d_mode
+        let fxaa_on = !lists.hd2d_mode
             && ((cfg!(target_os = "android") && self.graphics_quality >= 1) || self.graphics_quality >= 2);
         self.queue.write_buffer(
             &self.blit_buf,

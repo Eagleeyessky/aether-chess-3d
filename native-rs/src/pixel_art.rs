@@ -2004,37 +2004,6 @@ pub fn build_hd2d_sprite_atlas() -> RgbaImage {
     atlas
 }
 
-fn draw_pixel_glyph_5x7(img: &mut RgbaImage, ch: char, cx: i32, cy: i32, scale: i32, col: [u8; 4]) {
-    let rows: [u8; 7] = match ch {
-        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
-        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
-        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
-        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
-        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
-        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01110],
-        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
-        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
-        '2' => [0b01110, 0b10001, 0b00001, 0b00110, 0b01000, 0b10000, 0b11111],
-        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
-        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
-        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
-        '6' => [0b01110, 0b10000, 0b11110, 0b10001, 0b10001, 0b10001, 0b01110],
-        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
-        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
-        _ => [0; 7],
-    };
-    let x0 = cx - (5 * scale) / 2;
-    let y0 = cy - (7 * scale) / 2;
-    for (ry, bits) in rows.iter().enumerate() {
-        for rx in 0..5 {
-            if (bits >> (4 - rx)) & 1 != 0 {
-                img.rect(x0 + rx * scale, y0 + ry as i32 * scale, scale, scale, col);
-            }
-        }
-    }
-}
-
 // ==================== 640x640 HAND-CRAFTED PIXEL-ART STONE FLAGSTONE CHESSBOARD ====================
 pub fn build_hd2d_board_texture() -> RgbaImage {
     const S: u32 = 640;
@@ -2171,21 +2140,25 @@ pub fn build_hd2d_board_texture() -> RgbaImage {
         }
     }
 
-    // 4. Crisp Engraved Brass Coordinate Plaques inlaid straight into all 4 stone borders (A-H & 1-8!)
-    let files = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-    let ranks = ['8', '7', '6', '5', '4', '3', '2', '1'];
-    let mut draw_plaque = |px: i32, py: i32, ch: char| {
+    // 4. Clean Carved Brass-Trimmed Rim Plaques inlaid straight into all 4 stone borders
+    // (Orientation-aware A-H & 1-8 golden rim coordinates are projected dynamically in UI so Black view is never upside-down!)
+    let mut draw_plaque = |px: i32, py: i32| {
         img.rect(px - 14, py - 13, 28, 26, hex(0x141214));
         img.rect(px - 13, py - 12, 26, 1, trim_b);
         img.rect(px - 13, py + 11, 26, 1, trim_b);
-        draw_pixel_glyph_5x7(&mut img, ch, px, py, 2, trim_a);
+        img.rect(px - 13, py - 12, 1, 24, hex(0x3a3228));
+        img.rect(px + 12, py - 12, 1, 24, hex(0x3a3228));
+        img.px(px - 11, py - 10, trim_a);
+        img.px(px + 10, py - 10, trim_a);
+        img.px(px - 11, py + 9, trim_a);
+        img.px(px + 10, py + 9, trim_a);
     };
     for i in 0..8usize {
         let pos = B + i as i32 * 64 + 32;
-        draw_plaque(pos, S as i32 - 32, files[i]);
-        draw_plaque(pos, 32, files[i]);
-        draw_plaque(32, pos, ranks[i]);
-        draw_plaque(S as i32 - 32, pos, ranks[i]);
+        draw_plaque(pos, S as i32 - 32);
+        draw_plaque(pos, 32);
+        draw_plaque(32, pos);
+        draw_plaque(S as i32 - 32, pos);
     }
     img
 }

@@ -1,7 +1,7 @@
 // DIRECT 1-TO-1 PORT OF v4.3.0 src/scene/lichessSprites.js!
 // Ultra-Crisp 256x256 Anti-Aliased Grandmaster Staunton Bézier Vector Piece Set for Lichess Mode!
 // Exact cubic/quadratic Bézier silhouettes, warm studio ivory-champagne vs obsidian-graphite gradients,
-// inner engraving lines, specular highlights, and soft radial contact drop shadow via pure-Rust tiny-skia.
+// inner engraving lines, and specular highlights via pure-Rust tiny-skia (grounded shadow rendered dynamically by board2d.rs).
 
 use tiny_skia::{
     Color as SkColor, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path,
@@ -142,15 +142,8 @@ pub fn generate_lichess_piece_rgba(kind: PieceKind, color: Color) -> (u32, u32, 
         rgba(236, 168, 66, 255)
     };
 
-    // Soft studio contact drop shadow underneath pedestal (3 feathered concentric ellipses!)
-    for (rx, ry, alpha) in [(84.0f32, 18.0f32, 34u8), (64.0, 14.0, 44), (42.0, 9.0, 48)] {
-        if let Some(sh_path) = ellipse_path(128.0, 226.0, rx, ry) {
-            let mut shp = Paint::default();
-            shp.set_color(rgba(0, 0, 0, alpha));
-            shp.anti_alias = true;
-            pm.fill_path(&sh_path, &shp, FillRule::Winding, Transform::identity(), None);
-        }
-    }
+    // Note: No baked drop shadow here — board2d.rs renders a dynamic grounded shadow
+    // that cleanly separates when a piece is lifted or dragged.
 
     match kind {
         PieceKind::Pawn => {

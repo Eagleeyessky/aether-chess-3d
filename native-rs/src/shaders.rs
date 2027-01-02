@@ -90,6 +90,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             center_c = vec3<f32>(0.058, 0.052, 0.064);
             edge_c   = vec3<f32>(0.014, 0.012, 0.018);
             accent_c = vec3<f32>(0.98, 0.78, 0.34);
+        } else if (tid == 5.0) {
+            // Classic Lichess Brown — Warm Dark Walnut-Espresso Tournament Backdrop
+            center_c = vec3<f32>(0.072, 0.050, 0.034);
+            edge_c   = vec3<f32>(0.018, 0.012, 0.008);
+            accent_c = vec3<f32>(0.94, 0.74, 0.44);
+        } else if (tid == 6.0) {
+            // Agatha Royal Cobalt — Deep Regal Sapphire-Midnight Backdrop
+            center_c = vec3<f32>(0.028, 0.054, 0.128);
+            edge_c   = vec3<f32>(0.007, 0.014, 0.038);
+            accent_c = vec3<f32>(0.96, 0.80, 0.38);
         }
         var bg = mix(center_c, edge_c, clamp(r * 0.86, 0.0, 1.0));
         // Fine brushed architectural study-desk grain + subtle concentric heraldic compass watermark!
@@ -279,6 +289,7 @@ fn skin_shadow_pos(pos: vec3<f32>, bone: vec4<f32>, anim: vec4<f32>, t: f32) -> 
     if (state < 0.5 || bid < 0.5) {
         return pos;
     }
+    var local_pos = pos;
     let piv = bone.yzw;
     let stride_phase = anim.x;
     let stride_amp = anim.y;
@@ -288,51 +299,123 @@ fn skin_shadow_pos(pos: vec3<f32>, bone: vec4<f32>, anim: vec4<f32>, t: f32) -> 
     let cd = (strike - 0.70) / 0.14;
     let cleave = exp(-(cd * cd)) * step(0.001, strike);
 
+    // Compute torso pitch/yaw once so upper-body bones couple smoothly with torso lunge & cleave twist!
+    var torso_rx = sin(idle_t * 2.1) * 0.028 + 0.16 * stride_amp - 0.14 * windup + 0.26 * cleave;
+    var torso_ry = sin(stride_phase) * 0.10 * stride_amp + 0.34 * windup - 0.42 * cleave;
+    if (state == 2.0) {
+        torso_rx -= 0.16;
+        torso_ry += 0.22;
+    } else if (state == 3.0) {
+        torso_ry += sin(t * 9.0) * 0.08;
+    } else if (state == 4.0) {
+        torso_rx -= 0.10;
+    } else if (state == 5.0) {
+        torso_rx -= 0.06;
+        torso_ry += sin(t * 2.6) * 0.12;
+    }
+
     var rx = 0.0;
     var ry = 0.0;
     var rz = 0.0;
+    var couple_torso = false;
+
     if (bid == 7.0 && state == 6.0) {
         rx = stride_phase;
     } else if (bid == 1.0) {
-        rx = sin(idle_t * 2.1) * 0.028 + 0.16 * stride_amp - 0.14 * windup + 0.26 * cleave;
-        ry = sin(stride_phase) * 0.10 * stride_amp + 0.34 * windup - 0.42 * cleave;
-        if (state == 2.0) { rx -= 0.16; ry += 0.22; }
-        else if (state == 3.0) { ry += sin(t * 9.0) * 0.08; }
-        else if (state == 4.0) { rx -= 0.10; }
+        rx = torso_rx;
+        ry = torso_ry;
     } else if (bid == 2.0) {
         rx = sin(idle_t * 1.9) * 0.045 + sin(stride_phase * 2.0) * 0.08 * stride_amp + 0.12 * cleave;
         ry = sin(idle_t * 0.85) * 0.18 * (1.0 - stride_amp);
-        if (state == 3.0) { ry = sin(t * 6.5) * 0.28; }
+        if (state == 3.0) {
+            ry = sin(t * 6.5) * 0.28;
+        } else if (state == 5.0) {
+            rx = -0.14;
+        }
+        couple_torso = true;
     } else if (bid == 3.0 || bid == 4.0) {
         let sgn = select(-1.0, 1.0, bid == 3.0);
         rx = -sin(stride_phase) * sgn * 0.52 * stride_amp - 0.22 * cleave * sgn;
+        if (state == 2.0) {
+            rx = 0.14 * sgn;
+        }
     } else if (bid == 5.0) {
         rx = sin(idle_t * 2.1 + 0.6) * 0.045 + sin(stride_phase) * 0.36 * stride_amp - 0.42 * (windup + cleave * 0.6);
         ry = 0.24 * (windup + cleave * 0.5);
-        if (state == 2.0) { rx = -0.72; rz = -0.22; }
-        else if (state == 3.0) { rx = -0.48; }
+        if (state == 2.0) {
+            rx = -0.72;
+            rz = -0.22;
+        } else if (state == 3.0) {
+            rx = -0.48;
+        } else if (state == 4.0) {
+            rx = -0.20;
+        }
+        couple_torso = true;
     } else if (bid == 6.0) {
         rx = sin(idle_t * 2.1 + 1.2) * 0.055 - sin(stride_phase) * 0.42 * stride_amp + 0.18 * stride_amp - 1.08 * windup + 1.22 * cleave;
         rz = -0.32 * cleave;
-        if (state == 4.0) { rx = -0.46 - sin(t * 4.0) * 0.08; }
-        else if (state == 5.0) { rx = -0.95 + sin(t * 5.0) * 0.14; }
+        if (state == 2.0) {
+            rx = -0.28;
+        } else if (state == 4.0) {
+            rx = -0.46 - sin(t * 4.0) * 0.08;
+        } else if (state == 5.0) {
+            rx = -0.95 + sin(t * 5.0) * 0.14;
+            rz = 0.16;
+        }
+        couple_torso = true;
     } else if (bid == 8.0) {
-        // Flowing GPU-animated warhorse tail (idle swish + gallop wind stream!)
-        let tail_t = clamp((piv.y - pos.y) / 0.40, 0.0, 1.0);
-        rx = -0.07 - sin(idle_t * 1.9) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
-        ry = sin(idle_t * 2.3) * 0.22 + sin(idle_t * 4.8 - tail_t * 3.2) * 0.14 * tail_t + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
+        // Flowing GPU-animated warhorse tail coupled to battlefield weather wind + gallop stream!
+        let wind = max(u.weather.z, 0.45);
+        let tail_t = clamp((piv.y - local_pos.y) / 0.40, 0.0, 1.0);
+        rx = -0.07 * wind - sin(idle_t * 1.9 * wind) * 0.06 - 0.44 * stride_amp - sin(stride_phase * 2.0 - tail_t * 2.6) * 0.16 * stride_amp;
+        ry = (sin(idle_t * 2.3 * wind) * 0.22 + sin(idle_t * 4.8 * wind - tail_t * 3.2) * 0.14 * tail_t) * clamp(wind, 0.6, 1.8)
+           + sin(stride_phase - tail_t * 2.8) * 0.34 * stride_amp;
+        rz = cos(idle_t * 2.3 - tail_t * 2.0) * 0.10 * tail_t * wind;
+        let whip = sin(idle_t * 4.6 * wind - tail_t * 4.2) * 0.030 * tail_t * tail_t * (wind + stride_amp * 1.45);
+        local_pos.x += whip;
+        local_pos.z -= (0.045 * stride_amp + 0.025 * max(wind - 1.0, 0.0)) * tail_t * tail_t;
     }
-    var p = pos - piv;
+
+    var p = local_pos - piv;
     p = rot_z_s(p, rz);
     p = rot_x_s(p, rx);
     p = rot_y_s(p, ry);
-    return p + piv;
+    local_pos = p + piv;
+
+    // Hierarchical torso follow-through so shadow limbs & head stay locked to cuirass!
+    if (couple_torso) {
+        let waist_piv = vec3<f32>(0.0, max(0.48, piv.y - 0.34), 0.0);
+        var tp = local_pos - waist_piv;
+        tp = rot_x_s(tp, torso_rx * 0.72);
+        tp = rot_y_s(tp, torso_ry * 0.78);
+        local_pos = tp + waist_piv;
+    }
+    return local_pos;
 }
 
 @vertex
 fn vs_main(v: VertexIn, inst: InstanceIn) -> @builtin(position) vec4<f32> {
     let model = mat4x4<f32>(inst.m0, inst.m1, inst.m2, inst.m3);
-    let spos = skin_shadow_pos(v.pos, v.bone, inst.anim, u.params.x);
+    let t = u.params.x;
+    var spos = skin_shadow_pos(v.pos, v.bone, inst.anim, t);
+
+    // Sync multi-octave GPU wind cloth physics for cloaks & banners with PBR_WGSL!
+    let mat_kind = floor(v.color.a + 0.001);
+    if (mat_kind == 1.0 || mat_kind == 2.0) {
+        let hang = pow(clamp(1.0 - v.uv.y, 0.0, 1.0), 1.30);
+        let origin = (model * vec4<f32>(0.0, 0.0, 0.0, 1.0)).xyz;
+        let phase = origin.x * 1.45 + origin.z * 1.85;
+        let wind = clamp(u.weather.z, 0.45, 2.35);
+        let charge_boost = (1.0 + inst.anim.y * 0.95 + inst.anim.z * 0.65) * wind;
+        let gust = (0.78 + 0.42 * sin(t * (1.45 * wind) + origin.x * 0.42 + origin.z * 0.36)) * charge_boost;
+        let w1 = sin(t * (4.8 * (0.7 + 0.3 * wind)) - hang * 5.4 + phase) * 0.14;
+        let w2 = sin(t * (8.6 * (0.7 + 0.3 * wind)) - hang * 9.2 + spos.x * 10.5 + phase * 1.7) * 0.05;
+        let sway_x = cos(t * 3.2 - hang * 4.0 + phase * 1.3) * 0.07;
+        spos.z -= (0.048 * gust + (w1 + w2) * gust) * hang;
+        spos.x += sway_x * gust * hang;
+        spos.y += abs(w1) * 0.030 * hang;
+    }
+
     let wpos = model * vec4<f32>(spos, 1.0);
     return u.light_view_proj * wpos;
 }
@@ -548,7 +631,15 @@ fn vs_main(v: VertexIn, inst: InstanceIn) -> VsOut {
     }
 
     let wpos = model * vec4<f32>(local_pos, 1.0);
-    let nmat = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
+    // Exact inverse-transpose upper 3x3 for TRS (scale * rotation * translation) non-uniform scales!
+    let c0 = model[0].xyz;
+    let c1 = model[1].xyz;
+    let c2 = model[2].xyz;
+    let nmat = mat3x3<f32>(
+        c0 / max(dot(c0, c0), 1e-6),
+        c1 / max(dot(c1, c1), 1e-6),
+        c2 / max(dot(c2, c2), 1e-6)
+    );
     let wnorm = normalize(nmat * local_norm);
 
     var out: VsOut;
@@ -980,7 +1071,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let R = reflect(-V, N);
     let ndotl = max(dot(N, L), 0.0);
     let ndoth = max(dot(N, H), 0.0);
-    let ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
+    let ndotv = clamp(abs(dot(N, V)), 0.001, 1.0);
+    let vdoth = max(dot(V, H), 0.0);
     let shadow = mix(mix(0.32, 0.58, w_rain), 1.0, sample_shadow(in.light_pos));
 
     let on_board = step(abs(in.world_pos.x), 4.2) * step(abs(in.world_pos.z), 4.2);
@@ -1005,7 +1097,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let f0 = mix(vec3<f32>(0.04), albedo, metalness);
     let om = 1.0 - ndotv;
     let om2 = om * om;
-    let fresnel = f0 + (vec3<f32>(1.0) - f0) * (om2 * om2);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * (om2 * om2 * om);
     let ibl_scale = select(mix(0.16, 0.46, metalness), mix(0.24, 0.78, metalness), in.tint.a < 0.5);
     // Skip full IBL calculation on rough matte world geometry (meadows, walls, cliffs, cloaks) — huge 120Hz ALU win!
     var env_ibl = vec3<f32>(0.0);
@@ -1013,16 +1105,24 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         env_ibl = sample_env_ibl(R, roughness_aa) * fresnel * ibl_scale * (1.0 - roughness_aa * 0.55);
     }
 
-    let spec_pow = mix(140.0, 12.0, roughness_aa * roughness_aa);
-    let spec_str = mix(0.05, 1.48, metalness);
-    let spec_tint = mix(vec3<f32>(1.0), albedo, metalness);
-    // Razor-sharp secondary sun-star glint peak on polished armor, crowns & weapon edges!
-    let star_glint = select(0.0, pow(ndoth, 190.0) * 1.45, metalness > 0.74);
-    let spec = (pow(ndoth, spec_pow) * spec_str * spec_tint + vec3<f32>(1.0, 0.97, 0.88) * star_glint) * sun_col * shadow * mix(0.55, 1.0, total_ao);
+    // Energy-conserving GGX Microfacet Specular + Schlick Fresnel (zero pow() transcendentals — lean mobile GPU ALU!)
+    let alpha = roughness_aa * roughness_aa;
+    let alpha2 = max(alpha * alpha, 0.0004);
+    let denom = ndoth * ndoth * (alpha2 - 1.0) + 1.0;
+    let ggx_d = alpha2 / (3.14159265 * denom * denom);
+    let ggx_v = ndotl * (ndotv * (1.0 - alpha) + alpha);
+    let ggx_l = ndotv * (ndotl * (1.0 - alpha) + alpha);
+    let ggx_vis = 0.5 / max(ggx_v + ggx_l, 0.001);
+    let fv = 1.0 - vdoth;
+    let fv2 = fv * fv;
+    let fresnel_d = f0 + (vec3<f32>(1.0) - f0) * (fv2 * fv2 * fv);
+    let spec_brdf = min(ggx_d * ggx_vis, 18.0) * fresnel_d;
+    let spec = spec_brdf * sun_col * ndotl * shadow * mix(0.55, 1.0, total_ao);
 
     let diff_albedo = albedo * (1.0 - metalness * 0.62);
+    let kd_sun = vec3<f32>(1.0) - fresnel_d * (1.0 - metalness * 0.5);
     let amb_light = (diff_albedo * (hemi + rim_col * rim_diff) + env_ibl) * total_ao;
-    let sun_light = diff_albedo * sun_col * ndotl * shadow * mix(0.68, 1.0, total_ao);
+    let sun_light = diff_albedo * kd_sun * sun_col * ndotl * shadow * mix(0.68, 1.0, total_ao);
 
     // Warm Flickering 4-Corner Medieval Fire-Brazier Torchlight!
     var brazier_light = vec3<f32>(0.0);
@@ -1083,7 +1183,9 @@ fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
 }
 
 fn fxaa_luma(c: vec3<f32>) -> f32 {
-    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    // Convert linear RGB (sampled from sRGB scene texture) to perceptual gamma for crisp dark-edge AA!
+    let p = sqrt(max(c, vec3<f32>(0.0)));
+    return dot(p, vec3<f32>(0.299, 0.587, 0.114));
 }
 
 @fragment
