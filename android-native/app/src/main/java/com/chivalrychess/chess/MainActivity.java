@@ -1,4 +1,4 @@
-﻿package com.chivalrychess.chess;
+package com.chivalrychess.chess;
 
 import android.app.AlertDialog;
 import android.app.GameManager;
