@@ -1262,7 +1262,7 @@ impl ChivalryApp {
         self.fen_input = self.board.to_fen();
         self.recompute_captures();
         let sans: Vec<String> = self.history.iter().map(|(_, s, _, _)| s.clone()).collect();
-        self.opening_name = detect_opening_name(&sans);
+        self.opening_name = detect_opening_name(&sans).to_string();
         self.shadow_dirty = true;
         self.apply_cam_preset(self.cam_preset_idx);
         self.show_toast(format!(
