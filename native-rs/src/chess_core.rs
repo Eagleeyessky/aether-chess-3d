@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1160,6 +1162,8 @@ impl Board {
         const PASSED_BONUS_EG: [i32; 8] = [0, 14, 22, 38, 66, 108, 162, 0];
 
         let mut phase = 0i32;
+        let mut w_mat = 0i32;
+        let mut b_mat = 0i32;
         let mut w_bishops = 0u8;
         let mut b_bishops = 0u8;
         let mut w_pawn_files = [0u8; 8];
@@ -1173,6 +1177,13 @@ impl Board {
             let Some(p) = cell else { continue };
             let f = sq & 7;
             let r = (sq >> 3) as u8;
+            if p.kind != PieceKind::King {
+                if p.color == Color::White {
+                    w_mat += p.kind.value();
+                } else {
+                    b_mat += p.kind.value();
+                }
+            }
             match p.kind {
                 PieceKind::Pawn => {
                     if p.color == Color::White {
@@ -1368,7 +1379,26 @@ impl Board {
         }
 
         let tempo = if self.side == Color::White { 10 } else { -10 };
-        ((mg_score * mg_w + eg_score * eg_w) / 24) + tempo
+        let mut score = ((mg_score * mg_w + eg_score * eg_w) / 24) + tempo;
+
+        // Mop-Up Endgame Evaluation: drive lone/outgunned king toward edges/corners and bring winning king close!
+        if let (Some(wk), Some(bk)) = (w_king_sq, b_king_sq) {
+            let wf = (wk & 7) as i32;
+            let wr = (wk >> 3) as i32;
+            let bf = (bk & 7) as i32;
+            let br = (bk >> 3) as i32;
+            let king_dist = (wf - bf).abs() + (wr - br).abs();
+
+            if w_mat - b_mat >= 300 && (b_mat == 0 || (b_mat <= 350 && phase <= 8)) {
+                let losing_cmd = (3 - bf).max(bf - 4) + (3 - br).max(br - 4);
+                score += losing_cmd * 16 + (14 - king_dist) * 8;
+            } else if b_mat - w_mat >= 300 && (w_mat == 0 || (w_mat <= 350 && phase <= 8)) {
+                let losing_cmd = (3 - wf).max(wf - 4) + (3 - wr).max(wr - 4);
+                score -= losing_cmd * 16 + (14 - king_dist) * 8;
+            }
+        }
+
+        score
     }
 
     pub fn search_best_move(&self, max_depth: u8, time_limit_ms: u64) -> Option<(ChessMove, i32)> {
@@ -1465,6 +1495,15 @@ impl SearchContext {
             start: Instant::now(),
             deadline: Duration::from_millis(300),
         }
+    }
+
+    pub fn clear_for_new_game(&mut self) {
+        self.tt.fill(TTEntry::default());
+        self.killers = [[None; 2]; 64];
+        self.history = [[0; 64]; 64];
+        self.rep_stack.clear();
+        self.nodes = 0;
+        self.aborted = false;
     }
 
     pub fn clear_heuristics(&mut self) {
@@ -1696,37 +1735,77 @@ impl SearchContext {
         time_limit_ms: u64,
     ) -> Vec<(ChessMove, i32, String)> {
         let mut moves = board.legal_moves();
-        if moves.is_empty() {
+        if moves.is_empty() || top_n == 0 {
             return Vec::new();
         }
         self.clear_heuristics();
         self.reset_timer(time_limit_ms);
-        let depth = max_depth.clamp(1, 5);
+        self.rep_stack.clear();
+        self.rep_stack.push(board.zobrist_hash());
 
-        // Quick 2-ply ordering pass first
+        let target_depth = max_depth.clamp(1, 5);
         let key = board.zobrist_hash();
         let tt_mv = self.tt_probe(key).and_then(|e| e.best_move);
         moves.sort_by_key(|&m| -self.score_move(board, m, tt_mv, 0));
 
-        let mut scored: Vec<(ChessMove, i32)> = Vec::with_capacity(moves.len());
-        for &mv in &moves {
-            if self.aborted && scored.len() >= top_n {
+        let mut committed: Vec<(ChessMove, i32)> = Vec::new();
+
+        for depth in 1..=target_depth {
+            if depth > 1 && self.start.elapsed() >= self.deadline {
                 break;
             }
-            let mut child = board.clone();
-            child.make_move(mv);
-            let s = -self.negamax(&child, depth.saturating_sub(1), -999_999, 999_999, 1, true);
-            let white_cp = if board.side == Color::White { s } else { -s };
-            scored.push((mv, white_cp));
+            let mut iter_scored: Vec<(ChessMove, i32)> = Vec::with_capacity(moves.len());
+            let mut iter_aborted = false;
+
+            for &mv in &moves {
+                let mut child = board.clone();
+                child.make_move(mv);
+                let s = if depth == 1 {
+                    let child_legal = child.legal_moves();
+                    if child_legal.is_empty() {
+                        if child.in_check(child.side) {
+                            MATE_SCORE - 1
+                        } else {
+                            0
+                        }
+                    } else {
+                        let e = child.evaluate_cp();
+                        if board.side == Color::White { e } else { -e }
+                    }
+                } else {
+                    let sc = -self.negamax(&child, depth - 1, -999_999, 999_999, 1, true);
+                    if self.aborted {
+                        iter_aborted = true;
+                        break;
+                    }
+                    sc
+                };
+                let white_cp = if board.side == Color::White { s } else { -s };
+                iter_scored.push((mv, white_cp));
+            }
+
+            if !iter_aborted || depth == 1 {
+                if board.side == Color::White {
+                    iter_scored.sort_by(|a, b| b.1.cmp(&a.1));
+                } else {
+                    iter_scored.sort_by(|a, b| a.1.cmp(&b.1));
+                }
+                moves = iter_scored.iter().map(|&(m, _)| m).collect();
+                committed = iter_scored;
+                if let Some(&(best_mv, best_white)) = committed.first() {
+                    let best_stm = if board.side == Color::White {
+                        best_white
+                    } else {
+                        -best_white
+                    };
+                    self.tt_store(key, depth as i8, TT_EXACT, best_stm, Some(best_mv), 0);
+                }
+            } else {
+                break;
+            }
         }
 
-        if board.side == Color::White {
-            scored.sort_by(|a, b| b.1.cmp(&a.1));
-        } else {
-            scored.sort_by(|a, b| a.1.cmp(&b.1));
-        }
-
-        scored
+        committed
             .into_iter()
             .take(top_n)
             .map(|(mv, cp)| {
@@ -1892,6 +1971,7 @@ impl SearchContext {
         if self.check_time() {
             return 0;
         }
+        let in_check = board.in_check(board.side);
         let stand_pat = if board.side == Color::White {
             board.evaluate_cp()
         } else {
@@ -1900,18 +1980,33 @@ impl SearchContext {
         if ply == 0 {
             return stand_pat;
         }
-        if stand_pat >= beta {
-            return beta;
+        if !in_check {
+            if stand_pat >= beta {
+                return beta;
+            }
+            if stand_pat > alpha {
+                alpha = stand_pat;
+            }
         }
-        if stand_pat > alpha {
-            alpha = stand_pat;
+
+        let legal = board.legal_moves();
+        if legal.is_empty() {
+            return if in_check {
+                -MATE_SCORE + 60 + (6 - ply.min(6)) as i32
+            } else {
+                0
+            };
         }
-        let mut caps: Vec<ChessMove> = board
-            .legal_moves()
-            .into_iter()
-            .filter(|m| m.captured.is_some() || m.promotion.is_some())
-            .collect();
-        caps.sort_by_key(|m| {
+
+        let mut moves: Vec<ChessMove> = if in_check {
+            legal
+        } else {
+            legal
+                .into_iter()
+                .filter(|m| m.captured.is_some() || m.promotion.is_some())
+                .collect()
+        };
+        moves.sort_by_key(|m| {
             let cap_v = m.captured.map(|c| c.value()).unwrap_or(0);
             let att_v = board.squares[m.from as usize]
                 .map(|p| p.kind.value())
@@ -1919,12 +2014,14 @@ impl SearchContext {
             -(cap_v * 16 - att_v + if m.promotion.is_some() { 8000 } else { 0 })
         });
 
-        for mv in caps {
-            // Delta pruning for hopeless captures
-            let gain = mv.captured.map(|c| c.value()).unwrap_or(0)
-                + if mv.promotion.is_some() { 800 } else { 0 };
-            if stand_pat + gain + 180 < alpha {
-                continue;
+        for mv in moves {
+            // Delta pruning for hopeless captures (only when not in check!)
+            if !in_check {
+                let gain = mv.captured.map(|c| c.value()).unwrap_or(0)
+                    + if mv.promotion.is_some() { 800 } else { 0 };
+                if stand_pat + gain + 180 < alpha {
+                    continue;
+                }
             }
             let mut child = board.clone();
             child.make_move(mv);
@@ -1941,6 +2038,171 @@ impl SearchContext {
         }
         alpha
     }
+}
+
+// ==================== EMBEDDED GRANDMASTER OPENING BOOK & CALIBRATED AI TIERS ====================
+
+pub fn ai_level_info(depth: u8) -> (&'static str, i32) {
+    match depth {
+        1 => ("Squire", 1050),
+        2 => ("Vanguard", 1300),
+        3 => ("Knight", 1500),
+        4 => ("Marshal", 1700),
+        5 => ("Grandmaster", 1850),
+        _ => ("Legend", 2000),
+    }
+}
+
+const OPENING_BOOK_LINES: &[(u32, &str)] = &[
+    // Sicilian Defense
+    (12, "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3 Be7"),
+    (8, "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6"),
+    (7, "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6 Bg5 e6 Qd2 Be7 O-O-O O-O"),
+    (9, "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6 Bg5 a6 Na3 b5"),
+    (6, "e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6 Bd3 Nf6 O-O Qc7"),
+    (6, "e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6 Nc3 Qc7 Be3 a6"),
+    (6, "e4 c5 c3 Nf6 e5 Nd5 d4 cxd4 Nf3 Nc6 cxd4 d6"),
+    (5, "e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6 f4 e6 Nf3 Nge7"),
+    (7, "e4 c5 Nf3 Nc6 Bb5 g6 O-O Bg7 Re1 Nf6 c3 O-O"),
+    // Ruy Lopez
+    (12, "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3"),
+    (7, "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4 d4 b5 Bb3 d5 dxe5 Be6"),
+    (9, "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+ Kxd8"),
+    (6, "e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O f6 d4 exd4 Nxd4"),
+    (5, "e4 e5 Nf3 Nc6 Bb5 Bc5 c3 Nf6 O-O O-O d4 Bb6"),
+    // Italian Game
+    (11, "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Nbd2 a6"),
+    (7, "e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 Nc3 d6 O-O O-O"),
+    (4, "e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O"),
+    (8, "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Bc5 c3 d6 O-O O-O"),
+    (5, "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2 h6"),
+    // Scotch, Four Knights, Petrov, Philidor, Vienna, King's Gambit
+    (8, "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nc3 Bb4 Nxc6 bxc6 Bd3 d5"),
+    (6, "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3 Nge7 Bc4"),
+    (6, "e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5 Bb4 O-O O-O d3 d6"),
+    (7, "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3 Nc6 O-O Be7"),
+    (5, "e4 e5 Nf3 Nf6 d4 Nxe4 Bd3 d5 Nxe5 Nd7 Nxd7 Bxd7"),
+    (5, "e4 e5 Nf3 d6 d4 exd4 Nxd4 Nf6 Nc3 Be7 Be2 O-O O-O"),
+    (5, "e4 e5 Nc3 Nf6 Bc4 Nxe4 Qh5 Nd6 Bb3 Nc6 Nb5 g6 Qf3 f5"),
+    (4, "e4 e5 Nc3 Nc6 f4 exf4 Nf3 g5 d4 g4 Bc4"),
+    (4, "e4 e5 f4 exf4 Nf3 g5 Bc4 Bg7 O-O d6 d4 h6"),
+    // French Defense
+    (9, "e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7 e5 Nfd7 Bxe7 Qxe7 f4 O-O"),
+    (8, "e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7 Qg4"),
+    (7, "e4 e6 d4 d5 Nd2 c5 exd5 exd5 Ngf3 Nc6 Bb5 Bd6 O-O"),
+    (7, "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 a3 c4"),
+    (5, "e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O"),
+    // Caro-Kann Defense
+    (9, "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7"),
+    (8, "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4"),
+    (6, "e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4"),
+    (6, "e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 Nc6 Nf3 Bg4"),
+    (5, "e4 c6 Nc3 d5 Nf3 Bg4 h3 Bxf3 Qxf3 e6 d3 Nf6"),
+    // Scandinavian, Pirc, Modern, Alekhine
+    (6, "e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 Bf5 Bc4 e6"),
+    (5, "e4 d5 exd5 Nf6 d4 Nxd5 Nf3 g6 Be2 Bg7 O-O O-O"),
+    (5, "e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O c6"),
+    (4, "e4 g6 d4 Bg7 Nc3 d6 Be3 a6 Qd2 b5"),
+    (4, "e4 Nf6 e5 Nd5 d4 d6 Nf3 Bg4 Be2 e6 O-O Be7"),
+    // Queen's Gambit & Slav
+    (11, "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6 Bh4 b6"),
+    (8, "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 c6 e3 Bf5 Qf3 Bg6"),
+    (7, "d4 d5 c4 e6 Nf3 Nf6 Nc3 Bb4 Bg5 h6 Bxf6 Qxf6"),
+    (7, "d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6"),
+    (9, "d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4"),
+    (8, "d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3 Nbd7 Bd3 dxc4 Bxc4 b5 Bd3"),
+    // London System
+    (8, "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O"),
+    (7, "d4 Nf6 Bf4 d5 e3 e6 Nd2 c5 c3 Nc6 Ngf3 Bd6 Bg3 O-O"),
+    // King's Indian, Grunfeld, Nimzo-Indian, Queen's Indian, Catalan, Benoni, Dutch
+    (10, "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7"),
+    (6, "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 e5 d5 c6"),
+    (8, "d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7 Nf3 c5 Be3"),
+    (10, "d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O Bd3 d5 Nf3 c5 O-O Nc6"),
+    (8, "d4 Nf6 c4 e6 Nc3 Bb4 Qc2 O-O a3 Bxc3+ Qxc3 b6 Bg5"),
+    (7, "d4 Nf6 c4 e6 Nf3 b6 g3 Ba6 b3 Bb4+ Bd2 Be7 Bg2"),
+    (8, "d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3 O-O O-O dxc4 Qc2"),
+    (5, "d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6 e4 g6 Nf3 Bg7"),
+    (5, "d4 f5 g3 Nf6 Bg2 e6 Nf3 Be7 O-O O-O c4 d6 Nc3"),
+    // English & Reti
+    (7, "c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 Nf3 Nf6 O-O O-O d4"),
+    (7, "c4 e5 Nc3 Nf6 Nf3 Nc6 g3 Bb4 Bg2 O-O O-O e4 Ng5"),
+    (5, "c4 e5 Nc3 Nf6 Nf3 Nc6 e3 Bb4 Qc2 Bxc3 Qxc3 Qe7"),
+    (7, "Nf3 d5 c4 d4 g3 Nc6 Bg2 e5 d3 Nf6 O-O Be7"),
+    (6, "Nf3 Nf6 g3 d5 Bg2 c6 O-O Bf5 d3 e6 Nbd2 h6"),
+];
+
+type BookTable = HashMap<u64, Vec<(u8, u8, Option<PieceKind>, u32)>>;
+
+fn opening_book_table() -> &'static BookTable {
+    static BOOK: OnceLock<BookTable> = OnceLock::new();
+    BOOK.get_or_init(|| {
+        let mut map: BookTable = HashMap::with_capacity(512);
+        for &(weight, line) in OPENING_BOOK_LINES {
+            let mut b = Board::starting();
+            for tok in line.split_whitespace() {
+                let Some(mv) = b.parse_san(tok) else {
+                    break;
+                };
+                let key = b.zobrist_hash();
+                let entries = map.entry(key).or_default();
+                if let Some(existing) = entries
+                    .iter_mut()
+                    .find(|e| e.0 == mv.from && e.1 == mv.to && e.2 == mv.promotion)
+                {
+                    existing.3 = existing.3.saturating_add(weight);
+                } else {
+                    entries.push((mv.from, mv.to, mv.promotion, weight));
+                }
+                b.make_move(mv);
+            }
+        }
+        map
+    })
+}
+
+pub fn lookup_opening_book(board: &Board, seed: u64) -> Option<ChessMove> {
+    let entries = opening_book_table().get(&board.zobrist_hash())?;
+    let legal = board.legal_moves();
+    let mut candidates: Vec<(ChessMove, u32)> = Vec::with_capacity(entries.len());
+    let mut total_weight = 0u64;
+    for &(from, to, promo, w) in entries {
+        if let Some(&mv) = legal
+            .iter()
+            .find(|m| m.from == from && m.to == to && m.promotion == promo)
+        {
+            candidates.push((mv, w));
+            total_weight += w as u64;
+        }
+    }
+    if candidates.is_empty() || total_weight == 0 {
+        return None;
+    }
+    let mut x = seed
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ board.zobrist_hash().wrapping_add(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+
+    let mut pick = x % total_weight;
+    for (mv, w) in candidates {
+        let wu = w as u64;
+        if pick < wu {
+            return Some(mv);
+        }
+        pick -= wu;
+    }
+    None
+}
+
+pub fn is_in_opening_book(board: &Board, mv: ChessMove) -> bool {
+    let Some(entries) = opening_book_table().get(&board.zobrist_hash()) else {
+        return false;
+    };
+    entries
+        .iter()
+        .any(|&(from, to, promo, _)| from == mv.from && to == mv.to && promo == mv.promotion)
 }
 
 // ==================== FULL POST-GAME REVIEW & BLUNDER COACH ENGINE ====================
@@ -2053,6 +2315,116 @@ fn estimate_elo_from_accuracy(acc: f32, move_count: usize) -> i32 {
     ((base / 10.0).round() as i32 * 10).clamp(700, 2650)
 }
 
+fn min_attacker_value(board: &Board, sq: u8, by: Color) -> Option<i32> {
+    let f = sq_file(sq);
+    let r = sq_rank(sq);
+
+    // 1. Pawn (100)
+    let pr = if by == Color::White { r - 1 } else { r + 1 };
+    if (0..8).contains(&pr) {
+        for df in [-1, 1] {
+            let pf = f + df;
+            if (0..8).contains(&pf) {
+                if let Some(p) = board.squares[make_sq(pf, pr) as usize] {
+                    if p.color == by && p.kind == PieceKind::Pawn {
+                        return Some(PieceKind::Pawn.value());
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Knight (320)
+    const KNIGHT_D: [(i32, i32); 8] = [
+        (-2, -1), (-2, 1), (-1, -2), (-1, 2),
+        (1, -2), (1, 2), (2, -1), (2, 1),
+    ];
+    for (df, dr) in KNIGHT_D {
+        let nf = f + df;
+        let nr = r + dr;
+        if (0..8).contains(&nf) && (0..8).contains(&nr) {
+            if let Some(p) = board.squares[make_sq(nf, nr) as usize] {
+                if p.color == by && p.kind == PieceKind::Knight {
+                    return Some(PieceKind::Knight.value());
+                }
+            }
+        }
+    }
+
+    // 3. Bishop / Diagonal Queen
+    let mut best: Option<i32> = None;
+    const DIAG: [(i32, i32); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+    for (df, dr) in DIAG {
+        let mut nf = f + df;
+        let mut nr = r + dr;
+        while (0..8).contains(&nf) && (0..8).contains(&nr) {
+            if let Some(p) = board.squares[make_sq(nf, nr) as usize] {
+                if p.color == by && matches!(p.kind, PieceKind::Bishop | PieceKind::Queen) {
+                    let v = p.kind.value();
+                    best = Some(best.map_or(v, |b| b.min(v)));
+                }
+                break;
+            }
+            nf += df;
+            nr += dr;
+        }
+    }
+    if best == Some(PieceKind::Bishop.value()) {
+        return best;
+    }
+
+    // 4. Rook / Orthogonal Queen
+    const ORTHO: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    for (df, dr) in ORTHO {
+        let mut nf = f + df;
+        let mut nr = r + dr;
+        while (0..8).contains(&nf) && (0..8).contains(&nr) {
+            if let Some(p) = board.squares[make_sq(nf, nr) as usize] {
+                if p.color == by && matches!(p.kind, PieceKind::Rook | PieceKind::Queen) {
+                    let v = p.kind.value();
+                    best = Some(best.map_or(v, |b| b.min(v)));
+                }
+                break;
+            }
+            nf += df;
+            nr += dr;
+        }
+    }
+    if best.is_some() {
+        return best;
+    }
+
+    // 5. King (20000)
+    for df in -1..=1 {
+        for dr in -1..=1 {
+            if df == 0 && dr == 0 {
+                continue;
+            }
+            let nf = f + df;
+            let nr = r + dr;
+            if (0..8).contains(&nf) && (0..8).contains(&nr) {
+                if let Some(p) = board.squares[make_sq(nf, nr) as usize] {
+                    if p.color == by && p.kind == PieceKind::King {
+                        return Some(PieceKind::King.value());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn piece_display_name(kind: PieceKind) -> &'static str {
+    match kind {
+        PieceKind::Pawn => "pawn",
+        PieceKind::Knight => "knight",
+        PieceKind::Bishop => "bishop",
+        PieceKind::Rook => "rook",
+        PieceKind::Queen => "queen",
+        PieceKind::King => "king",
+    }
+}
+
 pub fn analyze_full_game(
     history: &[(Board, String, ChessMove, Board)],
     mut on_progress: impl FnMut(usize, usize),
@@ -2106,60 +2478,133 @@ pub fn analyze_full_game(
         let win_loss = (win_before - win_after).max(0.0);
         let mv_acc = move_acc_from_win_loss(win_loss);
 
-        // Detect tactical sacrifice (for Brilliant classification!)
-        let mat_before = before.material_balance_for(mover);
-        let mat_after = after.material_balance_for(mover);
-        let is_sac = (mat_before - mat_after) >= 200
-            || (played_mv.captured.is_none()
-                && after.is_square_attacked(played_mv.to, mover.opp())
-                && after.squares[played_mv.to as usize]
-                    .map(|p| p.kind.value() >= 320)
-                    .unwrap_or(false));
+        let moved_piece = before.squares[played_mv.from as usize].map(|p| p.kind);
+        let moved_val = moved_piece.map(|k| k.value()).unwrap_or(0);
+        let cap_val = played_mv.captured.map(|c| c.value()).unwrap_or(0);
+        let min_enemy_att = min_attacker_value(after, played_mv.to, mover.opp());
+        let is_defended = after.is_square_attacked(played_mv.to, mover);
+
+        // True opening-book membership check (junk like 1. h4 is never Book!)
+        let in_book = is_in_opening_book(before, *played_mv);
+
+        // Genuine sacrifice detection: mover puts minor/major piece en prise (undefended or attacked by lesser piece)
+        // where static material drops on recapture, or plays a non-capture/exchange sacrifice that survives search!
+        let static_recapture_drop = moved_val >= 320
+            && min_enemy_att.is_some()
+            && moved_val > cap_val + 150
+            && (!is_defended || min_enemy_att.unwrap_or(20000) < moved_val);
+        let leaves_other_piece_sac = cap_val < 200
+            && after.squares.iter().enumerate().any(|(sq, cell)| {
+                let Some(p) = cell else { return false };
+                if p.color != mover || p.kind == PieceKind::King || p.kind.value() < 320 || sq == played_mv.to as usize {
+                    return false;
+                }
+                let Some(att) = min_attacker_value(after, sq as u8, mover.opp()) else {
+                    return false;
+                };
+                !after.is_square_attacked(sq as u8, mover) || att < p.kind.value()
+            });
+        let is_genuine_sac = static_recapture_drop || leaves_other_piece_sac;
+
+        let is_hanging_blunder = moved_val >= 320
+            && min_enemy_att.is_some()
+            && (!is_defended || min_enemy_att.unwrap_or(20000) + 120 < moved_val)
+            && cp_loss > 115;
 
         let missed_mate = before_for_mover > MATE_THRESH && after_for_mover < MATE_THRESH;
         let allowed_mate = before_for_mover > -MATE_THRESH && after_for_mover < -MATE_THRESH;
 
+        let is_near_best = *played_mv == best_mv || cp_loss <= 15;
+        // True Great Move: quick top-2 check when move is best/near-best to verify 2nd-best is >= 150cp worse!
+        let mut is_only_move_great = false;
+        if !in_book && is_near_best && after_for_mover >= -150 && !allowed_mate && !missed_mate {
+            let top2 = ctx.search_multi_pv(before, 3, 2, 35);
+            if top2.len() >= 2 {
+                let second_white = if top2[0].0 == *played_mv {
+                    top2[1].1
+                } else {
+                    top2[0].1
+                };
+                let second_for_mover = if mover == Color::White {
+                    second_white
+                } else {
+                    -second_white
+                };
+                if (after_for_mover - second_for_mover) >= 150 {
+                    is_only_move_great = true;
+                }
+            }
+        }
+
         let class = if allowed_mate || missed_mate || cp_loss > 230 || win_loss > 20.0 {
             MoveClass::Blunder
+        } else if in_book && cp_loss <= 100 {
+            MoveClass::Book
         } else if cp_loss > 115 || win_loss > 11.5 {
             MoveClass::Mistake
         } else if cp_loss > 55 || win_loss > 6.0 {
             MoveClass::Inaccuracy
-        } else if ply <= 8 && cp_loss <= 18 {
-            MoveClass::Book
-        } else if is_sac && cp_loss <= 15 && after_for_mover >= -40 && ply > 8 {
+        } else if is_genuine_sac && is_near_best && after_for_mover >= 120 {
             MoveClass::Brilliant
-        } else if (*played_mv == best_mv || cp_loss <= 12) && after_for_mover >= 120 && before_for_mover < 80 {
+        } else if is_only_move_great {
             MoveClass::Great
-        } else if *played_mv == best_mv || cp_loss <= 15 {
+        } else if is_near_best {
             MoveClass::Best
         } else {
             MoveClass::Good
         };
 
         let coach_note = match class {
-            MoveClass::Book => format!("{played_san} follows solid opening principles."),
+            MoveClass::Book => format!(
+                "Opening theory — {played_san} follows classical book development."
+            ),
             MoveClass::Brilliant => format!(
-                "Brilliant tactical sacrifice! {played_san} risks material to seize the initiative."
+                "Brilliant tactical sacrifice! {played_san} offers material for a winning attack."
             ),
-            MoveClass::Great => format!(
-                "Great find! {played_san} was the sharpest move to swing the battle."
+            MoveClass::Great => {
+                if before_for_mover < 40 && after_for_mover >= -60 {
+                    format!(
+                        "Great defensive find! {played_san} was the only saving move to hold the position."
+                    )
+                } else {
+                    format!(
+                        "Great find! {played_san} was the only winning move to keep a decisive edge."
+                    )
+                }
+            }
+            MoveClass::Best => format!("{played_san} is the strongest engine move in this position."),
+            MoveClass::Good => format!(
+                "{played_san} is a solid improvement ({best_san} kept slightly more pressure)."
             ),
-            MoveClass::Best => format!("{played_san} is the top engine choice."),
-            MoveClass::Good => format!("{played_san} is solid ({best_san} was slightly sharper)."),
             MoveClass::Inaccuracy => format!(
-                "Slight inaccuracy (-{:.2}). Playing {best_san} kept stronger pressure.",
+                "Inaccuracy (-{:.2}). {best_san} was a stronger improvement.",
                 cp_loss as f32 / 100.0
             ),
-            MoveClass::Mistake => format!(
-                "Mistake (-{:.2} swing). {best_san} defended your pieces and kept the edge.",
-                cp_loss as f32 / 100.0
-            ),
+            MoveClass::Mistake => {
+                if is_hanging_blunder {
+                    let pname = moved_piece.map(piece_display_name).unwrap_or("piece");
+                    format!(
+                        "Mistake — {played_san} leaves the {pname} vulnerable (-{:.2}). Play {best_san} instead.",
+                        cp_loss as f32 / 100.0
+                    )
+                } else {
+                    format!(
+                        "Mistake (-{:.2} swing). {best_san} defended better and kept control.",
+                        cp_loss as f32 / 100.0
+                    )
+                }
+            }
             MoveClass::Blunder => {
                 if allowed_mate {
-                    format!("Blunder — walks into forced checkmate! {best_san} stayed alive.")
+                    format!("Blunder — walks into forced checkmate! {best_san} kept the king alive.")
                 } else if missed_mate {
-                    format!("Missed forced checkmate! {best_san} finished the king.")
+                    format!("Missed forced checkmate! {best_san} finished the enemy king.")
+                } else if is_hanging_blunder {
+                    let pname = moved_piece.map(piece_display_name).unwrap_or("piece");
+                    format!(
+                        "Hanging {pname} blunder (-{:.2})! {played_san} drops material — play {best_san} instead.",
+                        cp_loss as f32 / 100.0
+                    )
                 } else {
                     format!(
                         "Major blunder (-{:.2} swing)! Play {best_san} instead to avoid losing material.",
@@ -3014,5 +3459,88 @@ mod tests {
         assert_eq!(parsed_fen.result.as_deref(), Some("1/2-1/2"));
         let reparsed_fen_sans: Vec<String> = parsed_fen.moves.iter().map(|m| m.1.clone()).collect();
         assert_eq!(reparsed_fen_sans, fen_sans);
+    }
+
+    #[test]
+    fn opening_book_returns_legal_moves_and_rejects_junk() {
+        // Verify every embedded opening book line replays cleanly without invalid SAN
+        for (idx, &(_, line)) in OPENING_BOOK_LINES.iter().enumerate() {
+            let mut b = Board::starting();
+            for (ply, tok) in line.split_whitespace().enumerate() {
+                let mv = b.parse_san(tok).unwrap_or_else(|| {
+                    panic!("Opening book line #{idx} ply {ply} move '{tok}' failed to parse")
+                });
+                b.make_move(mv);
+            }
+        }
+
+        let start = Board::starting();
+        let legal = start.legal_moves();
+        let mut seen = std::collections::HashSet::new();
+        for seed in 0..32u64 {
+            let mv = lookup_opening_book(&start, seed).expect("startpos must have book moves");
+            assert!(legal.contains(&mv), "book move must be legal");
+            seen.insert(mv.uci());
+        }
+        assert!(seen.len() >= 2, "opening book must provide opening variety across seeds");
+
+        let e4 = start.parse_san("e4").unwrap();
+        let d4 = start.parse_san("d4").unwrap();
+        let h4 = start.parse_san("h4").unwrap();
+        assert!(is_in_opening_book(&start, e4));
+        assert!(is_in_opening_book(&start, d4));
+        assert!(!is_in_opening_book(&start, h4));
+    }
+
+    #[test]
+    fn mop_up_eval_prefers_cornering_lone_king() {
+        // White K+Q vs lone Black K: cornered on a8 vs centered on e5
+        let cornered = Board::from_fen("k7/8/2K5/8/3Q4/8/8/8 w - - 0 1").unwrap();
+        let centered = Board::from_fen("8/8/8/4k3/3Q4/2K5/8/8 w - - 0 1").unwrap();
+        assert!(
+            cornered.evaluate_cp() > centered.evaluate_cp() + 100,
+            "cornered={} should strongly beat centered={}",
+            cornered.evaluate_cp(),
+            centered.evaluate_cp()
+        );
+
+        // Black K+R vs lone White K: cornered White king should be more negative
+        let b_cornered = Board::from_fen("8/8/8/8/3r4/2k5/8/K7 b - - 0 1").unwrap();
+        let b_centered = Board::from_fen("8/8/8/4K3/3r4/2k5/8/8 b - - 0 1").unwrap();
+        assert!(
+            b_cornered.evaluate_cp() < b_centered.evaluate_cp() - 100,
+            "black mop-up cornered={} should be much lower than centered={}",
+            b_cornered.evaluate_cp(),
+            b_centered.evaluate_cp()
+        );
+    }
+
+    #[test]
+    fn multi_pv_never_emits_bogus_zero_on_timeout() {
+        // Clearly winning position for White (+900cp) tested with tiny 1ms timeout
+        let b = Board::from_fen("6k1/5ppp/8/8/3Q4/8/5PPP/6K1 w - - 0 1").unwrap();
+        let mut ctx = SearchContext::new();
+        let lines = ctx.search_multi_pv(&b, 5, 3, 1);
+        assert!(!lines.is_empty(), "multi-pv must return at least one candidate line");
+        assert!(
+            lines[0].1 > 500,
+            "top multi-pv line must reflect winning eval, not timeout 0 (got {})",
+            lines[0].1
+        );
+    }
+
+    #[test]
+    fn game_review_classifies_book_and_blunder() {
+        // Real book moves followed by an unmistakable Queen hang (3... Qg5?? -> 4. Nxg5)
+        let parsed = parse_pgn_full("1. e4 e5 2. Nf3 Nc6 3. Bc4 Qg5 4. Nxg5").unwrap();
+        let report = analyze_full_game(&parsed.moves, |_, _| {});
+        assert_eq!(report.moves[0].class, MoveClass::Book);
+        assert_eq!(report.moves[1].class, MoveClass::Book);
+        assert_eq!(report.moves[5].class, MoveClass::Blunder);
+
+        // Junk opening 1. h4 must NOT be classified as Book
+        let junk = parse_pgn_full("1. h4").unwrap();
+        let junk_report = analyze_full_game(&junk.moves, |_, _| {});
+        assert_ne!(junk_report.moves[0].class, MoveClass::Book);
     }
 }

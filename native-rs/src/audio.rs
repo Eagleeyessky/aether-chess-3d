@@ -1,11 +1,11 @@
 use std::f32::consts::TAU;
-use std::sync::Arc;
-
-#[cfg(target_os = "android")]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Arc,
 };
+
+#[cfg(target_os = "android")]
+use std::sync::{atomic::AtomicU32, Mutex};
 
 const SAMPLE_RATE: u32 = 48_000;
 
@@ -441,14 +441,97 @@ fn synth_wind_gust() -> Vec<f32> {
     out
 }
 
-// ==================== ANDROID NDK AAUDIO (API 26+) + JNI HAPTICS BACKEND ====================
+// ==================== ZERO-ALLOCATION STREAMING SOURCE & LINEAR RESAMPLER ====================
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[inline]
+fn sample_linear(src: &[f32], pos: f32) -> f32 {
+    if pos < 0.0 {
+        return 0.0;
+    }
+    let idx = pos as usize;
+    if idx >= src.len() {
+        return 0.0;
+    }
+    let frac = pos - (idx as f32);
+    let s0 = src[idx];
+    let s1 = src.get(idx + 1).copied().unwrap_or(0.0);
+    s0 + (s1 - s0) * frac
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+struct ArcSamplesSource {
+    data: Arc<Vec<f32>>,
+    idx: usize,
+    gain: f32,
+    sample_rate: u32,
+    muted: Arc<AtomicBool>,
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+impl ArcSamplesSource {
+    fn new(data: Arc<Vec<f32>>, gain: f32, sample_rate: u32, muted: Arc<AtomicBool>) -> Self {
+        Self {
+            data,
+            idx: 0,
+            gain,
+            sample_rate,
+            muted,
+        }
+    }
+}
+
+impl Iterator for ArcSamplesSource {
+    type Item = f32;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.muted.load(Ordering::Relaxed) {
+            return None;
+        }
+        let &s = self.data.get(self.idx)?;
+        self.idx += 1;
+        Some((s * self.gain).clamp(-0.95, 0.95))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let rem = self.data.len().saturating_sub(self.idx);
+        (0, Some(rem))
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl rodio::Source for ArcSamplesSource {
+    #[inline]
+    fn current_frame_len(&self) -> Option<usize> {
+        None
+    }
+
+    #[inline]
+    fn channels(&self) -> u16 {
+        1
+    }
+
+    #[inline]
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    #[inline]
+    fn total_duration(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs_f64(
+            self.data.len() as f64 / self.sample_rate.max(1) as f64,
+        ))
+    }
+}
+
+// ==================== ANDROID NDK AAUDIO (API 26+) ASYNC CALLBACK + JNI HAPTICS BACKEND ====================
 
 #[cfg(target_os = "android")]
 mod android_backend {
     use super::*;
     use std::ffi::c_void;
-    use std::thread;
-    use std::time::Duration;
 
     #[repr(C)]
     struct AAudioStreamBuilder {
@@ -464,6 +547,22 @@ mod android_backend {
     const AAUDIO_FORMAT_PCM_FLOAT: i32 = 2;
     const AAUDIO_SHARING_MODE_SHARED: i32 = 1;
     const AAUDIO_PERFORMANCE_MODE_LOW_LATENCY: i32 = 12;
+    const AAUDIO_CALLBACK_RESULT_CONTINUE: i32 = 0;
+    const AAUDIO_STREAM_STATE_DISCONNECTED: i32 = 13;
+    const MAX_VOICES: usize = 14;
+
+    type AAudioDataCallback = unsafe extern "C" fn(
+        stream: *mut AAudioStream,
+        user_data: *mut c_void,
+        audio_data: *mut c_void,
+        num_frames: i32,
+    ) -> i32;
+
+    type AAudioErrorCallback = unsafe extern "C" fn(
+        stream: *mut AAudioStream,
+        user_data: *mut c_void,
+        error: i32,
+    );
 
     #[link(name = "aaudio")]
     extern "C" {
@@ -474,6 +573,16 @@ mod android_backend {
         fn AAudioStreamBuilder_setFormat(builder: *mut AAudioStreamBuilder, format: i32);
         fn AAudioStreamBuilder_setSharingMode(builder: *mut AAudioStreamBuilder, sharing_mode: i32);
         fn AAudioStreamBuilder_setPerformanceMode(builder: *mut AAudioStreamBuilder, mode: i32);
+        fn AAudioStreamBuilder_setDataCallback(
+            builder: *mut AAudioStreamBuilder,
+            callback: AAudioDataCallback,
+            user_data: *mut c_void,
+        );
+        fn AAudioStreamBuilder_setErrorCallback(
+            builder: *mut AAudioStreamBuilder,
+            callback: AAudioErrorCallback,
+            user_data: *mut c_void,
+        );
         fn AAudioStreamBuilder_openStream(
             builder: *mut AAudioStreamBuilder,
             stream: *mut *mut AAudioStream,
@@ -483,12 +592,7 @@ mod android_backend {
         fn AAudioStream_requestStop(stream: *mut AAudioStream) -> i32;
         fn AAudioStream_close(stream: *mut AAudioStream) -> i32;
         fn AAudioStream_getSampleRate(stream: *mut AAudioStream) -> i32;
-        fn AAudioStream_write(
-            stream: *mut AAudioStream,
-            buffer: *const c_void,
-            num_frames: i32,
-            timeout_nanoseconds: i64,
-        ) -> i32;
+        fn AAudioStream_getState(stream: *mut AAudioStream) -> i32;
     }
 
     pub struct Voice {
@@ -497,174 +601,245 @@ mod android_backend {
         pub gain: f32,
     }
 
-    pub struct AndroidAudioMixer {
-        voices: Arc<Mutex<Vec<Voice>>>,
+    struct CallbackState {
+        voices: [Option<Voice>; MAX_VOICES],
+    }
+
+    struct CallbackContext {
+        state: Mutex<CallbackState>,
+        step_bits: AtomicU32,
+        muted: Arc<AtomicBool>,
         suspended: Arc<AtomicBool>,
+        disconnected: AtomicBool,
+    }
+
+    struct ActiveStream {
+        stream: *mut AAudioStream,
+        user_data: *mut CallbackContext,
+    }
+
+    // ActiveStream is exclusively accessed behind AndroidAudioMixer::stream Mutex.
+    unsafe impl Send for ActiveStream {}
+
+    impl ActiveStream {
+        fn close(self) {
+            unsafe {
+                AAudioStream_requestStop(self.stream);
+                AAudioStream_close(self.stream);
+                // AAudio guarantees no callback runs after AAudioStream_close returns.
+                let _ = Arc::from_raw(self.user_data);
+            }
+        }
+    }
+
+    unsafe extern "C" fn data_callback(
+        _stream: *mut AAudioStream,
+        user_data: *mut c_void,
+        audio_data: *mut c_void,
+        num_frames: i32,
+    ) -> i32 {
+        if user_data.is_null() || audio_data.is_null() || num_frames <= 0 {
+            return AAUDIO_CALLBACK_RESULT_CONTINUE;
+        }
+        let ctx = &*(user_data as *const CallbackContext);
+        let out = std::slice::from_raw_parts_mut(audio_data as *mut f32, num_frames as usize);
+        out.fill(0.0);
+
+        if ctx.suspended.load(Ordering::Relaxed) || ctx.muted.load(Ordering::Relaxed) {
+            return AAUDIO_CALLBACK_RESULT_CONTINUE;
+        }
+
+        let step = f32::from_bits(ctx.step_bits.load(Ordering::Relaxed));
+        // Non-blocking try_lock on real-time audio thread: never stall the callback!
+        if let Ok(mut state) = ctx.state.try_lock() {
+            for slot in state.voices.iter_mut() {
+                let finished = if let Some(v) = slot.as_mut() {
+                    let src = &v.samples;
+                    let src_len = src.len();
+                    if src_len == 0 {
+                        true
+                    } else {
+                        for out_s in out.iter_mut() {
+                            if (v.pos as usize) >= src_len {
+                                break;
+                            }
+                            *out_s += sample_linear(src, v.pos) * v.gain;
+                            v.pos += step;
+                        }
+                        (v.pos as usize) >= src_len
+                    }
+                } else {
+                    false
+                };
+                if finished {
+                    *slot = None;
+                }
+            }
+        }
+
+        // Soft limiter so polyphonic sword clashes never clip
+        for s in out.iter_mut() {
+            if s.abs() > 0.85 {
+                *s = s.tanh();
+            }
+        }
+
+        AAUDIO_CALLBACK_RESULT_CONTINUE
+    }
+
+    unsafe extern "C" fn error_callback(
+        _stream: *mut AAudioStream,
+        user_data: *mut c_void,
+        _error: i32,
+    ) {
+        if !user_data.is_null() {
+            let ctx = &*(user_data as *const CallbackContext);
+            ctx.disconnected.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub struct AndroidAudioMixer {
+        ctx: Arc<CallbackContext>,
+        stream: Mutex<Option<ActiveStream>>,
     }
 
     impl AndroidAudioMixer {
-        pub fn start() -> Self {
-            let voices: Arc<Mutex<Vec<Voice>>> = Arc::new(Mutex::new(Vec::with_capacity(16)));
-            let suspended = Arc::new(AtomicBool::new(false));
-            let v_clone = voices.clone();
-            let s_clone = suspended.clone();
-
-            thread::spawn(move || {
-                Self::mixer_loop(v_clone, s_clone);
+        pub fn start(muted: Arc<AtomicBool>, suspended: Arc<AtomicBool>) -> Self {
+            let ctx = Arc::new(CallbackContext {
+                state: Mutex::new(CallbackState {
+                    voices: std::array::from_fn(|_| None),
+                }),
+                step_bits: AtomicU32::new(1.0f32.to_bits()),
+                muted,
+                suspended,
+                disconnected: AtomicBool::new(false),
             });
-
-            Self { voices, suspended }
-        }
-
-        pub fn push_voice(&self, samples: Arc<Vec<f32>>, gain: f32) {
-            if let Ok(mut list) = self.voices.lock() {
-                if list.len() >= 16 {
-                    list.remove(0);
-                }
-                list.push(Voice {
-                    samples,
-                    pos: 0.0,
-                    gain,
-                });
+            let active = Self::open_stream(&ctx);
+            Self {
+                ctx,
+                stream: Mutex::new(active),
             }
         }
 
-        pub fn set_suspended(&self, val: bool) {
-            self.suspended.store(val, Ordering::Relaxed);
-            if val {
-                if let Ok(mut list) = self.voices.lock() {
-                    list.clear();
-                }
-            }
-        }
-
-        fn open_stream() -> Option<(*mut AAudioStream, f32)> {
+        fn open_stream(ctx: &Arc<CallbackContext>) -> Option<ActiveStream> {
             unsafe {
                 let mut builder: *mut AAudioStreamBuilder = std::ptr::null_mut();
                 if AAudio_createStreamBuilder(&mut builder) != AAUDIO_OK || builder.is_null() {
                     return None;
                 }
+                let user_data = Arc::into_raw(Arc::clone(ctx)) as *mut CallbackContext;
                 AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
                 AAudioStreamBuilder_setSampleRate(builder, SAMPLE_RATE as i32);
                 AAudioStreamBuilder_setChannelCount(builder, 1);
                 AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
                 AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
                 AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+                AAudioStreamBuilder_setDataCallback(builder, data_callback, user_data as *mut c_void);
+                AAudioStreamBuilder_setErrorCallback(builder, error_callback, user_data as *mut c_void);
 
                 let mut stream: *mut AAudioStream = std::ptr::null_mut();
                 let res = AAudioStreamBuilder_openStream(builder, &mut stream);
                 AAudioStreamBuilder_delete(builder);
                 if res != AAUDIO_OK || stream.is_null() {
+                    let _ = Arc::from_raw(user_data);
                     return None;
                 }
+
+                let actual_sr = AAudioStream_getSampleRate(stream).max(8_000) as f32;
+                ctx.step_bits
+                    .store((SAMPLE_RATE as f32 / actual_sr).to_bits(), Ordering::Relaxed);
+                ctx.disconnected.store(false, Ordering::Relaxed);
+
                 if AAudioStream_requestStart(stream) != AAUDIO_OK {
                     AAudioStream_close(stream);
+                    let _ = Arc::from_raw(user_data);
                     return None;
                 }
-                let actual_sr = AAudioStream_getSampleRate(stream).max(8_000) as f32;
-                Some((stream, SAMPLE_RATE as f32 / actual_sr))
+
+                Some(ActiveStream { stream, user_data })
             }
         }
 
-        fn mixer_loop(voices: Arc<Mutex<Vec<Voice>>>, suspended: Arc<AtomicBool>) {
-            const CHUNK: usize = 256;
-            let mut buf = [0.0f32; CHUNK];
-            let mut stream_opt: Option<(*mut AAudioStream, f32)> = None;
-            let mut idle_chunks = 0u32;
-
-            loop {
-                if suspended.load(Ordering::Relaxed) {
-                    if let Some((st, _)) = stream_opt.take() {
-                        unsafe {
-                            AAudioStream_requestStop(st);
-                            AAudioStream_close(st);
-                        }
+        fn ensure_stream_active(&self) {
+            if self.ctx.suspended.load(Ordering::Relaxed) {
+                return;
+            }
+            if let Ok(mut guard) = self.stream.lock() {
+                let needs_reopen = self.ctx.disconnected.swap(false, Ordering::Relaxed)
+                    || match guard.as_ref() {
+                        None => true,
+                        Some(active) => unsafe {
+                            AAudioStream_getState(active.stream) == AAUDIO_STREAM_STATE_DISCONNECTED
+                        },
+                    };
+                if needs_reopen {
+                    if let Some(old) = guard.take() {
+                        old.close();
                     }
-                    thread::sleep(Duration::from_millis(45));
-                    continue;
+                    *guard = Self::open_stream(&self.ctx);
                 }
+            }
+        }
 
-                let has_voices = voices
-                    .lock()
-                    .map(|l| !l.is_empty())
-                    .unwrap_or(false);
-
-                if !has_voices {
-                    idle_chunks = idle_chunks.saturating_add(1);
-                    if stream_opt.is_none() {
-                        thread::sleep(Duration::from_millis(10));
-                        continue;
-                    }
-                    // Keep stream warm for ~1.5s of silence (instant response!), then close to save battery
-                    if idle_chunks > 280 {
-                        if let Some((st, _)) = stream_opt.take() {
-                            unsafe {
-                                AAudioStream_requestStop(st);
-                                AAudioStream_close(st);
-                            }
-                        }
-                        thread::sleep(Duration::from_millis(14));
-                        continue;
-                    }
-                } else {
-                    idle_chunks = 0;
-                    if stream_opt.is_none() {
-                        stream_opt = Self::open_stream();
-                        if stream_opt.is_none() {
-                            thread::sleep(Duration::from_millis(120));
-                            continue;
-                        }
-                    }
+        pub fn push_voice(&self, samples: Arc<Vec<f32>>, gain: f32) {
+            if self.ctx.suspended.load(Ordering::Relaxed) || self.ctx.muted.load(Ordering::Relaxed) {
+                return;
+            }
+            self.ensure_stream_active();
+            if let Ok(mut state) = self.ctx.state.lock() {
+                if let Some(empty) = state.voices.iter_mut().find(|s| s.is_none()) {
+                    *empty = Some(Voice {
+                        samples,
+                        pos: 0.0,
+                        gain,
+                    });
+                    return;
                 }
+                // All fixed voice slots active — steal the oldest (most advanced) voice without allocating!
+                if let Some(oldest) = state.voices.iter_mut().max_by(|a, b| {
+                    let pa = a.as_ref().map(|v| v.pos).unwrap_or(-1.0);
+                    let pb = b.as_ref().map(|v| v.pos).unwrap_or(-1.0);
+                    pa.total_cmp(&pb)
+                }) {
+                    *oldest = Some(Voice {
+                        samples,
+                        pos: 0.0,
+                        gain,
+                    });
+                }
+            }
+        }
 
-                let Some((st, step)) = stream_opt else {
-                    continue;
-                };
+        pub fn clear_voices(&self) {
+            if let Ok(mut state) = self.ctx.state.lock() {
+                for slot in state.voices.iter_mut() {
+                    *slot = None;
+                }
+            }
+        }
 
-                buf.fill(0.0);
-                if let Ok(mut list) = voices.lock() {
-                    let mut i = list.len();
-                    while i > 0 {
-                        i -= 1;
-                        let v = &mut list[i];
-                        let src = &v.samples;
-                        let src_len = src.len();
-                        for out_s in &mut buf {
-                            let idx = v.pos as usize;
-                            if idx >= src_len {
-                                break;
-                            }
-                            *out_s += src[idx] * v.gain;
-                            v.pos += step;
-                        }
-                        if (v.pos as usize) >= src_len {
-                            list.swap_remove(i);
-                        }
+        pub fn set_suspended(&self, val: bool) {
+            self.ctx.suspended.store(val, Ordering::Relaxed);
+            if val {
+                self.clear_voices();
+                if let Ok(mut guard) = self.stream.lock() {
+                    if let Some(active) = guard.take() {
+                        active.close();
                     }
                 }
-                // Soft limiter so polyphonic sword clashes never clip
-                for s in &mut buf {
-                    if s.abs() > 0.85 {
-                        *s = s.tanh();
-                    }
-                }
+            } else {
+                self.ensure_stream_active();
+            }
+        }
+    }
 
-                let written = unsafe {
-                    AAudioStream_write(
-                        st,
-                        buf.as_ptr() as *const c_void,
-                        CHUNK as i32,
-                        60_000_000, // 60ms timeout
-                    )
-                };
-                if written < 0 {
-                    // Stream disconnected (e.g. Bluetooth headphones switched) — reopen cleanly!
-                    unsafe {
-                        AAudioStream_requestStop(st);
-                        AAudioStream_close(st);
-                    }
-                    stream_opt = None;
-                    thread::sleep(Duration::from_millis(25));
+    impl Drop for AndroidAudioMixer {
+        fn drop(&mut self) {
+            self.ctx.suspended.store(true, Ordering::Relaxed);
+            self.clear_voices();
+            if let Ok(mut guard) = self.stream.lock() {
+                if let Some(active) = guard.take() {
+                    active.close();
                 }
             }
         }
@@ -914,7 +1089,9 @@ pub struct SoundEngine {
     pub haptics_enabled: bool,
     pub weather_audio_enabled: bool,
     bank: SoundBank,
-    step_flip: std::sync::atomic::AtomicBool,
+    step_flip: AtomicBool,
+    muted_atomic: Arc<AtomicBool>,
+    suspended_atomic: Arc<AtomicBool>,
     #[cfg(not(target_os = "android"))]
     _stream: Option<rodio::OutputStream>,
     #[cfg(not(target_os = "android"))]
@@ -928,6 +1105,8 @@ pub struct SoundEngine {
 impl SoundEngine {
     pub fn new() -> Self {
         let bank = SoundBank::build();
+        let muted_atomic = Arc::new(AtomicBool::new(false));
+        let suspended_atomic = Arc::new(AtomicBool::new(false));
         #[cfg(not(target_os = "android"))]
         {
             match rodio::OutputStream::try_default() {
@@ -937,7 +1116,9 @@ impl SoundEngine {
                     haptics_enabled: true,
                     weather_audio_enabled: true,
                     bank,
-                    step_flip: std::sync::atomic::AtomicBool::new(false),
+                    step_flip: AtomicBool::new(false),
+                    muted_atomic,
+                    suspended_atomic,
                     _stream: Some(stream),
                     handle: Some(handle),
                 },
@@ -947,7 +1128,9 @@ impl SoundEngine {
                     haptics_enabled: true,
                     weather_audio_enabled: true,
                     bank,
-                    step_flip: std::sync::atomic::AtomicBool::new(false),
+                    step_flip: AtomicBool::new(false),
+                    muted_atomic,
+                    suspended_atomic,
                     _stream: None,
                     handle: None,
                 },
@@ -955,17 +1138,37 @@ impl SoundEngine {
         }
         #[cfg(target_os = "android")]
         {
+            let android_mixer = android_backend::AndroidAudioMixer::start(
+                Arc::clone(&muted_atomic),
+                Arc::clone(&suspended_atomic),
+            );
             Self {
                 muted: false,
                 volume: 0.85,
                 haptics_enabled: true,
                 weather_audio_enabled: true,
                 bank,
-                step_flip: std::sync::atomic::AtomicBool::new(false),
-                android_mixer: android_backend::AndroidAudioMixer::start(),
+                step_flip: AtomicBool::new(false),
+                muted_atomic,
+                suspended_atomic,
+                android_mixer,
                 android_haptics: None,
             }
         }
+    }
+
+    pub fn sync_mute_state(&self) {
+        let is_silenced = self.muted || self.suspended_atomic.load(Ordering::Relaxed);
+        self.muted_atomic.store(is_silenced, Ordering::Relaxed);
+        #[cfg(target_os = "android")]
+        if is_silenced {
+            self.android_mixer.clear_voices();
+        }
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        self.sync_mute_state();
     }
 
     #[cfg(target_os = "android")]
@@ -979,11 +1182,16 @@ impl SoundEngine {
 
     #[cfg(target_os = "android")]
     pub fn set_suspended(&self, suspended: bool) {
+        self.suspended_atomic.store(suspended, Ordering::Relaxed);
+        self.sync_mute_state();
         self.android_mixer.set_suspended(suspended);
     }
 
     #[cfg(not(target_os = "android"))]
-    pub fn set_suspended(&self, _suspended: bool) {}
+    pub fn set_suspended(&self, suspended: bool) {
+        self.suspended_atomic.store(suspended, Ordering::Relaxed);
+        self.sync_mute_state();
+    }
 
     pub fn trigger_haptic(&self, pattern: HapticPattern) {
         if !self.haptics_enabled {
@@ -1001,7 +1209,8 @@ impl SoundEngine {
         if let Some(hp) = haptic {
             self.trigger_haptic(hp);
         }
-        if self.muted || self.volume <= 0.01 {
+        self.sync_mute_state();
+        if self.muted || self.volume <= 0.01 || self.suspended_atomic.load(Ordering::Relaxed) {
             return;
         }
         let gain = self.volume.clamp(0.0, 1.0);
@@ -1009,9 +1218,13 @@ impl SoundEngine {
 
         #[cfg(not(target_os = "android"))]
         if let Some(handle) = &self.handle {
-            let scaled: Vec<f32> = samples.iter().map(|&s| (s * gain).clamp(-0.95, 0.95)).collect();
-            let buf = rodio::buffer::SamplesBuffer::new(1, SAMPLE_RATE, scaled);
-            let _ = handle.play_raw(buf);
+            let src = ArcSamplesSource::new(
+                Arc::clone(samples),
+                gain,
+                SAMPLE_RATE,
+                Arc::clone(&self.muted_atomic),
+            );
+            let _ = handle.play_raw(src);
         }
 
         #[cfg(target_os = "android")]
@@ -1067,7 +1280,13 @@ impl SoundEngine {
     }
 
     pub fn play_weather_scaled(&self, cue: SoundCue, scale: f32) {
-        if self.muted || !self.weather_audio_enabled || self.volume <= 0.01 || scale <= 0.02 {
+        self.sync_mute_state();
+        if self.muted
+            || !self.weather_audio_enabled
+            || self.volume <= 0.01
+            || scale <= 0.02
+            || self.suspended_atomic.load(Ordering::Relaxed)
+        {
             return;
         }
         let gain = (self.volume * scale).clamp(0.0, 1.0);
@@ -1075,9 +1294,13 @@ impl SoundEngine {
 
         #[cfg(not(target_os = "android"))]
         if let Some(handle) = &self.handle {
-            let scaled: Vec<f32> = samples.iter().map(|&s| (s * gain).clamp(-0.95, 0.95)).collect();
-            let buf = rodio::buffer::SamplesBuffer::new(1, SAMPLE_RATE, scaled);
-            let _ = handle.play_raw(buf);
+            let src = ArcSamplesSource::new(
+                Arc::clone(samples),
+                gain,
+                SAMPLE_RATE,
+                Arc::clone(&self.muted_atomic),
+            );
+            let _ = handle.play_raw(src);
         }
 
         #[cfg(target_os = "android")]
@@ -1208,5 +1431,85 @@ impl SoundEngine {
         if let Some(h) = &self.android_haptics {
             h.share_text(_title, _text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_bank_generates_valid_bounded_pcm_for_all_cues() {
+        let bank = SoundBank::build();
+        let all_cues = [
+            SoundCue::Select,
+            SoundCue::Move,
+            SoundCue::StepA,
+            SoundCue::StepB,
+            SoundCue::Capture,
+            SoundCue::Castle,
+            SoundCue::Check,
+            SoundCue::Promote,
+            SoundCue::Victory,
+            SoundCue::Defeat,
+            SoundCue::LowClock,
+            SoundCue::Premove,
+            SoundCue::Thunder,
+            SoundCue::RainBed,
+            SoundCue::WindBed,
+        ];
+        for cue in all_cues {
+            let samples = bank.samples(cue);
+            assert!(!samples.is_empty(), "SoundCue::{cue:?} should not be empty");
+            let mut peak = 0.0f32;
+            for (i, &s) in samples.iter().enumerate() {
+                assert!(
+                    s.is_finite(),
+                    "SoundCue::{cue:?} sample {i} is non-finite: {s}"
+                );
+                assert!(
+                    s.abs() <= 1.0,
+                    "SoundCue::{cue:?} sample {i} exceeds [-1, 1]: {s}"
+                );
+                peak = peak.max(s.abs());
+            }
+            assert!(
+                peak > 0.01,
+                "SoundCue::{cue:?} appears silent (peak={peak})"
+            );
+        }
+    }
+
+    #[test]
+    fn arc_samples_source_scales_clamps_and_mutes_without_copying() {
+        let pcm = Arc::new(vec![0.5f32, -0.5, 2.0, -2.0, 0.25]);
+        let muted = Arc::new(AtomicBool::new(false));
+        let mut src = ArcSamplesSource::new(Arc::clone(&pcm), 0.5, SAMPLE_RATE, Arc::clone(&muted));
+        assert_eq!(Arc::strong_count(&pcm), 2);
+        #[cfg(not(target_os = "android"))]
+        {
+            use rodio::Source;
+            assert_eq!(src.channels(), 1);
+            assert_eq!(src.sample_rate(), SAMPLE_RATE);
+            assert!(src.total_duration().is_some());
+        }
+        assert!((src.next().unwrap() - 0.25).abs() < 1e-6);
+        assert!((src.next().unwrap() + 0.25).abs() < 1e-6);
+        assert!((src.next().unwrap() - 0.95).abs() < 1e-6); // clamped at +0.95
+        // Flip mute mid-stream -> stops immediately!
+        muted.store(true, Ordering::Relaxed);
+        assert_eq!(src.next(), None);
+    }
+
+    #[test]
+    fn sample_linear_interpolates_without_aliasing_or_oob() {
+        let buf = [0.0f32, 1.0, 0.0, -1.0];
+        assert!((sample_linear(&buf, 0.0) - 0.0).abs() < 1e-6);
+        assert!((sample_linear(&buf, 0.25) - 0.25).abs() < 1e-6);
+        assert!((sample_linear(&buf, 0.5) - 0.5).abs() < 1e-6);
+        assert!((sample_linear(&buf, 1.5) - 0.5).abs() < 1e-6);
+        assert!((sample_linear(&buf, 3.5) + 0.5).abs() < 1e-6);
+        assert_eq!(sample_linear(&buf, 4.0), 0.0);
+        assert_eq!(sample_linear(&buf, -1.0), 0.0);
     }
 }

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::f32::consts::PI;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -20,9 +20,9 @@ use crate::board2d::{
     LICHESS_PALETTES,
 };
 use crate::chess_core::{
-    analyze_full_game, detect_opening_name, format_pgn_full, make_sq, parse_pgn_full, sq_file,
-    sq_name, sq_rank, Board, ChessMove, Color, GameReviewReport, GameStatus, MoveClass, MoveReview,
-    PieceKind, BUILTIN_PUZZLES, CINEMA_GAMES,
+    ai_level_info, analyze_full_game, detect_opening_name, format_pgn_full, lookup_opening_book,
+    make_sq, parse_pgn_full, sq_file, sq_name, sq_rank, Board, ChessMove, Color, GameReviewReport,
+    GameStatus, MoveClass, MoveReview, PieceKind, SearchContext, BUILTIN_PUZZLES, CINEMA_GAMES,
 };
 use crate::geometry::InstanceRaw;
 use crate::lichess::{
@@ -47,6 +47,7 @@ use crate::storage::{
     self, format_utc_timestamp, unix_timestamp_secs, ActiveGameSnapshot, ArchivedGame,
     SavedSettings,
 };
+use crate::uci::UciEngine;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualMode {
@@ -542,6 +543,12 @@ pub struct ChivalryApp {
     initial_board_fen: Option<String>,
 
     // Async AI & Lichess & Audio
+    search_ctx: Arc<Mutex<SearchContext>>,
+    use_uci_engine: bool,
+    uci_engine_path: String,
+    uci_engine_name: String,
+    uci_engine: Arc<Mutex<Option<UciEngine>>>,
+    retry_mistake: Option<(usize, Board, ChessMove, String)>,
     ai_tx: Sender<AiReply>,
     ai_rx: Receiver<AiReply>,
     ai_thinking: bool,
@@ -804,23 +811,23 @@ impl ChivalryApp {
             lichess.verify_token(saved.lichess_token.clone());
         }
         let mut sound = SoundEngine::new();
-        sound.muted = saved.muted;
+        sound.set_muted(saved.muted);
         sound.volume = saved.volume.clamp(0.0, 1.0);
         sound.haptics_enabled = saved.haptics_enabled;
         sound.weather_audio_enabled = saved.weather_audio;
 
         let startup_toast = if has_saved_token {
             format!(
-                "ChivalryChess v8.9 — Reconnecting Lichess ({} Archived Games)",
+                "ChivalryChess v9.0 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "ChivalryChess v8.9 — OAuth2, GM Broadcasts & Cloud Eval ({} Archived)",
+                "ChivalryChess v9.0 — Persistent Engine, Opening Book, UCI Stockfish & Android 15 ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "ChivalryChess v8.9 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
+            "ChivalryChess v9.0 — Persistent Engine, Opening Book, UCI Stockfish & Android 15".to_string()
         };
 
         let now = Instant::now();
@@ -867,7 +874,7 @@ impl ChivalryApp {
             white_name: "Agatha Vanguard".to_string(),
             black_name: "Mason Warlord AI".to_string(),
             white_elo: 1850,
-            black_elo: 1900,
+            black_elo: ai_level_info(ai_depth).1,
             clock_base_sec,
             clock_inc_sec,
             white_time: clock_base_sec,
@@ -1004,6 +1011,12 @@ impl ChivalryApp {
             lichess_user_archive: Vec::new(),
             cloud_eval: None,
             initial_board_fen: None,
+            search_ctx: Arc::new(Mutex::new(SearchContext::new())),
+            use_uci_engine: saved.use_uci_engine,
+            uci_engine_path: saved.uci_engine_path.clone(),
+            uci_engine_name: String::new(),
+            uci_engine: Arc::new(Mutex::new(None)),
+            retry_mistake: None,
             ai_tx,
             ai_rx,
             ai_thinking: false,
@@ -1070,6 +1083,8 @@ impl ChivalryApp {
             weather_mode: self.weather_mode,
             weather_audio: self.sound.weather_audio_enabled,
             ai_depth: self.ai_depth,
+            use_uci_engine: self.use_uci_engine,
+            uci_engine_path: self.uci_engine_path.clone(),
             hd2d_pixel_scale: self.hd2d_pixel_scale,
             board2d_zoom: self.board2d_zoom,
             confirm_moves: self.confirm_moves,
@@ -1297,6 +1312,9 @@ impl ChivalryApp {
     }
 
     fn displayed_board(&self) -> &Board {
+        if let Some((_, ref rboard, _, _)) = self.retry_mistake {
+            return rboard;
+        }
         if let Some(ply) = self.review_ply {
             if ply == 0 {
                 if let Some(first) = self.history.first() {
@@ -1345,6 +1363,7 @@ impl ChivalryApp {
         self.archived_current_game = false;
         self.game_review = None;
         self.review_running = false;
+        self.retry_mistake = None;
         self.board = Board::starting();
         self.initial_board_fen = None;
         self.tv_clock_base = 0.0;
@@ -1639,8 +1658,58 @@ impl ChivalryApp {
         }
         let b = self.displayed_board().clone();
         let tx = self.ai_tx.clone();
+        let use_uci = self.use_uci_engine && !cfg!(target_os = "android");
+        let uci_path = self.uci_engine_path.clone();
+        let uci_arc = Arc::clone(&self.uci_engine);
         thread::spawn(move || {
-            let lines = b.search_multi_pv(4, 3, 600);
+            let mut lines: Vec<(ChessMove, i32, String)> = Vec::new();
+            if use_uci {
+                if let Ok(mut guard) = uci_arc.lock() {
+                    if guard.is_none() {
+                        if let Some(p) = UciEngine::discover_binary(&uci_path) {
+                            if let Ok(eng) = UciEngine::spawn(&p) {
+                                *guard = Some(eng);
+                            }
+                        }
+                    }
+                    if let Some(uci) = guard.as_mut() {
+                        let fen = b.to_fen();
+                        match uci.search_fen(&fen, b.side == Color::White, 20, 3, 650) {
+                            Ok(res) => {
+                                for pv in res.pvs.iter().take(3) {
+                                    let Some(first_uci) = pv.pv_uci.first() else {
+                                        continue;
+                                    };
+                                    let Some(first_mv) = b.parse_uci(first_uci) else {
+                                        continue;
+                                    };
+                                    let mut sim = b.clone();
+                                    let mut san_parts = Vec::with_capacity(4);
+                                    for uci_mv in pv.pv_uci.iter().take(4) {
+                                        let Some(m) = sim.parse_uci(uci_mv) else {
+                                            break;
+                                        };
+                                        san_parts.push(sim.move_to_san(m));
+                                        sim.make_move(m);
+                                    }
+                                    let preview = if san_parts.is_empty() {
+                                        b.move_to_san(first_mv)
+                                    } else {
+                                        san_parts.join(" ")
+                                    };
+                                    lines.push((first_mv, pv.score_cp_white, preview));
+                                }
+                            }
+                            Err(_) => {
+                                *guard = None;
+                            }
+                        }
+                    }
+                }
+            }
+            if lines.is_empty() {
+                lines = b.search_multi_pv(4, 3, 600);
+            }
             let eval_cp = lines.first().map(|x| x.1).unwrap_or_else(|| b.evaluate_cp());
             let _ = tx.send(AiReply {
                 mv: None,
@@ -1714,6 +1783,7 @@ impl ChivalryApp {
                 .find(|&p| p < cur)
                 .unwrap_or(*report.key_moments.last().unwrap())
         };
+        self.retry_mistake = None;
         self.review_ply = if target >= self.history.len() {
             None
         } else {
@@ -1730,25 +1800,74 @@ impl ChivalryApp {
             return;
         }
         let bad_san = self.history[ply - 1].1.clone();
-        let target_board = self.history[ply - 1].0.clone();
-        self.lichess.stop_tv();
-        self.lichess.stop_game_stream();
-        self.online_game_id = None;
-        self.cinema_playing = false;
-        self.game_mode = GameMode::Sandbox;
-        self.history.truncate(ply - 1);
-        self.eval_history.truncate(ply);
-        self.review_ply = None;
-        self.game_review = None;
-        self.board = target_board;
+        let before_board = self.history[ply - 1].0.clone();
+        let Some(best_mv) = self
+            .game_review
+            .as_ref()
+            .and_then(|r| r.moves.get(ply - 1))
+            .map(|mr| mr.best_move)
+        else {
+            self.show_toast("Run Coach Review first to identify the best move!");
+            return;
+        };
+        let status = format!("Find a stronger move than {bad_san}!");
+        self.retry_mistake = Some((ply, before_board.clone(), best_mv, status.clone()));
+        self.review_ply = Some(ply - 1);
+        self.orientation = before_board.side;
+        self.apply_cam_preset(self.cam_preset_idx);
         self.selected_sq = None;
         self.legal_for_selected.clear();
-        self.recompute_captures();
-        self.refresh_opening_and_book();
+        self.hint_move = None;
         self.shadow_dirty = true;
-        self.show_toast(format!(
-            "Retry Mode: Find a stronger move than {bad_san}!"
-        ));
+        self.show_toast(format!("Retry Mode (non-destructive): {status}"));
+    }
+
+    fn evaluate_retry_move(&mut self, mv: ChessMove) {
+        let Some((ply_idx, mut rboard, best_mv, status)) = self.retry_mistake.take() else {
+            return;
+        };
+        if status.starts_with("Spot on!") {
+            self.retry_mistake = Some((ply_idx, rboard, best_mv, status));
+            return;
+        }
+        let tried_san = rboard.move_to_san(mv);
+        self.selected_sq = None;
+        self.legal_for_selected.clear();
+        if mv == best_mv {
+            rboard.make_move(mv);
+            let msg = format!("Spot on! You found {tried_san}!");
+            self.last_move = Some((mv.from, mv.to));
+            self.hint_move = Some(best_mv);
+            self.sound.play_victory();
+            self.trigger_callout(
+                format!("BEST MOVE — {tried_san}!"),
+                egui::Color32::from_rgb(122, 245, 194),
+            );
+            self.show_toast(msg.clone());
+            self.retry_mistake = Some((ply_idx, rboard, best_mv, msg));
+            self.shadow_dirty = true;
+        } else {
+            let msg = format!(
+                "You tried {tried_san} — best was stronger. Try again or tap Reveal!"
+            );
+            self.sound.play_select();
+            self.show_toast(msg.clone());
+            self.retry_mistake = Some((ply_idx, rboard, best_mv, msg));
+        }
+    }
+
+    fn next_retry_mistake(&mut self) {
+        let cur_ply = self.retry_mistake.as_ref().map(|x| x.0).unwrap_or(0);
+        let next_ply = self.game_review.as_ref().and_then(|r| {
+            r.key_moments
+                .iter()
+                .copied()
+                .find(|&p| p > cur_ply)
+                .or_else(|| r.key_moments.first().copied())
+        });
+        if let Some(p) = next_ply {
+            self.retry_reviewed_mistake(p);
+        }
     }
 
     fn next_vision_target(&mut self) {
@@ -2342,8 +2461,28 @@ impl ChivalryApp {
         if self.ai_thinking {
             return;
         }
-        self.ai_thinking = true;
         let b = self.board.clone();
+        // Fast embedded opening book lookup for built-in engine moves (varied per match/ply!)
+        if !is_hint && !self.use_uci_engine {
+            let seed = unix_timestamp_secs()
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                ^ (self.history.len() as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+                ^ b.zobrist_hash();
+            if let Some(book_mv) = lookup_opening_book(&b, seed) {
+                let mut after = b.clone();
+                after.make_move(book_mv);
+                self.ai_thinking = true;
+                let _ = self.ai_tx.send(AiReply {
+                    mv: Some(book_mv),
+                    eval_cp: after.evaluate_cp(),
+                    is_hint: false,
+                    is_multi_pv: false,
+                    multi_pv: Vec::new(),
+                });
+                return;
+            }
+        }
+        self.ai_thinking = true;
         let hashes = self.position_hashes();
         let depth = if is_hint { 5 } else { self.ai_depth.clamp(1, 6) };
         let time_ms = if is_hint {
@@ -2359,8 +2498,56 @@ impl ChivalryApp {
             }
         };
         let tx = self.ai_tx.clone();
+        let search_ctx = Arc::clone(&self.search_ctx);
+        let use_uci = self.use_uci_engine && !cfg!(target_os = "android");
+        let uci_path = self.uci_engine_path.clone();
+        let uci_arc = Arc::clone(&self.uci_engine);
         thread::spawn(move || {
-            let res = b.search_best_move_with_history(&hashes, depth, time_ms);
+            let mut uci_res: Option<(ChessMove, i32)> = None;
+            if use_uci {
+                let skill = if is_hint {
+                    20
+                } else {
+                    match depth {
+                        1 => 2,
+                        2 => 6,
+                        3 => 10,
+                        4 => 14,
+                        5 => 18,
+                        _ => 20,
+                    }
+                };
+                if let Ok(mut guard) = uci_arc.lock() {
+                    if guard.is_none() {
+                        if let Some(p) = UciEngine::discover_binary(&uci_path) {
+                            if let Ok(eng) = UciEngine::spawn(&p) {
+                                *guard = Some(eng);
+                            }
+                        }
+                    }
+                    if let Some(uci) = guard.as_mut() {
+                        let fen = b.to_fen();
+                        match uci.search_fen(&fen, b.side == Color::White, skill, 1, time_ms) {
+                            Ok(res) => {
+                                if let Some(bm_uci) = res.best_move_uci.as_deref() {
+                                    if let Some(mv) = b.parse_uci(bm_uci) {
+                                        uci_res = Some((mv, res.score_cp_white));
+                                    }
+                                }
+                            }
+                            Err(_) => {
+                                *guard = None;
+                            }
+                        }
+                    }
+                }
+            }
+            let res = uci_res.or_else(|| {
+                search_ctx
+                    .lock()
+                    .ok()
+                    .and_then(|mut ctx| ctx.search_best_move_with_history(&b, &hashes, depth, time_ms))
+            });
             let (mv, eval_cp) = match res {
                 Some((m, e)) => (Some(m), e),
                 None => (None, b.evaluate_cp()),
@@ -2440,8 +2627,12 @@ impl ChivalryApp {
                 self.board = parsed.final_board;
                 self.history = parsed.moves;
                 self.review_ply = None;
+                self.retry_mistake = None;
                 self.game_review = None;
                 self.review_running = false;
+                if let Ok(mut ctx) = self.search_ctx.lock() {
+                    ctx.clear_for_new_game();
+                }
                 self.redo_stack.clear();
                 self.move_anims.clear();
                 self.knockbacks.clear();
@@ -2510,6 +2701,15 @@ impl ChivalryApp {
         self.initial_board_fen = None;
         self.tv_clock_base = 0.0;
         self.cloud_eval = None;
+        self.retry_mistake = None;
+        if let Ok(mut ctx) = self.search_ctx.lock() {
+            ctx.clear_for_new_game();
+        }
+        if let Ok(mut guard) = self.uci_engine.lock() {
+            if let Some(uci) = guard.as_mut() {
+                uci.new_game();
+            }
+        }
         storage::clear_active_game(&self.data_dir);
         self.history.clear();
         self.review_ply = None;
@@ -2545,9 +2745,27 @@ impl ChivalryApp {
 
         match mode {
             GameMode::VsAi => {
-                self.white_name = if as_color == Color::White { "Agatha Vanguard" } else { "Agatha AI" }.into();
-                self.black_name = if as_color == Color::Black { "Mason Warlord" } else { "Mason Warlord AI" }.into();
-                self.show_toast("New Match vs Native Rust AI");
+                let (ai_title, ai_elo) = ai_level_info(self.ai_depth);
+                self.white_name = if as_color == Color::White {
+                    "Agatha Vanguard".into()
+                } else {
+                    format!("Agatha {ai_title}")
+                };
+                self.black_name = if as_color == Color::Black {
+                    "Mason Warlord".into()
+                } else {
+                    format!("Mason {ai_title}")
+                };
+                if as_color == Color::White {
+                    self.black_elo = ai_elo;
+                } else {
+                    self.white_elo = ai_elo;
+                }
+                if self.use_uci_engine && !cfg!(target_os = "android") && !self.uci_engine_name.is_empty() {
+                    self.show_toast(format!("New Match vs {} (Lvl {})", self.uci_engine_name, self.ai_depth));
+                } else {
+                    self.show_toast(format!("New Match vs {ai_title} ({ai_elo} Elo)"));
+                }
                 if as_color == Color::Black {
                     self.trigger_ai_search(false);
                 }
@@ -2593,6 +2811,10 @@ impl ChivalryApp {
     }
 
     fn load_next_puzzle(&mut self) {
+        self.retry_mistake = None;
+        if let Ok(mut ctx) = self.search_ctx.lock() {
+            ctx.clear_for_new_game();
+        }
         let p = &BUILTIN_PUZZLES[self.puzzle_idx % BUILTIN_PUZZLES.len()];
         self.puzzle_idx = self.puzzle_idx.wrapping_add(1);
         if let Some(b) = Board::from_fen(p.fen) {
@@ -2681,6 +2903,7 @@ impl ChivalryApp {
         let max_ply = self.history.len();
         let cur = self.review_ply.unwrap_or(max_ply) as i32;
         let next = (cur + delta).clamp(0, max_ply as i32) as usize;
+        self.retry_mistake = None;
         self.review_ply = if next >= max_ply { None } else { Some(next) };
         self.selected_sq = None;
         self.legal_for_selected.clear();
@@ -2688,6 +2911,14 @@ impl ChivalryApp {
     }
 
     fn can_pick_piece(&self, sq: u8) -> bool {
+        if let Some((_, ref rboard, _, ref status)) = self.retry_mistake {
+            if status.starts_with("Spot on!") || self.pending_promo.is_some() {
+                return false;
+            }
+            return rboard.squares[sq as usize]
+                .map(|p| p.color == rboard.side)
+                .unwrap_or(false);
+        }
         if self.is_reviewing()
             || self.game_mode == GameMode::LichessTv
             || self.game_mode == GameMode::Cinema
@@ -2740,6 +2971,37 @@ impl ChivalryApp {
                     sq_name(sq),
                     sq_name(self.vision_target).to_uppercase()
                 ));
+            }
+            return;
+        }
+
+        if let Some((_, ref rboard, _, ref status)) = self.retry_mistake {
+            if status.starts_with("Spot on!") || self.pending_promo.is_some() {
+                return;
+            }
+            if let Some(sel) = self.selected_sq {
+                let matching: Vec<ChessMove> = self
+                    .legal_for_selected
+                    .iter()
+                    .copied()
+                    .filter(|m| m.to == sq)
+                    .collect();
+                if !matching.is_empty() {
+                    if matching.len() > 1 && matching[0].promotion.is_some() {
+                        self.pending_promo = Some((sel, sq));
+                    } else {
+                        self.evaluate_retry_move(matching[0]);
+                    }
+                    return;
+                }
+            }
+            if self.can_pick_piece(sq) {
+                self.selected_sq = Some(sq);
+                self.legal_for_selected = rboard.legal_moves_from(sq);
+                self.sound.play_select();
+            } else {
+                self.selected_sq = None;
+                self.legal_for_selected.clear();
             }
             return;
         }
@@ -3407,6 +3669,10 @@ impl ChivalryApp {
                         self.game_review = None;
                         self.review_running = false;
                         self.review_ply = None;
+                        self.retry_mistake = None;
+                        if let Ok(mut ctx) = self.search_ctx.lock() {
+                            ctx.clear_for_new_game();
+                        }
                         self.player_color = self.board.side;
                         self.orientation = self.board.side;
                         self.apply_cam_preset(self.cam_preset_idx);
@@ -5092,6 +5358,7 @@ impl ChivalryApp {
             let dismissed = self.confirm_action.take().is_some()
                 || self.pending_promo.take().is_some()
                 || self.pending_confirm.take().is_some()
+                || self.retry_mistake.take().is_some()
                 || std::mem::take(&mut self.show_cmd_palette)
                 || std::mem::take(&mut self.show_settings)
                 || std::mem::take(&mut self.show_lobby)
@@ -5205,7 +5472,7 @@ impl ChivalryApp {
                     Board2DAction::DragStart(sq) => {
                         if self.can_pick_piece(sq) {
                             self.selected_sq = Some(sq);
-                            self.legal_for_selected = self.board.legal_moves_from(sq);
+                            self.legal_for_selected = self.displayed_board().legal_moves_from(sq);
                             self.dragging_sq = Some(sq);
                             self.sound.play_select();
                         }
@@ -5855,14 +6122,55 @@ impl ChivalryApp {
             self.game_mode,
             GameMode::LichessTv | GameMode::Puzzle | GameMode::Cinema | GameMode::Sandbox | GameMode::Vision
         ) || self.premove.is_some()
-            || self.pending_confirm.is_some();
+            || self.pending_confirm.is_some()
+            || self.retry_mistake.is_some();
         if has_context {
             let ctx_y = if compact { top_safe + 138.0 } else { top_safe + 50.0 };
             let r = egui::Area::new(egui::Id::new("context_strip"))
                 .anchor(egui::Align2::CENTER_TOP, [0.0, ctx_y])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if let Some((ply_idx, rboard, best_mv, status)) = self.retry_mistake.clone() {
+                                let solved = status.starts_with("Spot on!");
+                                ui.label(
+                                    egui::RichText::new(format!("RETRY PLY {ply_idx}: {status}"))
+                                        .strong()
+                                        .size(12.0)
+                                        .color(if solved {
+                                            egui::Color32::from_rgb(122, 245, 194)
+                                        } else {
+                                            egui::Color32::from_rgb(255, 224, 128)
+                                        }),
+                                );
+                                if !solved && ui.small_button("Reveal Best").clicked() {
+                                    let best_san = rboard.move_to_san(best_mv);
+                                    self.hint_move = Some(best_mv);
+                                    self.retry_mistake = Some((
+                                        ply_idx,
+                                        rboard,
+                                        best_mv,
+                                        format!("Best move: {best_san} — play it on the board!"),
+                                    ));
+                                    self.show_toast(format!("Best move was {best_san}"));
+                                }
+                                if self
+                                    .game_review
+                                    .as_ref()
+                                    .is_some_and(|r| !r.key_moments.is_empty())
+                                    && ui.small_button("Next Mistake").clicked()
+                                {
+                                    self.next_retry_mistake();
+                                }
+                                if ui.small_button("Exit Retry").clicked() {
+                                    self.retry_mistake = None;
+                                    self.hint_move = None;
+                                    self.selected_sq = None;
+                                    self.legal_for_selected.clear();
+                                    self.shadow_dirty = true;
+                                }
+                                return;
+                            }
                             if let Some(cmv) = self.pending_confirm {
                                 let san = self.board.move_to_san(cmv);
                                 ui.label(
@@ -6772,7 +7080,8 @@ impl ChivalryApp {
                                 .selectable_label(!self.sound.muted, if self.sound.muted { "Muted" } else { "Audio" })
                                 .clicked()
                             {
-                                self.sound.muted = !self.sound.muted;
+                                let next_m = !self.sound.muted;
+                                self.sound.set_muted(next_m);
                             }
                             if ui.button("Cmd").clicked() {
                                 self.show_cmd_palette = true;
@@ -8024,23 +8333,85 @@ impl ChivalryApp {
                                         });
 
                                         ui_settings_card(ui, card_w, "NATIVE RUST GRANDMASTER ENGINE", |ui| {
-                                            let ranks = [
-                                                (1u8, "Squire · 1100"),
-                                                (2, "Vanguard · 1400"),
-                                                (3, "Knight · 1750"),
-                                                (4, "Marshal · 2050"),
-                                                (5, "Grandmaster · 2300"),
-                                                (6, "Legend · 2550"),
-                                            ];
-                                            for row in ranks.chunks(2) {
+                                            for row in [1u8, 2, 3, 4, 5, 6].chunks(2) {
                                                 ui.columns(2, |cols| {
-                                                    for (ci, &(d, lbl)) in row.iter().enumerate() {
-                                                        if ui_option_pill(&mut cols[ci], self.ai_depth == d, lbl) {
+                                                    for (ci, &d) in row.iter().enumerate() {
+                                                        let (name, elo) = ai_level_info(d);
+                                                        let lbl = format!("{name} · {elo}");
+                                                        if ui_option_pill(&mut cols[ci], self.ai_depth == d, &lbl) {
                                                             self.ai_depth = d;
+                                                            if self.game_mode == GameMode::VsAi {
+                                                                if self.player_color == Color::White {
+                                                                    self.black_elo = elo;
+                                                                } else {
+                                                                    self.white_elo = elo;
+                                                                }
+                                                            }
+                                                            self.flush_settings_if_dirty(false);
                                                         }
                                                     }
                                                 });
                                                 ui.add_space(4.0);
+                                            }
+                                        });
+
+                                        #[cfg(not(target_os = "android"))]
+                                        ui_settings_card(ui, card_w, "EXTERNAL UCI ENGINE (STOCKFISH)", |ui| {
+                                            if ui_modern_toggle(
+                                                ui,
+                                                &mut self.use_uci_engine,
+                                                "Use External UCI Stockfish",
+                                                "Routes offline AI & Multi-PV through a local UCI binary",
+                                            ) {
+                                                self.flush_settings_if_dirty(false);
+                                            }
+                                            ui.add_space(6.0);
+                                            ui.horizontal(|ui| {
+                                                ui.add(
+                                                    egui::TextEdit::singleline(&mut self.uci_engine_path)
+                                                        .desired_width((card_w - 130.0).max(120.0))
+                                                        .hint_text("Auto-detect stockfish in PATH or enter full path..."),
+                                                );
+                                                if ui.button("Detect / Test").clicked() {
+                                                    if let Some(path) = UciEngine::discover_binary(&self.uci_engine_path) {
+                                                        match UciEngine::spawn(&path) {
+                                                            Ok(eng) => {
+                                                                let ename = eng.engine_name().to_string();
+                                                                self.uci_engine_name = ename.clone();
+                                                                if self.uci_engine_path.trim().is_empty() {
+                                                                    self.uci_engine_path = path.display().to_string();
+                                                                }
+                                                                if let Ok(mut slot) = self.uci_engine.lock() {
+                                                                    *slot = Some(eng);
+                                                                }
+                                                                self.flush_settings_if_dirty(false);
+                                                                self.show_toast(format!("UCI Engine Connected: {ename}"));
+                                                            }
+                                                            Err(err) => {
+                                                                self.uci_engine_name.clear();
+                                                                self.show_toast(format!("UCI Error: {err}"));
+                                                            }
+                                                        }
+                                                    } else {
+                                                        self.uci_engine_name.clear();
+                                                        self.show_toast("Stockfish binary not found in PATH or custom path.");
+                                                    }
+                                                }
+                                            });
+                                            ui.add_space(4.0);
+                                            if !self.uci_engine_name.is_empty() {
+                                                ui.label(
+                                                    egui::RichText::new(format!("Active: {}", self.uci_engine_name))
+                                                        .monospace()
+                                                        .size(10.5)
+                                                        .color(egui::Color32::from_rgb(122, 245, 194)),
+                                                );
+                                            } else {
+                                                ui.label(
+                                                    egui::RichText::new("Fallback: built-in Rust engine + opening book if Stockfish is absent")
+                                                        .size(10.2)
+                                                        .color(egui::Color32::from_rgb(156, 170, 196)),
+                                                );
                                             }
                                         });
 
@@ -8078,7 +8449,7 @@ impl ChivalryApp {
                                                 "Synthesized Audio  [M]",
                                                 "48kHz steel clashes, marches & fanfares",
                                             ) {
-                                                self.sound.muted = !sound_on;
+                                                self.sound.set_muted(!sound_on);
                                             }
                                             ui.add_space(6.0);
                                             ui_modern_toggle(
@@ -8972,12 +9343,16 @@ impl ChivalryApp {
                                     )
                                     .clicked()
                                 {
-                                    let chosen = self.board.legal_moves().into_iter().find(|m| {
+                                    let chosen = self.displayed_board().legal_moves().into_iter().find(|m| {
                                         m.from == from && m.to == to && m.promotion == Some(pk)
                                     });
                                     self.pending_promo = None;
                                     if let Some(mv) = chosen {
-                                        self.execute_move(mv, false);
+                                        if self.retry_mistake.is_some() {
+                                            self.evaluate_retry_move(mv);
+                                        } else {
+                                            self.execute_move(mv, false);
+                                        }
                                     }
                                 }
                             }
@@ -9345,7 +9720,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("ChivalryChess v8.9 — 3D, HD-2D & Tournament Lichess War-Table")
+            .with_title("ChivalryChess v9.0 — Persistent Engine, Opening Book, UCI Stockfish & Android 15")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -9496,7 +9871,7 @@ impl ApplicationHandler for ChivalryApp {
                             if self.can_pick_piece(sq) {
                                 self.drag_started_on_selected = self.selected_sq == Some(sq);
                                 self.selected_sq = Some(sq);
-                                self.legal_for_selected = self.board.legal_moves_from(sq);
+                                self.legal_for_selected = self.displayed_board().legal_moves_from(sq);
                                 self.dragging_sq = Some(sq);
                                 self.drag_world_pos = hit + Vec3::Y * 0.72;
                                 self.sound.play_select();
@@ -9563,7 +9938,7 @@ impl ApplicationHandler for ChivalryApp {
                             if self.can_pick_piece(sq) {
                                 self.drag_started_on_selected = self.selected_sq == Some(sq);
                                 self.selected_sq = Some(sq);
-                                self.legal_for_selected = self.board.legal_moves_from(sq);
+                                self.legal_for_selected = self.displayed_board().legal_moves_from(sq);
                                 self.dragging_sq = Some(sq);
                                 self.drag_world_pos = hit + Vec3::Y * 0.78;
                                 self.sound.play_select();
@@ -9668,6 +10043,7 @@ impl ApplicationHandler for ChivalryApp {
                         self.confirm_action = None;
                         self.pending_promo = None;
                         self.pending_confirm = None;
+                        self.retry_mistake = None;
                         return;
                     }
                     if self.egui_ctx.wants_keyboard_input() {
@@ -9733,7 +10109,10 @@ impl ApplicationHandler for ChivalryApp {
                         KeyCode::KeyH => self.trigger_ai_search(true),
                         KeyCode::KeyR => self.apply_cam_preset(0),
                         KeyCode::KeyL => self.cam_locked = !self.cam_locked,
-                        KeyCode::KeyM => self.sound.muted = !self.sound.muted,
+                        KeyCode::KeyM => {
+                            let next_m = !self.sound.muted;
+                            self.sound.set_muted(next_m);
+                        }
                         KeyCode::KeyZ => self.zen_mode = !self.zen_mode,
                         KeyCode::Tab => self.show_ledger = !self.show_ledger,
                         KeyCode::ArrowLeft => self.scrub_history(-1),

@@ -15,6 +15,10 @@ pub struct SavedSettings {
     pub weather_mode: u8,     // 0 = Dynamic Battle, 1 = Clear, 2 = Mist, 3 = Rain, 4 = Storm, 5 = Snow
     pub weather_audio: bool,
     pub ai_depth: u8,
+    #[serde(default)]
+    pub use_uci_engine: bool,
+    #[serde(default)]
+    pub uci_engine_path: String,
     pub hd2d_pixel_scale: f32,
     pub board2d_zoom: f32,
     pub confirm_moves: bool,
@@ -48,6 +52,8 @@ impl Default for SavedSettings {
             weather_mode: 0,
             weather_audio: true,
             ai_depth: 3,
+            use_uci_engine: false,
+            uci_engine_path: String::new(),
             hd2d_pixel_scale: 3.4,
             board2d_zoom: 1.0,
             confirm_moves: false,

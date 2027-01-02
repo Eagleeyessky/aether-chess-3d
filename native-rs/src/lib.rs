@@ -9,6 +9,7 @@ pub mod pixel_art;
 pub mod renderer;
 pub mod shaders;
 pub mod storage;
+pub mod uci;
 
 use app::ChivalryApp;
 

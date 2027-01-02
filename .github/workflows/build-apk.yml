@@ -1,4 +1,4 @@
-name: Build Pure Native Chivalry Chess (Android Vulkan APK + Windows DX12/Vulkan EXE)
+name: Build Pure Native Chivalry Chess (Android Vulkan APK/AAB + Windows DX12/Vulkan EXE)
 
 on:
   push:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-android-native:
-    name: Compile Pure Native Rust Vulkan Android 13+ APK (Zero WebView!)
+    name: Compile Pure Native Rust Vulkan Android 15+ APK & AAB (Zero WebView!)
     runs-on: ubuntu-latest
 
     steps:
@@ -23,10 +23,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Rust + Android ARM64 Target
+      - name: Setup Rust + Android ARM64 & x86_64 Targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
 
       - name: Cache Rust Android Cargo Registry & Build Artifacts
         uses: actions/cache@v4
@@ -39,43 +39,70 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-native-android-
 
-      - name: Locate Preinstalled Android NDK
+      - name: Locate Preinstalled Android NDK (Prefer r27+ for 16 KB Page Alignment)
         run: |
-          NDK_DIR=$(ls -d "$ANDROID_SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n 1)
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          NDK_DIR=$(ls -d "$SDK/ndk/"27.* "$SDK/ndk/"28.* 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$NDK_DIR" ]; then
+            NDK_DIR=$(ls -d "$SDK/ndk/"* 2>/dev/null | sort -V | tail -n 1 || true)
+          fi
           if [ -z "$NDK_DIR" ]; then
             yes | sdkmanager --licenses >/dev/null 2>&1 || true
-            sdkmanager "ndk;26.3.11579264"
-            NDK_DIR="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+            sdkmanager "ndk;27.2.12479018"
+            NDK_DIR="$SDK/ndk/27.2.12479018"
           fi
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
           echo "Using NDK: $NDK_DIR"
 
-      - name: Compile Pure Native Rust ARM64 Vulkan Library (libchivalry_chess.so)
+      - name: Compile Pure Native Rust ARM64 & x86_64 Vulkan Libraries (16 KB Aligned)
         run: |
           TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export PATH="$TOOLCHAIN:$PATH"
+
           export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang"
           export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android26-clang++"
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
-          set +e
-          cargo build --manifest-path native-rs/Cargo.toml --target aarch64-linux-android --release --lib --message-format=short 2>&1 | tee /tmp/android-build.log
-          RC=${PIPESTATUS[0]}
-          set -e
-          if [ "$RC" -ne 0 ]; then
-            ERRS=$(grep -E "error(\[E[0-9]+\])?:" /tmp/android-build.log | head -n 9)
-            if [ -n "$ERRS" ]; then
-              printf "%s\n" "$ERRS" | while IFS= read -r line; do echo "::error::$line"; done
-            else
-              tail -n 9 /tmp/android-build.log | while IFS= read -r line; do echo "::error::$line"; done
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+
+          export CC_x86_64_linux_android="$TOOLCHAIN/x86_64-linux-android26-clang"
+          export CXX_x86_64_linux_android="$TOOLCHAIN/x86_64-linux-android26-clang++"
+          export AR_x86_64_linux_android="$TOOLCHAIN/llvm-ar"
+          export RANLIB_x86_64_linux_android="$TOOLCHAIN/llvm-ranlib"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$TOOLCHAIN/x86_64-linux-android26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_AR="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
+
+          build_android_abi() {
+            local TARGET="$1"
+            local ABI="$2"
+            local LOG="/tmp/android-build-${ABI}.log"
+            echo "=== Building ${TARGET} (${ABI}) with 16 KB ELF page alignment ==="
+            set +e
+            cargo build --manifest-path native-rs/Cargo.toml --target "$TARGET" --release --lib --message-format=short 2>&1 | tee "$LOG"
+            local RC=${PIPESTATUS[0]}
+            set -e
+            if [ "$RC" -ne 0 ]; then
+              ERRS=$(grep -E "error(\[E[0-9]+\])?:" "$LOG" | head -n 9)
+              if [ -n "$ERRS" ]; then
+                printf "%s\n" "$ERRS" | while IFS= read -r line; do echo "::error::$line"; done
+              else
+                tail -n 9 "$LOG" | while IFS= read -r line; do echo "::error::$line"; done
+              fi
+              exit "$RC"
             fi
-            exit "$RC"
-          fi
-          mkdir -p android-native/app/src/main/jniLibs/arm64-v8a
-          cp native-rs/target/aarch64-linux-android/release/libchivalry_chess.so android-native/app/src/main/jniLibs/arm64-v8a/libchivalry_chess.so
-          ls -lh android-native/app/src/main/jniLibs/arm64-v8a/
+            mkdir -p "android-native/app/src/main/jniLibs/${ABI}"
+            cp "native-rs/target/${TARGET}/release/libchivalry_chess.so" "android-native/app/src/main/jniLibs/${ABI}/libchivalry_chess.so"
+            ls -lh "android-native/app/src/main/jniLibs/${ABI}/"
+            if command -v llvm-readelf >/dev/null 2>&1; then
+              llvm-readelf -l "android-native/app/src/main/jniLibs/${ABI}/libchivalry_chess.so" | grep -E "LOAD|Align" | head -n 8 || true
+            fi
+          }
+
+          build_android_abi "aarch64-linux-android" "arm64-v8a"
+          build_android_abi "x86_64-linux-android" "x86_64"
 
       - name: Stage Bespoke Chivalry Chess Launcher Icons
         run: |
@@ -87,14 +114,14 @@ jobs:
             cp "icons/${f}" "android-native/app/src/main/res/mipmap-${d}/ic_launcher_round.png"
           done
 
-      - name: Build Pure Native Android APK (Gradle 8.6)
+      - name: Build Pure Native Android APK & AAB (Gradle 8.6, API 35)
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
-            if [ ! -d "$SDK/platforms/android-34" ]; then
-              "$SDKMGR" "platforms;android-34" "build-tools;34.0.0" >/dev/null
+            if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+              "$SDKMGR" "platforms;android-35" "build-tools;35.0.0" >/dev/null
             fi
           fi
           curl -fsSL -o /tmp/gradle-8.6-bin.zip https://services.gradle.org/distributions/gradle-8.6-bin.zip
@@ -102,7 +129,7 @@ jobs:
           unzip -q /tmp/gradle-8.6-bin.zip -d /tmp/gradle86
           cd android-native
           set +e
-          /tmp/gradle86/gradle-8.6/bin/gradle assembleRelease --no-daemon 2>&1 | tee /tmp/gradle-build.log
+          /tmp/gradle86/gradle-8.6/bin/gradle assembleRelease bundleRelease --no-daemon 2>&1 | tee /tmp/gradle-build.log
           RC=${PIPESTATUS[0]}
           set -e
           if [ "$RC" -ne 0 ]; then
@@ -110,50 +137,93 @@ jobs:
             exit "$RC"
           fi
           ls -lh app/build/outputs/apk/release/
+          ls -lh app/build/outputs/bundle/release/
 
-      - name: Zipalign & Sign Release APK (v1 + v2 + v3 Persistent Keystore)
+      - name: Zipalign & Sign Release APK + AAB (16 KB Aligned, v1 + v2 + v3 Persistent Keystore)
         env:
           CHIVALRYCHESS_KEYSTORE_B64: ${{ secrets.CHIVALRYCHESS_KEYSTORE_B64 || secrets.CROWNBREAKER_KEYSTORE_B64 }}
+          CHIVALRYCHESS_KEYSTORE_PASS: ${{ secrets.CHIVALRYCHESS_KEYSTORE_PASS }}
+          CHIVALRYCHESS_KEY_PASS: ${{ secrets.CHIVALRYCHESS_KEY_PASS }}
+          CHIVALRYCHESS_KEY_ALIAS: ${{ secrets.CHIVALRYCHESS_KEY_ALIAS }}
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          BUILD_TOOLS=$(ls -d "$SDK/build-tools/"* | sort -V | tail -n 1)
+          if [ -d "$SDK/build-tools/35.0.0" ]; then
+            BUILD_TOOLS="$SDK/build-tools/35.0.0"
+          else
+            BUILD_TOOLS=$(ls -d "$SDK/build-tools/"* | sort -V | tail -n 1)
+          fi
           RAW_APK=$(find android-native/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          RAW_AAB=$(find android-native/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
           echo "Found release APK: $RAW_APK (using build-tools: $BUILD_TOOLS)"
+          echo "Found release AAB: $RAW_AAB"
           if [ -z "$RAW_APK" ]; then
             echo "::error::No release APK found in android-native/app/build/outputs/apk/release"
             exit 1
           fi
+          if [ -z "$RAW_AAB" ]; then
+            echo "::error::No release AAB found in android-native/app/build/outputs/bundle/release"
+            exit 1
+          fi
+
+          if [ -n "$CHIVALRYCHESS_KEYSTORE_PASS" ]; then
+            KS_PASS="$CHIVALRYCHESS_KEYSTORE_PASS"
+          else
+            KS_PASS="crownbreaker2026"
+            echo "::warning::CHIVALRYCHESS_KEYSTORE_PASS secret is not set; using legacy fallback password. Rotate anytime via GitHub Secrets (CHIVALRYCHESS_KEYSTORE_PASS / CHIVALRYCHESS_KEY_PASS / CHIVALRYCHESS_KEY_ALIAS)."
+          fi
+          KEY_PASS="${CHIVALRYCHESS_KEY_PASS:-$KS_PASS}"
+          export KS_PASS KEY_PASS
 
           if [ -n "$CHIVALRYCHESS_KEYSTORE_B64" ]; then
             echo "Using persistent ChivalryChess release keystore from GitHub Secrets (in-place updates enabled!)"
             printf "%s" "$CHIVALRYCHESS_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > chivalrychess-release.p12
             KS_FILE="chivalrychess-release.p12"
             KS_TYPE="PKCS12"
-            keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass crownbreaker2026 | head -n 12
+            keytool -list -keystore "$KS_FILE" -storetype "$KS_TYPE" -storepass:env KS_PASS | head -n 12
           else
             echo "No CHIVALRYCHESS_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
             keytool -genkeypair -v \
               -keystore chivalrychess-release.jks \
-              -alias chivalrychess \
+              -alias "${CHIVALRYCHESS_KEY_ALIAS:-chivalrychess}" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -storepass crownbreaker2026 \
-              -keypass crownbreaker2026 \
+              -storepass:env KS_PASS \
+              -keypass:env KEY_PASS \
               -dname "CN=ChivalryChess, OU=Studio, O=ChivalryChess, L=Earth, S=Web, C=US"
             KS_FILE="chivalrychess-release.jks"
             KS_TYPE="JKS"
           fi
 
+          if [ -n "$CHIVALRYCHESS_KEY_ALIAS" ]; then
+            KEY_ALIAS="$CHIVALRYCHESS_KEY_ALIAS"
+          else
+            KEY_ALIAS=$(keytool -list -keystore "$KS_FILE" -storetype "$KS_TYPE" -storepass:env KS_PASS \
+              | awk -F',' '/PrivateKeyEntry|keyEntry/{gsub(/^[ \t]+|[ \t]+$/, "", $1); print $1; exit}')
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Could not determine keystore key alias; set CHIVALRYCHESS_KEY_ALIAS secret."
+            exit 1
+          fi
+          echo "Using signing key alias: $KEY_ALIAS"
+
           ALIGNED="android-native/app/build/outputs/apk/release/chivalry-aligned.apk"
           SIGNED="android-native/app/build/outputs/apk/release/ChivalryChess-release.apk"
+          SIGNED_AAB="android-native/app/build/outputs/bundle/release/ChivalryChess-release.aab"
 
-          "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" "$ALIGNED"
+          if "$BUILD_TOOLS/zipalign" -P 16 -f -v 4 "$RAW_APK" "$ALIGNED"; then
+            echo "Aligned APK with 16 KB shared-library page alignment (-P 16)"
+          else
+            echo "::warning::zipalign -P 16 not supported by $BUILD_TOOLS; falling back to -p"
+            "$BUILD_TOOLS/zipalign" -p -f -v 4 "$RAW_APK" "$ALIGNED"
+          fi
+
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$KS_FILE" \
             --ks-type "$KS_TYPE" \
-            --ks-pass pass:crownbreaker2026 \
-            --key-pass pass:crownbreaker2026 \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KS_PASS \
+            --key-pass env:KEY_PASS \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -162,11 +232,30 @@ jobs:
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$SIGNED"
           ls -lh "$SIGNED"
 
+          jarsigner \
+            -digestalg SHA-256 \
+            -keystore "$KS_FILE" \
+            -storetype "$KS_TYPE" \
+            -storepass:env KS_PASS \
+            -keypass:env KEY_PASS \
+            -signedjar "$SIGNED_AAB" \
+            "$RAW_AAB" \
+            "$KEY_ALIAS"
+          jarsigner -verify "$SIGNED_AAB"
+          ls -lh "$SIGNED_AAB"
+
       - name: Upload Pure Native Android APK
         uses: actions/upload-artifact@v4
         with:
           name: ChivalryChess-Android-Native-APK
           path: android-native/app/build/outputs/apk/release/ChivalryChess-release.apk
+          retention-days: 30
+
+      - name: Upload Pure Native Android Google Play AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChivalryChess-Android-Native-AAB
+          path: android-native/app/build/outputs/bundle/release/ChivalryChess-release.aab
           retention-days: 30
 
   build-pc-native:
@@ -191,7 +280,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-native-pc-
 
-      - name: Run Rust Unit Tests (perft, FIDE Rules, PGN, Storage, Puzzles & CCW Geometry)
+      - name: Run Rust Unit Tests (perft, FIDE Rules, PGN, Opening Book, UCI Parser, Audio Synth, Storage, Puzzles & CCW Geometry)
         shell: pwsh
         run: |
           cargo test --manifest-path native-rs/Cargo.toml --lib --release -- --nocapture
@@ -223,29 +312,29 @@ jobs:
           retention-days: 30
 
   publish-release:
-    name: Publish Unified Pure-Native Release (Android Vulkan APK + Windows DX12 EXE)
+    name: Publish Unified Pure-Native Release (Android APK/AAB + Windows DX12 EXE)
     runs-on: ubuntu-latest
     needs: [ build-android-native, build-pc-native ]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Native APK & Native Windows EXE Artifacts
+      - name: Download Native APK, AAB & Native Windows EXE Artifacts
         uses: actions/download-artifact@v4
         with:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.9.0
+      - name: Publish GitHub Release v9.0.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.9.0"
+          TAG="v9.0.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
+            gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-release.aab release-assets/ChivalryChess-PC-Native.exe --clobber
           else
-            gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRYCHESS ${TAG} — NATIVE OAUTH2 PKCE, GM BROADCASTS, CLOUD EVAL & CRASH RECOVERY" \
-              --notes "CHIVALRYCHESS ${TAG} — Tier 3 Online Lichess, Broadcasts, Cloud Eval & Persistence Overhaul (100% Pure Native Rust + wgpu): (1) 1-Tap Native OAuth2 PKCE Login: Pure-Rust SHA-256 S256 PKCE flow with local loopback server on Desktop and chivalrychess://oauth deep-link on Android, verified-before-save tokens, and Bullet/Blitz/Rapid/Classical rating display; (2) Hardened Lichess Networking & Full Match Controls: Shared pooled ureq::Agent (eliminating per-move TLS handshakes), 25s NDJSON read timeouts with exponential-backoff auto-reconnect + Android resume recovery, instant cancel_seek(), Bullet/Blitz direct Friend & Stockfish AI challenges (1+0 to 15+10), Online Rematch, Takeback request/accept/decline, Opponent Gone & Claim Victory, unlimited clock support without clobbering offline settings, and Live TV player titles & clocks; (3) GM Tournament Broadcasts, Friends & Cloud Eval: Integrated Lichess /api/broadcast live GM tournament relays, Followed Players online watchlist with 1-tap challenge, Lichess /api/cloud-eval Top-3 SF lines in Battle Ledger, and Lichess Cloud Game Archive sync; (4) Full State-Machine PGN & Crash Recovery: Full PGN lexer/exporter supporting Seven Tag Roster headers, [FEN], {comments}, nested (variations), $NAGs, 0-0 & Android Share Sheet, plus automatic ActiveGameSnapshot offline match recovery and .bak + sync_all() storage resilience with automated unit tests!"
+            gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-release.aab release-assets/ChivalryChess-PC-Native.exe \
+              --title "CHIVALRYCHESS ${TAG} — GOOGLE PLAY API 35, 16 KB ALIGNMENT, MULTI-ABI AAB & MASTERWORK POLISH" \
+              --notes "CHIVALRYCHESS ${TAG} — Tier 4 Google Play Compliance, Multi-ABI Release & CI Hardening (100% Pure Native Rust + wgpu): (1) Google Play Store Android 15 (API 35) Compliance: Bumped compileSdk & targetSdk to 35 (versionCode 900, v9.0.0), added 16 KB ELF page-size alignment (-Wl,-z,max-page-size=16384 + zipalign -P 16 + useLegacyPackaging = false), and published both signed ChivalryChess-release.apk and Play Store ChivalryChess-release.aab bundles; (2) Dual-ABI Native Performance: Ships native Vulkan libraries for both arm64-v8a (phones & tablets) and x86_64 (Chromebooks, emulators & Google Play Games on PC); (3) Hardened CI Keystore Rotation & Automated Verification: Supports rotatable CHIVALRYCHESS_KEYSTORE_PASS / CHIVALRYCHESS_KEY_PASS / CHIVALRYCHESS_KEY_ALIAS secrets via env-based signing without exposing credentials on command lines, dynamic alias resolution for AAB jarsigner, and expanded Rust unit tests covering perft, FIDE rules, PGN, opening book, UCI parser, audio synth, storage, puzzles & CCW geometry!"
           fi

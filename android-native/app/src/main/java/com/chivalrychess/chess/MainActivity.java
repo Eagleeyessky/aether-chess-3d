@@ -9,6 +9,9 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Insets;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -39,6 +42,13 @@ import java.util.concurrent.atomic.AtomicReference;
 public class MainActivity extends NativeActivity {
     private float maxDisplayHz = 120f;
     private Vibrator cachedVibrator = null;
+    private boolean supportsLraPrimitives = false;
+    private boolean supportsLraLowTick = false;
+    private AudioManager audioManager = null;
+    private AudioFocusRequest audioFocusRequest = null;
+    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = focusChange -> {
+        // Gracefully handle Android audio focus transitions (calls, navigation prompts, etc.).
+    };
     private volatile int safeInsetTop = 0;
     private volatile int safeInsetBottom = 0;
     private volatile int safeInsetLeft = 0;
@@ -81,13 +91,61 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        requestGameAudioFocus();
+    }
+
+    @Override
+    protected void onPause() {
+        abandonGameAudioFocus();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        abandonGameAudioFocus();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
             try {
                 getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
             } catch (Throwable ignored) {}
         }
         super.onDestroy();
+    }
+
+    private void requestGameAudioFocus() {
+        try {
+            if (audioManager == null) {
+                audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            }
+            if (audioManager == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (audioFocusRequest == null) {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build();
+                    audioFocusRequest = new AudioFocusRequest.Builder(
+                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                        )
+                        .setAudioAttributes(attrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setOnAudioFocusChangeListener(audioFocusListener)
+                        .build();
+                }
+                audioManager.requestAudioFocus(audioFocusRequest);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void abandonGameAudioFocus() {
+        try {
+            if (audioManager != null
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void initVibrator() {
@@ -100,7 +158,20 @@ public class MainActivity extends NativeActivity {
             } else {
                 cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
             }
-        } catch (Throwable ignored) {}
+            if (cachedVibrator != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                supportsLraPrimitives = cachedVibrator.areAllPrimitivesSupported(
+                    VibrationEffect.Composition.PRIMITIVE_CLICK,
+                    VibrationEffect.Composition.PRIMITIVE_THUD
+                );
+                supportsLraLowTick = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && cachedVibrator.areAllPrimitivesSupported(
+                        VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                    );
+            }
+        } catch (Throwable ignored) {
+            supportsLraPrimitives = false;
+            supportsLraLowTick = false;
+        }
     }
 
     private void installWindowInsetsListener() {
@@ -427,6 +498,45 @@ public class MainActivity extends NativeActivity {
                 vib = cachedVibrator;
             }
             if (vib == null || !vib.hasVibrator()) return;
+
+            // Modern LRA Haptic Composition Primitives (API 30+ / 31+ flagship motors)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && supportsLraPrimitives) {
+                VibrationEffect lra = null;
+                switch (pattern) {
+                    case 0: // Select / Pickup -> crisp LRA CLICK
+                        lra = VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.55f)
+                            .compose();
+                        break;
+                    case 1: // Piece Move / Stone Thud -> resonant LRA THUD
+                        lra = VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 0.85f)
+                            .compose();
+                        break;
+                    case 2: // March Footstep -> subtle LOW_TICK (API 31+) or light CLICK
+                        lra = VibrationEffect.startComposition()
+                            .addPrimitive(
+                                supportsLraLowTick
+                                    ? VibrationEffect.Composition.PRIMITIVE_LOW_TICK
+                                    : VibrationEffect.Composition.PRIMITIVE_CLICK,
+                                0.32f
+                            )
+                            .compose();
+                        break;
+                    case 3: // Steel Capture Clash -> heavy THUD + crisp steel CLICK
+                        lra = VibrationEffect.startComposition()
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, 1.0f)
+                            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.90f, 24)
+                            .compose();
+                        break;
+                    default:
+                        break;
+                }
+                if (lra != null) {
+                    vib.vibrate(lra);
+                    return;
+                }
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 VibrationEffect effect;
