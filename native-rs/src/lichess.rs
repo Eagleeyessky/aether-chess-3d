@@ -360,13 +360,24 @@ impl LichessClient {
             match resp.into_json::<PuzzleWrap>() {
                 Ok(pw) => {
                     let mut board = crate::chess_core::Board::starting();
-                    let tokens: Vec<&str> = pw
-                        .game
-                        .pgn
+                    // Strip { ... } PGN comments properly before tokenizing moves
+                    let mut cleaned = String::with_capacity(pw.game.pgn.len());
+                    let mut in_brace = 0u32;
+                    for ch in pw.game.pgn.chars() {
+                        match ch {
+                            '{' => in_brace += 1,
+                            '}' => in_brace = in_brace.saturating_sub(1),
+                            _ if in_brace == 0 => cleaned.push(ch),
+                            _ => {}
+                        }
+                    }
+                    let tokens: Vec<&str> = cleaned
                         .split_whitespace()
-                        .filter(|s| !s.ends_with('.') && !s.starts_with('{'))
+                        .filter(|s| !s.ends_with('.') && !s.starts_with('$'))
                         .collect();
-                    let limit = pw.puzzle.initial_ply.min(tokens.len());
+                    // Lichess `initialPly` is 0-indexed ply of opponent's triggering move,
+                    // so replay `initial_ply + 1` plies to reach the solver's turn!
+                    let limit = (pw.puzzle.initial_ply + 1).min(tokens.len());
                     for tok in tokens.iter().take(limit) {
                         if let Some(mv) = board.parse_san(tok) {
                             board.make_move(mv);

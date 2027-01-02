@@ -703,6 +703,150 @@ mod android_backend {
                 let _ = env.exception_clear();
             }
         }
+
+        pub fn show_soft_input(&self) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                let _ = env.call_method(self.activity.as_obj(), "showSoftInput", "()V", &[]);
+                let _ = env.exception_clear();
+            }
+        }
+
+        pub fn hide_soft_input(&self) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                let _ = env.call_method(self.activity.as_obj(), "hideSoftInput", "()V", &[]);
+                let _ = env.exception_clear();
+            }
+        }
+
+        pub fn prompt_text_input(&self, title: &str, initial: &str, is_password: bool) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                if let (Ok(jtitle), Ok(jinit)) = (env.new_string(title), env.new_string(initial)) {
+                    let _ = env.call_method(
+                        self.activity.as_obj(),
+                        "promptTextInput",
+                        "(Ljava/lang/String;Ljava/lang/String;Z)V",
+                        &[
+                            jni::objects::JValue::from(&jtitle),
+                            jni::objects::JValue::from(&jinit),
+                            jni::objects::JValue::Bool(if is_password { 1 } else { 0 }),
+                        ],
+                    );
+                }
+                let _ = env.exception_clear();
+            }
+        }
+
+        pub fn poll_prompt_result(&self) -> Option<String> {
+            let mut env = self.vm.attach_current_thread().ok()?;
+            let res = env
+                .call_method(
+                    self.activity.as_obj(),
+                    "pollPromptResult",
+                    "()Ljava/lang/String;",
+                    &[],
+                )
+                .ok()
+                .and_then(|v| v.l().ok());
+            let out = res.and_then(|obj| {
+                if obj.is_null() {
+                    None
+                } else {
+                    let jstr = jni::objects::JString::from(obj);
+                    env.get_string(&jstr)
+                        .ok()
+                        .and_then(|s| s.to_str().ok().map(|v| v.to_string()))
+                }
+            });
+            let _ = env.exception_clear();
+            out
+        }
+
+        pub fn get_clipboard_text(&self) -> Option<String> {
+            let mut env = self.vm.attach_current_thread().ok()?;
+            let res = env
+                .call_method(
+                    self.activity.as_obj(),
+                    "getClipboardText",
+                    "()Ljava/lang/String;",
+                    &[],
+                )
+                .ok()
+                .and_then(|v| v.l().ok());
+            let out = res.and_then(|obj| {
+                if obj.is_null() {
+                    None
+                } else {
+                    let jstr = jni::objects::JString::from(obj);
+                    env.get_string(&jstr)
+                        .ok()
+                        .and_then(|s| s.to_str().ok().map(|v| v.to_string()))
+                }
+            });
+            let _ = env.exception_clear();
+            out
+        }
+
+        pub fn set_clipboard_text(&self, text: &str) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                if let Ok(jtext) = env.new_string(text) {
+                    let _ = env.call_method(
+                        self.activity.as_obj(),
+                        "setClipboardText",
+                        "(Ljava/lang/String;)V",
+                        &[jni::objects::JValue::from(&jtext)],
+                    );
+                }
+                let _ = env.exception_clear();
+            }
+        }
+
+        pub fn get_safe_insets_px(&self) -> [i32; 4] {
+            let Ok(mut env) = self.vm.attach_current_thread() else {
+                return [0; 4];
+            };
+            let top = env
+                .call_method(self.activity.as_obj(), "getSafeInsetTop", "()I", &[])
+                .ok()
+                .and_then(|v| v.i().ok())
+                .unwrap_or(0);
+            let bot = env
+                .call_method(self.activity.as_obj(), "getSafeInsetBottom", "()I", &[])
+                .ok()
+                .and_then(|v| v.i().ok())
+                .unwrap_or(0);
+            let left = env
+                .call_method(self.activity.as_obj(), "getSafeInsetLeft", "()I", &[])
+                .ok()
+                .and_then(|v| v.i().ok())
+                .unwrap_or(0);
+            let right = env
+                .call_method(self.activity.as_obj(), "getSafeInsetRight", "()I", &[])
+                .ok()
+                .and_then(|v| v.i().ok())
+                .unwrap_or(0);
+            let _ = env.exception_clear();
+            [top, bot, left, right]
+        }
+
+        pub fn consume_back_press(&self) -> bool {
+            let Ok(mut env) = self.vm.attach_current_thread() else {
+                return false;
+            };
+            let pressed = env
+                .call_method(self.activity.as_obj(), "consumeBackPress", "()Z", &[])
+                .ok()
+                .and_then(|v| v.z().ok())
+                .unwrap_or(false);
+            let _ = env.exception_clear();
+            pressed
+        }
+
+        pub fn finish_app(&self) {
+            if let Ok(mut env) = self.vm.attach_current_thread() {
+                let _ = env.call_method(self.activity.as_obj(), "finishApp", "()V", &[]);
+                let _ = env.exception_clear();
+            }
+        }
     }
 }
 
@@ -886,5 +1030,84 @@ impl SoundEngine {
 
     pub fn play_thunder(&self) {
         self.play_weather_scaled(SoundCue::Thunder, 0.78);
+    }
+
+    pub fn show_soft_input(&self) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.show_soft_input();
+        }
+    }
+
+    pub fn hide_soft_input(&self) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.hide_soft_input();
+        }
+    }
+
+    pub fn prompt_text_input(&self, _title: &str, _initial: &str, _is_password: bool) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.prompt_text_input(_title, _initial, _is_password);
+        }
+    }
+
+    pub fn poll_prompt_result(&self) -> Option<String> {
+        #[cfg(target_os = "android")]
+        {
+            return self.android_haptics.as_ref().and_then(|h| h.poll_prompt_result());
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
+
+    pub fn get_clipboard_text(&self) -> Option<String> {
+        #[cfg(target_os = "android")]
+        {
+            return self.android_haptics.as_ref().and_then(|h| h.get_clipboard_text());
+        }
+        #[cfg(not(target_os = "android"))]
+        None
+    }
+
+    pub fn set_clipboard_text(&self, _text: &str) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.set_clipboard_text(_text);
+        }
+    }
+
+    pub fn get_safe_insets_px(&self) -> [i32; 4] {
+        #[cfg(target_os = "android")]
+        {
+            return self
+                .android_haptics
+                .as_ref()
+                .map(|h| h.get_safe_insets_px())
+                .unwrap_or([0; 4]);
+        }
+        #[cfg(not(target_os = "android"))]
+        [0; 4]
+    }
+
+    pub fn consume_back_press(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            return self
+                .android_haptics
+                .as_ref()
+                .map(|h| h.consume_back_press())
+                .unwrap_or(false);
+        }
+        #[cfg(not(target_os = "android"))]
+        false
+    }
+
+    pub fn finish_app(&self) {
+        #[cfg(target_os = "android")]
+        if let Some(h) = &self.android_haptics {
+            h.finish_app();
+        }
     }
 }

@@ -1,34 +1,266 @@
 ﻿package com.chivalrychess.chess;
 
+import android.app.AlertDialog;
 import android.app.GameManager;
 import android.app.GameState;
 import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.text.InputType;
 import android.view.Display;
+import android.view.DisplayCutout;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 // 100% PURE NATIVE VULKAN ANDROID HOST (ZERO WebView, ZERO Chromium, ZERO JavaScript!)
-// Unlocks 120Hz display refresh rate, sustained Adreno 650 Game Mode & edge-to-edge fullscreen.
+// Unlocks 120Hz display refresh rate, sustained Adreno Game Mode, edge-to-edge fullscreen,
+// real WindowInsets cutouts, Android IME/Clipboard/Native text prompt, Back gesture & haptics.
 public class MainActivity extends NativeActivity {
     private float maxDisplayHz = 120f;
+    private Vibrator cachedVibrator = null;
+    private volatile int safeInsetTop = 0;
+    private volatile int safeInsetBottom = 0;
+    private volatile int safeInsetLeft = 0;
+    private volatile int safeInsetRight = 0;
+    private final AtomicBoolean backPressedPending = new AtomicBoolean(false);
+    private final AtomicReference<String> pendingPromptResult = new AtomicReference<>(null);
+    private OnBackInvokedCallback backCallback = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        initVibrator();
         configureHighRefreshRate();
         configureGameMode();
+        installWindowInsetsListener();
+        registerBackHandler();
         applyImmersiveMode();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback != null) {
+            try {
+                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            } catch (Throwable ignored) {}
+        }
+        super.onDestroy();
+    }
+
+    private void initVibrator() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) {
+                    cachedVibrator = vm.getDefaultVibrator();
+                }
+            } else {
+                cachedVibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void installWindowInsetsListener() {
+        try {
+            View decor = getWindow().getDecorView();
+            decor.setOnApplyWindowInsetsListener((v, insets) -> {
+                updateSafeInsets(insets);
+                return v.onApplyWindowInsets(insets);
+            });
+            decor.requestApplyInsets();
+        } catch (Throwable ignored) {}
+    }
+
+    private void updateSafeInsets(WindowInsets insets) {
+        if (insets == null) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets cut = insets.getInsets(WindowInsets.Type.displayCutout());
+                Insets sys = insets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars());
+                safeInsetTop = Math.max(cut.top, sys.top);
+                safeInsetBottom = Math.max(cut.bottom, sys.bottom);
+                safeInsetLeft = Math.max(cut.left, sys.left);
+                safeInsetRight = Math.max(cut.right, sys.right);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout != null) {
+                    safeInsetTop = cutout.getSafeInsetTop();
+                    safeInsetBottom = cutout.getSafeInsetBottom();
+                    safeInsetLeft = cutout.getSafeInsetLeft();
+                    safeInsetRight = cutout.getSafeInsetRight();
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void registerBackHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                backCallback = () -> backPressedPending.set(true);
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    backCallback
+                );
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        backPressedPending.set(true);
+    }
+
+    public boolean consumeBackPress() {
+        return backPressedPending.getAndSet(false);
+    }
+
+    public void finishApp() {
+        runOnUiThread(() -> {
+            try {
+                finish();
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public int getSafeInsetTop() { return safeInsetTop; }
+    public int getSafeInsetBottom() { return safeInsetBottom; }
+    public int getSafeInsetLeft() { return safeInsetLeft; }
+    public int getSafeInsetRight() { return safeInsetRight; }
+
+    public void showSoftInput() {
+        runOnUiThread(() -> {
+            try {
+                View decor = getWindow().getDecorView();
+                decor.setFocusable(true);
+                decor.setFocusableInTouchMode(true);
+                decor.requestFocus();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c != null) {
+                        c.show(WindowInsets.Type.ime());
+                        return;
+                    }
+                }
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(decor, InputMethodManager.SHOW_IMPLICIT);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public void hideSoftInput() {
+        runOnUiThread(() -> {
+            try {
+                View decor = getWindow().getDecorView();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    WindowInsetsController c = getWindow().getInsetsController();
+                    if (c != null) {
+                        c.hide(WindowInsets.Type.ime());
+                    }
+                }
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null && decor.getWindowToken() != null) {
+                    imm.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public void promptTextInput(final String title, final String initialText, final boolean isPassword) {
+        runOnUiThread(() -> {
+            try {
+                final EditText input = new EditText(MainActivity.this);
+                input.setSingleLine(true);
+                if (isPassword) {
+                    input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                } else {
+                    input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                }
+                if (initialText != null) {
+                    input.setText(initialText);
+                    input.setSelection(initialText.length());
+                }
+                AlertDialog dlg = new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(title != null ? title : "Enter Text")
+                    .setView(input)
+                    .setPositiveButton("OK", (d, which) -> {
+                        pendingPromptResult.set(input.getText() != null ? input.getText().toString() : "");
+                        applyImmersiveMode();
+                    })
+                    .setNegativeButton("Cancel", (d, which) -> applyImmersiveMode())
+                    .setOnCancelListener(d -> applyImmersiveMode())
+                    .create();
+                if (dlg.getWindow() != null) {
+                    dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                }
+                dlg.show();
+                input.requestFocus();
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    public String pollPromptResult() {
+        return pendingPromptResult.getAndSet(null);
+    }
+
+    public String getClipboardText() {
+        final AtomicReference<String> out = new AtomicReference<>("");
+        final CountDownLatch latch = new CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0) {
+                        CharSequence cs = clip.getItemAt(0).coerceToText(MainActivity.this);
+                        if (cs != null) {
+                            out.set(cs.toString());
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(250, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {}
+        return out.get();
+    }
+
+    public void setClipboardText(final String text) {
+        if (text == null) return;
+        runOnUiThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("ChivalryChess", text));
+                }
+            } catch (Throwable ignored) {}
+        });
     }
 
     @Override
@@ -42,6 +274,12 @@ public class MainActivity extends NativeActivity {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
             applyImmersiveMode();
+            try {
+                View decor = getWindow().getDecorView();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    updateSafeInsets(decor.getRootWindowInsets());
+                }
+            } catch (Throwable ignored) {}
         }
     }
 
@@ -125,14 +363,10 @@ public class MainActivity extends NativeActivity {
     // pattern: 0=Select, 1=Move, 2=Step, 3=Capture, 4=Castle, 5=Check, 6=Victory/Promo, 7=LowClock
     public void triggerHaptic(int pattern) {
         try {
-            Vibrator vib = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                if (vm != null) {
-                    vib = vm.getDefaultVibrator();
-                }
-            } else {
-                vib = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            Vibrator vib = cachedVibrator;
+            if (vib == null) {
+                initVibrator();
+                vib = cachedVibrator;
             }
             if (vib == null || !vib.hasVibrator()) return;
 

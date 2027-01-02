@@ -9,9 +9,10 @@
         android:label="Chivalry Chess"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:appCategory="game"
         android:isGame="true"
+        android:enableOnBackInvokedCallback="true"
         android:hardwareAccelerated="true">
 
         <activity

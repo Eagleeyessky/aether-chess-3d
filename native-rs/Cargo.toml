@@ -1,6 +1,6 @@
 [package]
 name = "chivalry-chess"
-version = "8.6.0"
+version = "8.7.0"
 edition = "2021"
 description = "CHIVALRY CHESS — 100% Pure Native Rust + wgpu (DirectX 12 / Vulkan) 3D Chess & Lichess Client (Zero WebView)"
 
@@ -17,7 +17,6 @@ path = "src/main.rs"
 wgpu = "22.1"
 egui = "0.29.1"
 egui-wgpu = "0.29.1"
-egui-winit = { version = "0.29.1", default-features = false }
 glam = { version = "0.29", features = ["bytemuck"] }
 bytemuck = { version = "1.19", features = ["derive"] }
 pollster = "0.3"
@@ -29,11 +28,13 @@ log = "0.4"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 winit = "0.30.5"
+egui-winit = { version = "0.29.1", default-features = false, features = ["clipboard", "links"] }
 rodio = { version = "0.19", default-features = false }
 env_logger = "0.11"
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30.5", features = ["android-native-activity"] }
+egui-winit = { version = "0.29.1", default-features = false }
 android_logger = "0.14"
 jni = "0.21"
 

@@ -60,6 +60,7 @@ pub enum Board2DAction {
     ClickSquare(u8),
     DragStart(u8),
     DragDrop(u8, u8),
+    DragCancel,
     ToggleArrow(u8, u8, Color32),
     ZoomDelta(f32),
 }
@@ -81,6 +82,7 @@ pub struct Board2DState<'a> {
     pub pv_arrows: &'a [Arrow2D],
     pub show_heatmap: bool,
     pub show_threats: bool,
+    pub show_coords: bool,
     pub anims: &'a [Anim2D],
     pub right_drag_from: &'a mut Option<u8>,
     pub arrow_draw_mode: bool,
@@ -431,30 +433,32 @@ pub fn render_lichess_board_2d(
                         }
                     }
 
-                    // Crisp Rank (1-8) on Left Column & File (a-h) on Bottom Row!
-                    let vis_col = if state.orientation == Color::White { f } else { 7 - f };
-                    let vis_row = if state.orientation == Color::White { 7 - r } else { r };
-                    let coord_col = if is_light { dark_c } else { light_c };
-                    let font = FontId::proportional((sq_size * 0.19).clamp(10.0, 15.0));
-                    if vis_col == 0 {
-                        let lbl = ((b'1' + r as u8) as char).to_string();
-                        painter.text(
-                            r_sq.min + Vec2::new(3.5, 2.0),
-                            egui::Align2::LEFT_TOP,
-                            lbl,
-                            font.clone(),
-                            coord_col,
-                        );
-                    }
-                    if vis_row == 7 {
-                        let lbl = ((b'a' + f as u8) as char).to_string();
-                        painter.text(
-                            r_sq.max - Vec2::new(3.5, 2.0),
-                            egui::Align2::RIGHT_BOTTOM,
-                            lbl,
-                            font,
-                            coord_col,
-                        );
+                    // Crisp Rank (1-8) on Left Column & File (a-h) on Bottom Row (hidden during Coordinate Vision Blitz!)
+                    if state.show_coords {
+                        let vis_col = if state.orientation == Color::White { f } else { 7 - f };
+                        let vis_row = if state.orientation == Color::White { 7 - r } else { r };
+                        let coord_col = if is_light { dark_c } else { light_c };
+                        let font = FontId::proportional((sq_size * 0.19).clamp(10.0, 15.0));
+                        if vis_col == 0 {
+                            let lbl = ((b'1' + r as u8) as char).to_string();
+                            painter.text(
+                                r_sq.min + Vec2::new(3.5, 2.0),
+                                egui::Align2::LEFT_TOP,
+                                lbl,
+                                font.clone(),
+                                coord_col,
+                            );
+                        }
+                        if vis_row == 7 {
+                            let lbl = ((b'a' + f as u8) as char).to_string();
+                            painter.text(
+                                r_sq.max - Vec2::new(3.5, 2.0),
+                                egui::Align2::RIGHT_BOTTOM,
+                                lbl,
+                                font,
+                                coord_col,
+                            );
+                        }
                     }
                 }
             }
@@ -727,7 +731,11 @@ pub fn render_lichess_board_2d(
                         if let Some(pos) = response.interact_pointer_pos() {
                             if let Some(to) = screen_to_sq(board_rect, sq_size, state.orientation, pos) {
                                 actions.push(Board2DAction::DragDrop(from, to));
+                            } else {
+                                actions.push(Board2DAction::DragCancel);
                             }
+                        } else {
+                            actions.push(Board2DAction::DragCancel);
                         }
                     }
                 }

@@ -112,7 +112,7 @@ pub fn sq_name(sq: u8) -> String {
 
 pub fn parse_sq(s: &str) -> Option<u8> {
     let b = s.as_bytes();
-    if b.len() < 2 {
+    if b.len() != 2 {
         return None;
     }
     let f = b[0].wrapping_sub(b'a');
@@ -131,6 +131,7 @@ pub enum GameStatus {
     Stalemate,
     DrawFiftyMove,
     DrawInsufficient,
+    DrawThreefold,
 }
 
 #[derive(Debug, Clone)]
@@ -158,11 +159,16 @@ impl Board {
         if ranks.len() != 8 {
             return None;
         }
+        let mut wk_cnt = 0u8;
+        let mut bk_cnt = 0u8;
         for (ri, rstr) in ranks.iter().enumerate() {
             let rank = 7 - ri as i32;
             let mut file = 0i32;
             for ch in rstr.chars() {
                 if let Some(d) = ch.to_digit(10) {
+                    if !(1..=8).contains(&d) {
+                        return None;
+                    }
                     file += d as i32;
                 } else if let Some(kind) = PieceKind::from_char(ch) {
                     if file >= 8 {
@@ -173,14 +179,30 @@ impl Board {
                     } else {
                         Color::Black
                     };
+                    if kind == PieceKind::King {
+                        if color == Color::White {
+                            wk_cnt += 1;
+                        } else {
+                            bk_cnt += 1;
+                        }
+                    }
                     squares[make_sq(file, rank) as usize] = Some(Piece { kind, color });
                     file += 1;
+                } else {
+                    return None;
                 }
             }
+            if file != 8 {
+                return None;
+            }
+        }
+        if wk_cnt != 1 || bk_cnt != 1 {
+            return None;
         }
         let side = match parts.get(1).copied().unwrap_or("w") {
+            "w" => Color::White,
             "b" => Color::Black,
-            _ => Color::White,
+            _ => return None,
         };
         let mut castling = 0u8;
         let cstr = parts.get(2).copied().unwrap_or("-");
@@ -196,18 +218,23 @@ impl Board {
         if cstr.contains('q') {
             castling |= 8;
         }
-        let ep_square = parts.get(3).and_then(|s| parse_sq(s));
+        let ep_square = parts.get(3).and_then(|s| if *s == "-" { None } else { parse_sq(s) });
         let halfmove = parts.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
         let fullmove = parts.get(5).and_then(|s| s.parse().ok()).unwrap_or(1);
 
-        Some(Self {
+        let board = Self {
             squares,
             side,
             castling,
             ep_square,
             halfmove,
             fullmove,
-        })
+        };
+        // Reject illegal positions where the non-moving side's king is already in check
+        if board.in_check(board.side.opp()) {
+            return None;
+        }
+        Some(board)
     }
 
     pub fn to_fen(&self) -> String {
@@ -686,6 +713,11 @@ impl Board {
                     };
                     if sq == make_sq(4, base_r) && !self.is_square_attacked(sq, them) {
                         if self.castling & k_bit != 0
+                            && self.squares[make_sq(7, base_r) as usize]
+                                == Some(Piece {
+                                    kind: PieceKind::Rook,
+                                    color: us,
+                                })
                             && self.squares[make_sq(5, base_r) as usize].is_none()
                             && self.squares[make_sq(6, base_r) as usize].is_none()
                             && !self.is_square_attacked(make_sq(5, base_r), them)
@@ -702,6 +734,11 @@ impl Board {
                             });
                         }
                         if self.castling & q_bit != 0
+                            && self.squares[make_sq(0, base_r) as usize]
+                                == Some(Piece {
+                                    kind: PieceKind::Rook,
+                                    color: us,
+                                })
                             && self.squares[make_sq(3, base_r) as usize].is_none()
                             && self.squares[make_sq(2, base_r) as usize].is_none()
                             && self.squares[make_sq(1, base_r) as usize].is_none()
@@ -741,6 +778,46 @@ impl Board {
             .collect()
     }
 
+    pub fn is_insufficient_material(&self) -> bool {
+        let mut knights = 0u8;
+        let mut bishop_sq_colors = [0u8; 2]; // [dark, light]
+        for (idx, sq) in self.squares.iter().enumerate() {
+            let Some(p) = sq else { continue };
+            match p.kind {
+                PieceKind::King => {}
+                PieceKind::Knight => knights += 1,
+                PieceKind::Bishop => {
+                    let c = ((idx & 7) + (idx >> 3)) & 1;
+                    bishop_sq_colors[c] += 1;
+                }
+                _ => return false,
+            }
+        }
+        let bishops = bishop_sq_colors[0] + bishop_sq_colors[1];
+        let minors = knights + bishops;
+        if minors <= 1 {
+            return true;
+        }
+        // K+B vs K+B (or multiple bishops all on same square color, with no knights)
+        knights == 0 && (bishop_sq_colors[0] == 0 || bishop_sq_colors[1] == 0)
+    }
+
+    /// True if `color` can still force or deliver checkmate (used for FIDE/Lichess timeout adjudication).
+    pub fn has_mating_material(&self, color: Color) -> bool {
+        let mut minors = 0u8;
+        for p in self.squares.iter().flatten() {
+            if p.color != color {
+                continue;
+            }
+            match p.kind {
+                PieceKind::King => {}
+                PieceKind::Pawn | PieceKind::Rook | PieceKind::Queen => return true,
+                PieceKind::Knight | PieceKind::Bishop => minors += 1,
+            }
+        }
+        minors >= 2
+    }
+
     pub fn status(&self) -> GameStatus {
         let moves = self.legal_moves();
         if moves.is_empty() {
@@ -753,20 +830,7 @@ impl Board {
         if self.halfmove >= 100 {
             return GameStatus::DrawFiftyMove;
         }
-        // Simple insufficient material check (K vs K, K+minor vs K)
-        let mut minors = 0;
-        let mut heavy_or_pawn = false;
-        for sq in self.squares.iter().flatten() {
-            match sq.kind {
-                PieceKind::King => {}
-                PieceKind::Knight | PieceKind::Bishop => minors += 1,
-                _ => {
-                    heavy_or_pawn = true;
-                    break;
-                }
-            }
-        }
-        if !heavy_or_pawn && minors <= 1 {
+        if self.is_insufficient_material() {
             return GameStatus::DrawInsufficient;
         }
         GameStatus::Ongoing
@@ -1213,8 +1277,17 @@ impl Board {
     }
 
     pub fn search_best_move(&self, max_depth: u8, time_limit_ms: u64) -> Option<(ChessMove, i32)> {
+        self.search_best_move_with_history(&[], max_depth, time_limit_ms)
+    }
+
+    pub fn search_best_move_with_history(
+        &self,
+        history_hashes: &[u64],
+        max_depth: u8,
+        time_limit_ms: u64,
+    ) -> Option<(ChessMove, i32)> {
         let mut ctx = SearchContext::new();
-        ctx.search_best_move(self, max_depth, time_limit_ms)
+        ctx.search_best_move_with_history(self, history_hashes, max_depth, time_limit_ms)
     }
 
     /// Multi-PV Top-N candidate move analysis powered by Zobrist TT + 4-ply PV extraction!
@@ -1278,6 +1351,7 @@ pub struct SearchContext {
     tt: Vec<TTEntry>,
     killers: [[Option<ChessMove>; 2]; 64],
     history: [[i32; 64]; 64],
+    rep_stack: Vec<u64>,
     nodes: u64,
     aborted: bool,
     start: Instant,
@@ -1290,6 +1364,7 @@ impl SearchContext {
             tt: vec![TTEntry::default(); TT_SIZE],
             killers: [[None; 2]; 64],
             history: [[0; 64]; 64],
+            rep_stack: Vec::with_capacity(128),
             nodes: 0,
             aborted: false,
             start: Instant::now(),
@@ -1381,6 +1456,16 @@ impl SearchContext {
         max_depth: u8,
         time_limit_ms: u64,
     ) -> Option<(ChessMove, i32)> {
+        self.search_best_move_with_history(board, &[], max_depth, time_limit_ms)
+    }
+
+    pub fn search_best_move_with_history(
+        &mut self,
+        board: &Board,
+        history_hashes: &[u64],
+        max_depth: u8,
+        time_limit_ms: u64,
+    ) -> Option<(ChessMove, i32)> {
         let mut moves = board.legal_moves();
         if moves.is_empty() {
             return None;
@@ -1388,11 +1473,30 @@ impl SearchContext {
         if moves.len() == 1 {
             let mut c = board.clone();
             c.make_move(moves[0]);
-            return Some((moves[0], c.evaluate_cp()));
+            let score = if c.legal_moves().is_empty() {
+                if c.in_check(c.side) {
+                    if board.side == Color::White {
+                        MATE_SCORE - 1
+                    } else {
+                        -(MATE_SCORE - 1)
+                    }
+                } else {
+                    0
+                }
+            } else {
+                c.evaluate_cp()
+            };
+            return Some((moves[0], score));
         }
 
         self.clear_heuristics();
         self.reset_timer(time_limit_ms);
+        self.rep_stack.clear();
+        self.rep_stack.extend_from_slice(history_hashes);
+        let root_key = board.zobrist_hash();
+        if self.rep_stack.last().copied() != Some(root_key) {
+            self.rep_stack.push(root_key);
+        }
 
         let mut best_move = moves[0];
         let mut best_score_white = board.evaluate_cp();
@@ -1553,7 +1657,12 @@ impl SearchContext {
             let e = board.evaluate_cp();
             return if board.side == Color::White { e } else { -e };
         }
-        if board.halfmove >= 100 {
+
+        let key = board.zobrist_hash();
+        if ply > 0 && self.rep_stack.contains(&key) {
+            return 0;
+        }
+        if board.is_insufficient_material() {
             return 0;
         }
 
@@ -1566,7 +1675,6 @@ impl SearchContext {
             return self.quiesce(board, alpha, beta, 6);
         }
 
-        let key = board.zobrist_hash();
         let orig_alpha = alpha;
         let mut tt_move = None;
         if let Some(entry) = self.tt_probe(key) {
@@ -1585,6 +1693,19 @@ impl SearchContext {
                     _ => {}
                 }
             }
+        }
+
+        let mut moves = board.legal_moves();
+        if moves.is_empty() {
+            return if in_check {
+                -MATE_SCORE + (ply as i32)
+            } else {
+                0
+            };
+        }
+        // Per FIDE rules, checkmate on move 50 takes precedence over the 50-move draw!
+        if board.halfmove >= 100 {
+            return 0;
         }
 
         // Null-Move Pruning (R = 2) when safe & non-endgame
@@ -1606,19 +1727,11 @@ impl SearchContext {
             }
         }
 
-        let mut moves = board.legal_moves();
-        if moves.is_empty() {
-            return if in_check {
-                -MATE_SCORE + (ply as i32)
-            } else {
-                0
-            };
-        }
-
         moves.sort_by_key(|&m| -self.score_move(board, m, tt_move, ply));
 
         let mut best_score = -999_999;
         let mut best_mv = moves[0];
+        self.rep_stack.push(key);
 
         for (idx, mv) in moves.into_iter().enumerate() {
             let mut child = board.clone();
@@ -1644,6 +1757,7 @@ impl SearchContext {
             };
 
             if self.aborted {
+                self.rep_stack.pop();
                 return 0;
             }
             if score > best_score {
@@ -1666,6 +1780,7 @@ impl SearchContext {
                 }
             }
         }
+        self.rep_stack.pop();
 
         let flag = if best_score <= orig_alpha {
             TT_UPPER
@@ -2090,25 +2205,25 @@ pub struct BuiltinPuzzle {
 pub const BUILTIN_PUZZLES: &[BuiltinPuzzle] = &[
     BuiltinPuzzle {
         title: "Agatha Back-Rank Mate",
-        rating: 1250,
+        rating: 1150,
         fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
         solution: &["d1d8"],
     },
     BuiltinPuzzle {
-        title: "Smothered Knight Sacrifice",
+        title: "Philidor's Smothered Mate",
         rating: 1650,
-        fen: "r1b2rk1/pppp1ppp/8/4N3/2B1P3/8/PPP2PPP/R3K2R w KQ - 0 1",
-        solution: &["c4f7", "f8f7", "e5f7"],
+        fen: "5r1k/6pp/7N/8/2Q5/8/5PPP/6K1 w - - 0 1",
+        solution: &["c4g8", "f8g8", "h6f7"],
     },
     BuiltinPuzzle {
-        title: "Mason Royal Fork",
+        title: "Pinned-Pawn Royal Fork",
         rating: 1480,
-        fen: "r2qkb1r/ppp2ppp/2n1bn2/3pp3/4P3/2NP1N2/PPP2PPP/R1BQKB1R w KQkq - 0 5",
-        solution: &["e4d5", "f6d5", "c3d5"],
+        fen: "5rk1/pppq1ppp/8/3N4/8/6Q1/PPP2PPP/6K1 w - - 0 1",
+        solution: &["d5f6", "g8h8", "f6d7"],
     },
     BuiltinPuzzle {
-        title: "Siege Queen Clearance",
-        rating: 1780,
+        title: "Scholar's Ambush",
+        rating: 1100,
         fen: "r1bqk2r/pppp1ppp/2n2n2/2b1p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
         solution: &["h5f7"],
     },
@@ -2119,34 +2234,34 @@ pub const BUILTIN_PUZZLES: &[BuiltinPuzzle] = &[
         solution: &["b3b8", "d7b8", "d1d8"],
     },
     BuiltinPuzzle {
-        title: "Anastasia Corridor Mate",
-        rating: 1690,
-        fen: "5rk1/1p3ppp/8/4N3/8/8/5PPP/4R1K1 w - - 0 1",
-        solution: &["e5d7", "f8d8", "e1e8"],
+        title: "Anastasia's Corridor Mate",
+        rating: 1720,
+        fen: "5rk1/5ppp/8/5N2/4R3/7Q/5PPP/6K1 w - - 0 1",
+        solution: &["f5e7", "g8h8", "h3h7", "h8h7", "e4h4"],
     },
     BuiltinPuzzle {
-        title: "Arabian Rook & Knight",
-        rating: 1580,
-        fen: "7k/5Npp/8/8/8/8/6PP/5R1K w - - 0 1",
-        solution: &["f1f8"],
+        title: "Arabian Rook & Knight Mate",
+        rating: 1280,
+        fen: "7k/3R3p/5N2/8/8/8/6PP/6K1 w - - 0 1",
+        solution: &["d7h7"],
     },
     BuiltinPuzzle {
-        title: "Boden Diagonal Mate",
-        rating: 1840,
-        fen: "2kr3r/pp1n1ppp/2p1p3/q7/1b1P4/2NB4/PPPQ1PPP/2KR3R w - - 0 12",
-        solution: &["d3a6", "b7a6", "d2d3"],
+        title: "Boden's Diagonal Mate",
+        rating: 1780,
+        fen: "2kr4/pp1n1ppp/2p5/8/5B2/2QB4/PPP2PPP/2KR4 w - - 0 1",
+        solution: &["c3c6", "b7c6", "d3a6"],
     },
     BuiltinPuzzle {
-        title: "Deflection of the Guard",
+        title: "Back-Rank Pin & Capture",
         rating: 1420,
-        fen: "3r2k1/5ppp/8/8/8/2Q5/5PPP/4R1K1 w - - 0 1",
-        solution: &["e1e8", "d8e8", "c3g7"],
+        fen: "5k2/4rppp/8/8/8/2Q5/5PPP/4R1K1 w - - 0 1",
+        solution: &["c3c8", "e7e8", "c8e8"],
     },
     BuiltinPuzzle {
-        title: "Greek Gift Assault",
-        rating: 1710,
-        fen: "r1bq1rk1/pppn1ppp/4pn2/3p4/1bPP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 0 7",
-        solution: &["d3h7", "g8h7", "f3g5"],
+        title: "Twin-Rook Queen Deflection",
+        rating: 1580,
+        fen: "3rr1k1/5ppp/8/8/8/4Q2P/5PP1/3RR1K1 w - - 0 1",
+        solution: &["e3e8", "d8e8", "e1e8"],
     },
 ];
 
@@ -2213,3 +2328,141 @@ pub const CINEMA_GAMES: &[CinemaGame] = &[
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn perft(board: &Board, depth: u8) -> u64 {
+        if depth == 0 {
+            return 1;
+        }
+        let moves = board.legal_moves();
+        if depth == 1 {
+            return moves.len() as u64;
+        }
+        let mut nodes = 0u64;
+        for mv in moves {
+            let mut next = board.clone();
+            next.make_move(mv);
+            nodes += perft(&next, depth - 1);
+        }
+        nodes
+    }
+
+    #[test]
+    fn perft_startpos() {
+        let b = Board::starting();
+        assert_eq!(perft(&b, 1), 20);
+        assert_eq!(perft(&b, 2), 400);
+        assert_eq!(perft(&b, 3), 8_902);
+        assert_eq!(perft(&b, 4), 197_281);
+    }
+
+    #[test]
+    fn perft_kiwipete() {
+        let b = Board::from_fen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+            .expect("valid kiwipete fen");
+        assert_eq!(perft(&b, 1), 48);
+        assert_eq!(perft(&b, 2), 2_039);
+        assert_eq!(perft(&b, 3), 97_862);
+    }
+
+    #[test]
+    fn en_passant_horizontal_pin_illegal() {
+        let b = Board::from_fen("8/8/8/K2pP2r/8/8/8/7k w - d6 0 1").expect("valid fen");
+        let ep_moves: Vec<_> = b.legal_moves().into_iter().filter(|m| m.is_en_passant).collect();
+        assert!(ep_moves.is_empty(), "en passant exposing king to rank rook must be illegal");
+    }
+
+    #[test]
+    fn castling_requires_rook_present() {
+        let b = Board::from_fen("4k3/8/8/8/8/8/8/4K3 w KQ - 0 1").expect("valid fen");
+        assert!(b.legal_moves().iter().all(|m| !m.is_castle_k && !m.is_castle_q));
+    }
+
+    #[test]
+    fn strict_fen_and_square_validation() {
+        assert_eq!(parse_sq("e4"), Some(make_sq(4, 3)));
+        assert_eq!(parse_sq("e4foo"), None);
+        assert_eq!(parse_sq("i4"), None);
+        // Black king already in check on White's turn must be rejected
+        assert!(Board::from_fen("7k/5Npp/8/8/8/8/6PP/5R1K w - - 0 1").is_none());
+        // Missing black king
+        assert!(Board::from_fen("8/8/8/8/8/8/8/4K3 w - - 0 1").is_none());
+        // Wrong file count in rank
+        assert!(Board::from_fen("4k3/8/8/8/8/8/8/4K2 w - - 0 1").is_none());
+    }
+
+    #[test]
+    fn insufficient_and_mating_material_rules() {
+        let kk = Board::from_fen("4k3/8/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(kk.status(), GameStatus::DrawInsufficient);
+        assert!(!kk.has_mating_material(Color::White));
+
+        let kbk = Board::from_fen("4k3/8/8/8/8/8/4B3/4K3 w - - 0 1").unwrap();
+        assert_eq!(kbk.status(), GameStatus::DrawInsufficient);
+        assert!(!kbk.has_mating_material(Color::White));
+
+        // Same-colored bishops (c1 dark, f8 dark) -> insufficient
+        let same_b = Board::from_fen("4kb2/8/8/8/8/8/8/2B1K3 w - - 0 1").unwrap();
+        assert_eq!(same_b.status(), GameStatus::DrawInsufficient);
+
+        // Opposite-colored bishops (c1 dark, c8 light) -> ongoing
+        let opp_b = Board::from_fen("2b1k3/8/8/8/8/8/8/2B1K3 w - - 0 1").unwrap();
+        assert_eq!(opp_b.status(), GameStatus::Ongoing);
+
+        let kpk = Board::from_fen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1").unwrap();
+        assert!(kpk.has_mating_material(Color::White));
+        assert!(!kpk.has_mating_material(Color::Black));
+    }
+
+    #[test]
+    fn all_builtin_puzzles_are_legal_and_winning() {
+        for (i, p) in BUILTIN_PUZZLES.iter().enumerate() {
+            let mut b = Board::from_fen(p.fen)
+                .unwrap_or_else(|| panic!("Puzzle #{i} '{}' has invalid FEN: {}", p.title, p.fen));
+            let solver_side = b.side;
+            assert!(!p.solution.is_empty(), "Puzzle #{i} '{}' has empty solution", p.title);
+            for (ply, uci) in p.solution.iter().enumerate() {
+                let mv = b.parse_uci(uci).unwrap_or_else(|| {
+                    panic!("Puzzle #{i} '{}' ply {ply} move '{uci}' is illegal in FEN {}", p.title, b.to_fen())
+                });
+                // Verify opponent replies are forced when solution has >1 move
+                if ply % 2 == 1 {
+                    assert_eq!(
+                        b.legal_moves().len(),
+                        1,
+                        "Puzzle #{i} '{}' ply {ply} opponent reply '{uci}' should be forced (only legal move)",
+                        p.title
+                    );
+                }
+                b.make_move(mv);
+            }
+            let st = b.status();
+            let eval_for_solver = if solver_side == Color::White {
+                b.evaluate_cp()
+            } else {
+                -b.evaluate_cp()
+            };
+            assert!(
+                st == GameStatus::Checkmate(solver_side) || eval_for_solver >= 500,
+                "Puzzle #{i} '{}' final position is neither checkmate nor decisively winning (status={st:?}, eval={eval_for_solver})",
+                p.title
+            );
+        }
+    }
+
+    #[test]
+    fn all_cinema_games_replay_legally() {
+        for game in CINEMA_GAMES {
+            let mut b = Board::starting();
+            for (ply, san) in game.moves.iter().enumerate() {
+                let mv = b.parse_san(san).unwrap_or_else(|| {
+                    panic!("Cinema '{}' ply {ply} SAN '{san}' failed to parse", game.title)
+                });
+                b.make_move(mv);
+            }
+        }
+    }
+}

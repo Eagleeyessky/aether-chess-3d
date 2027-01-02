@@ -313,6 +313,24 @@ pub fn world_to_sq(p: Vec3) -> Option<u8> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConfirmAction {
+    Resign,
+    Abort,
+    NewGame,
+    SignOut,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PromptTarget {
+    LichessToken,
+    FriendName,
+    ChatMsg,
+    Fen,
+    Pgn,
+}
+
 pub struct ChivalryApp {
     window: Option<Arc<Window>>,
     renderer: Option<GpuRenderer>,
@@ -349,6 +367,7 @@ pub struct ChivalryApp {
     puzzle_step: usize,
     puzzle_streak: u32,
     puzzle_best_streak: u32,
+    puzzle_revealed: bool,
 
     // Cinema Classics state
     cinema_idx: usize,
@@ -466,6 +485,11 @@ pub struct ChivalryApp {
     show_cmd_palette: bool,
     cmd_query: String,
     show_accuracy: bool,
+    show_mobile_actions: bool,
+    confirm_action: Option<ConfirmAction>,
+    active_prompt_target: Option<PromptTarget>,
+    ime_shown: bool,
+    last_back_press: Option<Instant>,
     san_input: String,
     focus_san_next: bool,
     toast_msg: String,
@@ -762,16 +786,16 @@ impl ChivalryApp {
 
         let startup_toast = if has_saved_token {
             format!(
-                "Chivalry Chess v8.6 — Reconnecting Lichess ({} Archived Games)",
+                "ChivalryChess v8.7 — Reconnecting Lichess ({} Archived Games)",
                 archived_games.len()
             )
         } else if !archived_games.is_empty() {
             format!(
-                "Chivalry Chess v8.6 — Expansive Valley & Museum Marble Board ({} Archived)",
+                "ChivalryChess v8.7 — Mobile HUD, Fair Play & Verified Tactics ({} Archived)",
                 archived_games.len()
             )
         } else {
-            "Chivalry Chess v8.6 — Expansive Valley, Refined Warriors & Polished Boards".to_string()
+            "ChivalryChess v8.7 — Pure-Rust 3D, HD-2D & Tournament Lichess War-Table".to_string()
         };
 
         let now = Instant::now();
@@ -808,6 +832,7 @@ impl ChivalryApp {
             puzzle_step: 0,
             puzzle_streak: saved.puzzle_streak,
             puzzle_best_streak: saved.puzzle_best_streak.max(saved.puzzle_streak),
+            puzzle_revealed: false,
             cinema_idx: 0,
             cinema_step: 0,
             cinema_playing: false,
@@ -903,6 +928,11 @@ impl ChivalryApp {
             show_cmd_palette: false,
             cmd_query: String::new(),
             show_accuracy: false,
+            show_mobile_actions: false,
+            confirm_action: None,
+            active_prompt_target: None,
+            ime_shown: false,
+            last_back_press: None,
             san_input: String::new(),
             focus_san_next: false,
             toast_msg: startup_toast,
@@ -1029,17 +1059,29 @@ impl ChivalryApp {
         {
             return "1/2-1/2".to_string();
         }
+        if self.is_threefold_repetition() {
+            return "1/2-1/2".to_string();
+        }
         match self.board.status() {
             GameStatus::Checkmate(Color::White) => "1-0".to_string(),
             GameStatus::Checkmate(Color::Black) => "0-1".to_string(),
-            GameStatus::Stalemate | GameStatus::DrawFiftyMove | GameStatus::DrawInsufficient => {
-                "1/2-1/2".to_string()
-            }
+            GameStatus::Stalemate
+            | GameStatus::DrawFiftyMove
+            | GameStatus::DrawInsufficient
+            | GameStatus::DrawThreefold => "1/2-1/2".to_string(),
             GameStatus::Ongoing => {
                 if self.clock_base_sec > 0.0 && self.white_time <= 0.0 {
-                    "0-1".to_string()
+                    if self.board.has_mating_material(Color::Black) {
+                        "0-1".to_string()
+                    } else {
+                        "1/2-1/2".to_string()
+                    }
                 } else if self.clock_base_sec > 0.0 && self.black_time <= 0.0 {
-                    "1-0".to_string()
+                    if self.board.has_mating_material(Color::White) {
+                        "1-0".to_string()
+                    } else {
+                        "1/2-1/2".to_string()
+                    }
                 } else {
                     "*".to_string()
                 }
@@ -1245,6 +1287,32 @@ impl ChivalryApp {
         }
     }
 
+    fn position_hashes(&self) -> Vec<u64> {
+        let mut hashes = Vec::with_capacity(self.history.len() + 1);
+        for (before, _, _, _) in &self.history {
+            hashes.push(before.zobrist_hash());
+        }
+        hashes.push(self.board.zobrist_hash());
+        hashes
+    }
+
+    fn is_threefold_repetition(&self) -> bool {
+        if self.history.len() < 4 || self.game_mode == GameMode::LichessOnline {
+            return false;
+        }
+        let cur = self.board.zobrist_hash();
+        let mut count = 1usize;
+        for (before, _, _, _) in &self.history {
+            if before.zobrist_hash() == cur {
+                count += 1;
+                if count >= 3 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn game_over_status(&self) -> Option<String> {
         if self.game_mode == GameMode::LichessOnline && !self.online_status.is_empty() && self.online_status != "started" {
             return Some(match self.online_status.as_str() {
@@ -1263,9 +1331,14 @@ impl ChivalryApp {
                     Some(Color::Black) => format!("{} Wins on Time", self.black_name),
                     None => "Time Out".to_string(),
                 },
+                "timeout" => match self.online_winner {
+                    Some(Color::White) => format!("{} Wins (Opponent Left)", self.white_name),
+                    Some(Color::Black) => format!("{} Wins (Opponent Left)", self.black_name),
+                    None => "Game Timed Out".to_string(),
+                },
                 "stalemate" => "Stalemate — Draw".to_string(),
                 "draw" => "Draw Agreed".to_string(),
-                "aborted" => "Game Aborted".to_string(),
+                "aborted" | "noStart" => "Game Aborted".to_string(),
                 other => format!("Online Game Ended ({other})"),
             });
         }
@@ -1286,11 +1359,22 @@ impl ChivalryApp {
             )
         {
             if self.white_time <= 0.0 {
-                return Some("Mason Wins on Time".to_string());
+                return Some(if self.board.has_mating_material(Color::Black) {
+                    "Mason Wins on Time".to_string()
+                } else {
+                    "Draw (Timeout vs Insufficient Material)".to_string()
+                });
             }
             if self.black_time <= 0.0 {
-                return Some("Agatha Wins on Time".to_string());
+                return Some(if self.board.has_mating_material(Color::White) {
+                    "Agatha Wins on Time".to_string()
+                } else {
+                    "Draw (Timeout vs Insufficient Material)".to_string()
+                });
             }
+        }
+        if self.is_threefold_repetition() {
+            return Some("Draw (Threefold Repetition)".to_string());
         }
         match self.board.status() {
             GameStatus::Checkmate(Color::White) => Some("Checkmate — Agatha Knights Win!".to_string()),
@@ -1298,6 +1382,7 @@ impl ChivalryApp {
             GameStatus::Stalemate => Some("Stalemate — Draw".to_string()),
             GameStatus::DrawFiftyMove => Some("Draw (50-Move Rule)".to_string()),
             GameStatus::DrawInsufficient => Some("Draw (Insufficient Material)".to_string()),
+            GameStatus::DrawThreefold => Some("Draw (Threefold Repetition)".to_string()),
             GameStatus::Ongoing => None,
         }
     }
@@ -1727,10 +1812,17 @@ impl ChivalryApp {
             return;
         };
 
-        // Puzzle validation when player moves
+        // Puzzle validation when player moves (accept any legal checkmate on the final ply!)
         if self.game_mode == GameMode::Puzzle && !from_auto && self.puzzle_step < self.puzzle_sol.len() {
             let expected = &self.puzzle_sol[self.puzzle_step];
-            if mv.uci() != *expected {
+            let is_alt_mate = if self.puzzle_step + 1 == self.puzzle_sol.len() {
+                let mut probe = self.board.clone();
+                probe.make_move(mv);
+                matches!(probe.status(), GameStatus::Checkmate(_))
+            } else {
+                false
+            };
+            if mv.uci() != *expected && !is_alt_mate {
                 self.puzzle_streak = 0;
                 self.show_toast("Not the best tactic — try again!");
                 self.sound.play_select();
@@ -1933,13 +2025,17 @@ impl ChivalryApp {
                 self.trigger_callout("STALEMATE", egui::Color32::from_rgb(210, 220, 240));
                 self.show_toast("STALEMATE — DRAW");
             }
-            GameStatus::DrawFiftyMove | GameStatus::DrawInsufficient => {
+            GameStatus::DrawFiftyMove | GameStatus::DrawInsufficient | GameStatus::DrawThreefold => {
                 self.sound.play_defeat();
                 self.trigger_callout("DRAW", egui::Color32::from_rgb(210, 220, 240));
                 self.show_toast("DRAW");
             }
             GameStatus::Ongoing => {
-                if self.board.in_check(self.board.side) {
+                if self.is_threefold_repetition() {
+                    self.sound.play_defeat();
+                    self.trigger_callout("THREEFOLD DRAW", egui::Color32::from_rgb(210, 220, 240));
+                    self.show_toast("DRAW — Threefold Repetition!");
+                } else if self.board.in_check(self.board.side) {
                     self.sound.play_check();
                     self.trigger_callout("CHECK!", egui::Color32::from_rgb(255, 92, 102));
                     self.show_toast("CHECK!");
@@ -1990,7 +2086,7 @@ impl ChivalryApp {
                         self.execute_move(rmv, true);
                     }
                 }
-            } else {
+            } else if !self.puzzle_revealed {
                 self.puzzle_streak += 1;
                 if self.puzzle_streak > self.puzzle_best_streak {
                     self.puzzle_best_streak = self.puzzle_streak;
@@ -2001,10 +2097,14 @@ impl ChivalryApp {
                     "PUZZLE SOLVED! Streak: {} (Best {}) — Tap Next!",
                     self.puzzle_streak, self.puzzle_best_streak
                 ));
+            } else {
+                self.sound.play_select();
+                self.show_toast("Puzzle revealed (streak not incremented) — Tap Next!");
             }
         } else if self.game_mode == GameMode::VsAi
             && self.board.side != self.player_color
             && self.board.status() == GameStatus::Ongoing
+            && !self.is_threefold_repetition()
         {
             self.trigger_ai_search(false);
         }
@@ -2022,6 +2122,7 @@ impl ChivalryApp {
         }
         self.ai_thinking = true;
         let b = self.board.clone();
+        let hashes = self.position_hashes();
         let depth = if is_hint { 5 } else { self.ai_depth.clamp(1, 6) };
         let time_ms = if is_hint {
             550
@@ -2037,7 +2138,7 @@ impl ChivalryApp {
         };
         let tx = self.ai_tx.clone();
         thread::spawn(move || {
-            let res = b.search_best_move(depth, time_ms);
+            let res = b.search_best_move_with_history(&hashes, depth, time_ms);
             let (mv, eval_cp) = match res {
                 Some((m, e)) => (Some(m), e),
                 None => (None, b.evaluate_cp()),
@@ -2258,6 +2359,12 @@ impl ChivalryApp {
             self.puzzle_rating = p.rating;
             self.puzzle_sol = p.solution.iter().map(|s| s.to_string()).collect();
             self.puzzle_step = 0;
+            self.puzzle_revealed = false;
+            self.resigned_winner = None;
+            self.drawn_by_agreement = false;
+            self.pending_promo = None;
+            self.pending_confirm = None;
+            self.hint_move = None;
             self.history.clear();
             self.review_ply = None;
             self.redo_stack.clear();
@@ -2435,8 +2542,20 @@ impl ChivalryApp {
             if !matching.is_empty() {
                 if matching.len() > 1 && matching[0].promotion.is_some() {
                     self.pending_promo = Some((sel, sq));
-                } else if self.confirm_moves && matches!(self.game_mode, GameMode::VsAi | GameMode::Local2P) {
-                    self.pending_confirm = Some(matching[0]);
+                } else if self.confirm_moves
+                    && matches!(
+                        self.game_mode,
+                        GameMode::VsAi | GameMode::Local2P | GameMode::LichessOnline
+                    )
+                {
+                    // Tapping the pending destination square a second time confirms and plays immediately!
+                    if self.pending_confirm == Some(matching[0]) {
+                        self.pending_confirm = None;
+                        self.execute_move(matching[0], false);
+                    } else {
+                        self.pending_confirm = Some(matching[0]);
+                        self.sound.play_select();
+                    }
                 } else {
                     self.execute_move(matching[0], false);
                 }
@@ -2914,8 +3033,32 @@ impl ChivalryApp {
                     themes,
                 } => {
                     if let Some(b) = Board::from_fen(&fen) {
+                        self.lichess.stop_tv();
+                        self.lichess.stop_game_stream();
+                        self.online_game_id = None;
+                        self.online_status.clear();
                         self.game_mode = GameMode::Puzzle;
                         self.board = b;
+                        self.history.clear();
+                        self.redo_stack.clear();
+                        self.captured_by_white.clear();
+                        self.captured_by_black.clear();
+                        self.move_anims.clear();
+                        self.knockbacks.clear();
+                        self.arrows.clear();
+                        self.last_move = None;
+                        self.selected_sq = None;
+                        self.legal_for_selected.clear();
+                        self.hint_move = None;
+                        self.pending_promo = None;
+                        self.pending_confirm = None;
+                        self.premove = None;
+                        self.resigned_winner = None;
+                        self.drawn_by_agreement = false;
+                        self.eval_cp = self.board.evaluate_cp();
+                        self.eval_history = vec![self.eval_cp];
+                        self.game_review = None;
+                        self.review_running = false;
                         self.review_ply = None;
                         self.player_color = self.board.side;
                         self.orientation = self.board.side;
@@ -2924,6 +3067,7 @@ impl ChivalryApp {
                         self.puzzle_rating = rating;
                         self.puzzle_sol = solution_uci;
                         self.puzzle_step = 0;
+                        self.puzzle_revealed = false;
                         self.white_name = self.puzzle_title.clone();
                         self.black_name = format!("{rating} · {themes}");
                         self.fen_input = fen;
@@ -3988,7 +4132,8 @@ impl ChivalryApp {
                     ));
                 }
             }
-            if self.show_heatmap {
+            let online_active = self.is_online_active();
+            if self.show_heatmap && !online_active {
                 for sq in 0..64u8 {
                     let wa = disp_board.is_square_attacked(sq, Color::White);
                     let ba = disp_board.is_square_attacked(sq, Color::Black);
@@ -4006,7 +4151,7 @@ impl ChivalryApp {
                     }
                 }
             }
-            if self.show_threats {
+            if self.show_threats && !online_active {
                 for sq in 0..64u8 {
                     if let Some(p) = disp_board.squares[sq as usize] {
                         if p.kind != PieceKind::King
@@ -4444,6 +4589,85 @@ impl ChivalryApp {
         }
 
         let disp_for_ui = self.displayed_board().clone();
+        let online_fair_play = self.is_online_active();
+
+        // Handle Android native text-input dialog result (bulletproof IME/paste for Token, Chat, Friend, FEN, PGN!)
+        if let Some(txt) = self.sound.poll_prompt_result() {
+            if let Some(target) = self.active_prompt_target.take() {
+                match target {
+                    PromptTarget::LichessToken => {
+                        self.lichess_token_input = txt.trim().to_string();
+                        if !self.lichess_token_input.is_empty() {
+                            let tok = self.lichess_token_input.clone();
+                            self.lichess.verify_token(tok);
+                        }
+                    }
+                    PromptTarget::FriendName => {
+                        self.online_friend_input = txt.trim().to_string();
+                    }
+                    PromptTarget::ChatMsg => {
+                        self.online_chat_input = txt;
+                        if !self.online_chat_input.trim().is_empty() {
+                            if let Some(gid) = self.online_game_id.clone() {
+                                let msg = self.online_chat_input.clone();
+                                self.online_chat_input.clear();
+                                self.lichess.send_chat(&gid, &msg);
+                            }
+                        }
+                    }
+                    PromptTarget::Fen => {
+                        self.fen_input = txt.trim().to_string();
+                    }
+                    PromptTarget::Pgn => {
+                        self.pgn_input = txt;
+                    }
+                }
+            }
+        }
+
+        // Handle Android hardware/gesture Back press cleanly (close modals/drawers first, double-back to exit!)
+        if self.sound.consume_back_press() {
+            let dismissed = self.confirm_action.take().is_some()
+                || self.pending_promo.take().is_some()
+                || self.pending_confirm.take().is_some()
+                || std::mem::take(&mut self.show_cmd_palette)
+                || std::mem::take(&mut self.show_settings)
+                || std::mem::take(&mut self.show_lobby)
+                || std::mem::take(&mut self.show_accuracy)
+                || std::mem::take(&mut self.show_mobile_actions)
+                || std::mem::take(&mut self.show_mode_menu)
+                || std::mem::take(&mut self.show_ledger)
+                || std::mem::take(&mut self.show_dock_extra)
+                || std::mem::take(&mut self.zen_mode)
+                || self.selected_sq.take().is_some();
+            if dismissed {
+                self.legal_for_selected.clear();
+            } else {
+                let now = Instant::now();
+                if self
+                    .last_back_press
+                    .map(|t| now.duration_since(t) < Duration::from_secs(2))
+                    .unwrap_or(false)
+                {
+                    self.flush_settings_if_dirty(true);
+                    self.sound.finish_app();
+                } else {
+                    self.last_back_press = Some(now);
+                    self.show_toast("Swipe back again to exit ChivalryChess");
+                }
+            }
+        }
+
+        // Sync Android soft keyboard when egui TextEdit gains/loses keyboard focus
+        let wants_kb = ctx.wants_keyboard_input();
+        if wants_kb != self.ime_shown {
+            self.ime_shown = wants_kb;
+            if wants_kb {
+                self.sound.show_soft_input();
+            } else {
+                self.sound.hide_soft_input();
+            }
+        }
 
         // 0. WHEN IN LICHESS 2D MODE: RENDER EXACT v4.3.0 256px BÉZIER GRANDMASTER STAUNTON BOARD!
         if self.visual_mode == VisualMode::LichessFlat {
@@ -4499,9 +4723,10 @@ impl ChivalryApp {
                     dragging_sq: self.dragging_sq,
                     drag_pos: drag_pos_2d,
                     arrows: &self.arrows,
-                    pv_arrows: &pv_arrows,
-                    show_heatmap: self.show_heatmap,
-                    show_threats: self.show_threats,
+                    pv_arrows: if online_fair_play { &[] } else { &pv_arrows },
+                    show_heatmap: self.show_heatmap && !online_fair_play,
+                    show_threats: self.show_threats && !online_fair_play,
+                    show_coords: self.game_mode != GameMode::Vision,
                     anims: &anims_2d,
                     right_drag_from: &mut self.right_drag_from_2d,
                     arrow_draw_mode: self.arrow_draw_mode_2d,
@@ -4528,6 +4753,9 @@ impl ChivalryApp {
                         if from != to {
                             self.handle_square_tap(to);
                         }
+                    }
+                    Board2DAction::DragCancel => {
+                        self.dragging_sq = None;
                     }
                     Board2DAction::ToggleArrow(from, to, color) => self.toggle_arrow(from, to, color),
                     Board2DAction::ZoomDelta(d) => {
@@ -4559,9 +4787,10 @@ impl ChivalryApp {
                 );
             }
 
-            // Projected Golden a-h / 1-8 War-Table Rim Coordinates (hide when zoomed low/close so letters never float across warriors!)
+            // Projected Golden a-h / 1-8 War-Table Rim Coordinates (works in BOTH 3D and HD-2D; hidden in Vision Blitz!)
             if self.show_coords_3d
-                && self.visual_mode == VisualMode::Mode3D
+                && self.game_mode != GameMode::Vision
+                && matches!(self.visual_mode, VisualMode::Mode3D | VisualMode::Hd2D)
                 && self.cam_pitch > 0.45
                 && self.cam_dist > 8.2
             {
@@ -4633,8 +4862,18 @@ impl ChivalryApp {
         // Modern 2026 Neutral Smoked-Graphite Spatial Glass Tints (clean, timeless, WCAG AAA readability!)
         let clear_tint = [0.052, 0.058, 0.078];
         let deep_tint = [0.040, 0.045, 0.062];
-        let top_safe: f32 = if cfg!(target_os = "android") { 16.0 } else { 12.0 };
-        let bot_safe: f32 = if cfg!(target_os = "android") { -28.0 } else { -14.0 };
+        let ppp = ctx.pixels_per_point().max(1.0);
+        let safe_px = self.sound.get_safe_insets_px();
+        let top_safe: f32 = if cfg!(target_os = "android") {
+            ((safe_px[0] as f32 / ppp) + 8.0).max(20.0)
+        } else {
+            12.0
+        };
+        let bot_safe: f32 = if cfg!(target_os = "android") {
+            -(((safe_px[1] as f32 / ppp) + 12.0).max(28.0))
+        } else {
+            -14.0
+        };
 
         // ZEN MODE: Clean unobstructed view with single Exit Zen capsule
         if self.zen_mode {
@@ -4657,11 +4896,13 @@ impl ChivalryApp {
         // Use 2-Row Unified Responsive Header whenever width < 980dp (Portrait Tablets, Phones & Narrow Windows) -> ZERO OVERLAP GUARANTEED!
         let compact = screen.width() < 980.0;
 
-        // Crisp Dark-Frosted Solid Modal Backing (Order::Foreground + solid backing guarantees Lichess 2D NEVER bleeds through!)
+        // Crisp Dark-Frosted Solid Modal Backing (Order::Foreground + interactive scrim blocks clicks to chessboard!)
         let any_modal = self.show_settings
             || self.show_lobby
             || self.show_cmd_palette
             || self.show_accuracy
+            || self.show_mobile_actions
+            || self.confirm_action.is_some()
             || self.pending_promo.is_some();
         let modal_frame = egui::Frame::none()
             .fill(egui::Color32::from_rgba_unmultiplied(15, 19, 29, 248))
@@ -4669,19 +4910,30 @@ impl ChivalryApp {
             .stroke(egui::Stroke::new(1.2_f32, egui::Color32::from_rgba_unmultiplied(248, 208, 108, 145)))
             .inner_margin(egui::Margin::symmetric(18.0, 16.0));
         if any_modal {
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Middle,
-                egui::Id::new("modal_scrim"),
-            ))
-            .rect_filled(
-                screen,
-                egui::Rounding::ZERO,
-                egui::Color32::from_rgba_unmultiplied(4, 7, 14, 178),
-            );
+            egui::Area::new(egui::Id::new("modal_scrim"))
+                .fixed_pos(screen.min)
+                .order(egui::Order::Middle)
+                .show(ctx, |ui| {
+                    let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+                    ui.painter().rect_filled(
+                        rect,
+                        egui::Rounding::ZERO,
+                        egui::Color32::from_rgba_unmultiplied(4, 7, 14, 178),
+                    );
+                    if resp.clicked() {
+                        self.show_settings = false;
+                        self.show_lobby = false;
+                        self.show_cmd_palette = false;
+                        self.show_accuracy = false;
+                        self.show_mobile_actions = false;
+                        self.confirm_action = None;
+                        self.pending_promo = None;
+                    }
+                });
         }
 
-        // 1. LEFT-EDGE DUAL-FACTION ADVANTAGE GAUGE RIBBON (Never touches top bar or bottom dock!)
-        if !compact {
+        // 1. LEFT-EDGE DUAL-FACTION ADVANTAGE GAUGE RIBBON (Fair Play: hidden during live Lichess matches!)
+        if !compact && !online_fair_play {
             let bar_h = (screen.height() - 190.0).clamp(160.0, 360.0);
             let r = egui::Area::new(egui::Id::new("eval_bar"))
                 .anchor(egui::Align2::LEFT_CENTER, [12.0, 0.0])
@@ -4690,15 +4942,10 @@ impl ChivalryApp {
                         .inner_margin(egui::Margin::symmetric(6.0, 9.0))
                         .show(ui, |ui| {
                             ui.vertical_centered(|ui| {
-                                let eval_val = self.eval_cp as f32 / 100.0;
-                                let lbl = if eval_val >= 0.0 {
-                                    format!("+{:.1}", eval_val)
-                                } else {
-                                    format!("{:.1}", eval_val)
-                                };
-                                let eval_col = if eval_val > 0.4 {
+                                let lbl = fmt_cp_eval(self.eval_cp);
+                                let eval_col = if self.eval_cp > 40 {
                                     egui::Color32::from_rgb(134, 214, 255)
-                                } else if eval_val < -0.4 {
+                                } else if self.eval_cp < -40 {
                                     egui::Color32::from_rgb(255, 130, 140)
                                 } else {
                                     egui::Color32::from_rgb(252, 224, 136)
@@ -4715,24 +4962,32 @@ impl ChivalryApp {
                                     egui::Sense::hover(),
                                 );
                                 let p = ui.painter();
+                                let w_frac = (0.5 + (self.eval_cp as f32 / 900.0).tanh() * 0.48)
+                                    .clamp(0.04, 0.96);
+                                let fill_h = rail.height() * w_frac;
+                                let (w_rect, border_y) = if self.orientation == Color::White {
+                                    let by = rail.max.y - fill_h;
+                                    (
+                                        egui::Rect::from_min_max(egui::pos2(rail.min.x, by), rail.max),
+                                        by,
+                                    )
+                                } else {
+                                    let by = rail.min.y + fill_h;
+                                    (
+                                        egui::Rect::from_min_max(rail.min, egui::pos2(rail.max.x, by)),
+                                        by,
+                                    )
+                                };
                                 p.rect_filled(
                                     rail,
                                     egui::Rounding::same(7.0),
                                     egui::Color32::from_rgb(64, 24, 34),
-                                );
-                                let w_frac = (0.5 + (self.eval_cp as f32 / 900.0).tanh() * 0.48)
-                                    .clamp(0.04, 0.96);
-                                let fill_h = rail.height() * w_frac;
-                                let w_rect = egui::Rect::from_min_max(
-                                    egui::pos2(rail.min.x, rail.max.y - fill_h),
-                                    rail.max,
                                 );
                                 p.rect_filled(
                                     w_rect,
                                     egui::Rounding::same(7.0),
                                     egui::Color32::from_rgb(234, 244, 255),
                                 );
-                                let border_y = rail.max.y - fill_h;
                                 p.line_segment(
                                     [egui::pos2(rail.min.x, border_y), egui::pos2(rail.max.x, border_y)],
                                     egui::Stroke::new(2.2_f32, egui::Color32::from_rgb(248, 206, 92)),
@@ -5161,8 +5416,9 @@ impl ChivalryApp {
                                     if ui.button("Reveal").clicked() {
                                         if let Some(uci) = self.puzzle_sol.get(self.puzzle_step).cloned() {
                                             if let Some(m) = self.board.parse_uci(&uci) {
-                                                self.puzzle_step += 1;
-                                                self.execute_move(m, true);
+                                                self.puzzle_revealed = true;
+                                                self.puzzle_streak = 0;
+                                                self.execute_move(m, false);
                                             }
                                         }
                                     }
@@ -5306,50 +5562,142 @@ impl ChivalryApp {
         let unlim = self.clock_base_sec <= 0.0;
 
         if compact {
+            let short_name = |name: &str| -> String {
+                let trimmed = name.trim();
+                if trimmed.chars().count() <= 13 {
+                    trimmed.to_string()
+                } else {
+                    let s: String = trimmed.chars().take(12).collect();
+                    format!("{s}…")
+                }
+            };
+            let w_mat: i32 = self.captured_by_white.iter().map(|k| k.value() / 100).sum();
+            let b_mat: i32 = self.captured_by_black.iter().map(|k| k.value() / 100).sum();
+            let w_diff = if w_mat > b_mat { format!(" +{}", w_mat - b_mat) } else { String::new() };
+            let b_diff = if b_mat > w_mat { format!(" +{}", b_mat - w_mat) } else { String::new() };
+            let opp_draw = self.is_online_active()
+                && if self.player_color == Color::White {
+                    self.online_bdraw
+                } else {
+                    self.online_wdraw
+                };
+
             let r = egui::Area::new(egui::Id::new("clock_ribbon_compact"))
                 .anchor(egui::Align2::CENTER_TOP, [0.0, top_safe + 94.0])
                 .show(ctx, |ui| {
                     glass_frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let w_active = self.board.side == Color::White;
-                            let b_active = !w_active;
-                            ui.label(
-                                egui::RichText::new(format!("Agatha {}", fmt_t(self.white_time, unlim)))
+                        ui.set_max_width((screen.width() - 20.0).max(260.0));
+                        ui.vertical(|ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                let w_active = self.board.side == Color::White;
+                                let b_active = !w_active;
+                                let w_low = !unlim && self.white_time < 20.0;
+                                let b_low = !unlim && self.black_time < 20.0;
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "W: {}{} {}",
+                                        short_name(&self.white_name),
+                                        w_diff,
+                                        fmt_t(self.white_time, unlim)
+                                    ))
                                     .monospace()
                                     .strong()
-                                    .size(13.5)
-                                    .color(if w_active {
+                                    .size(12.5)
+                                    .color(if w_low {
+                                        egui::Color32::from_rgb(255, 102, 108)
+                                    } else if w_active {
                                         egui::Color32::from_rgb(122, 206, 255)
                                     } else {
                                         egui::Color32::from_rgb(200, 210, 228)
                                     }),
-                            );
-                            ui.separator();
-                            let turn_tag = if self.ai_thinking { "AI..." } else if w_active { "White" } else { "Black" };
-                            ui.label(
-                                egui::RichText::new(turn_tag)
-                                    .strong()
-                                    .size(12.5)
-                                    .color(egui::Color32::from_rgb(252, 222, 128)),
-                            );
-                            ui.separator();
-                            ui.label(
-                                egui::RichText::new(format!("Mason {}", fmt_t(self.black_time, unlim)))
+                                );
+                                ui.separator();
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "B: {}{} {}",
+                                        short_name(&self.black_name),
+                                        b_diff,
+                                        fmt_t(self.black_time, unlim)
+                                    ))
                                     .monospace()
                                     .strong()
-                                    .size(13.5)
-                                    .color(if b_active {
+                                    .size(12.5)
+                                    .color(if b_low {
+                                        egui::Color32::from_rgb(255, 102, 108)
+                                    } else if b_active {
                                         egui::Color32::from_rgb(255, 130, 140)
                                     } else {
                                         egui::Color32::from_rgb(200, 210, 228)
                                     }),
-                            );
+                                );
+                                let act_lbl = if opp_draw {
+                                    "Draw Offer!"
+                                } else if self.is_online_active() {
+                                    "Match"
+                                } else {
+                                    "Actions"
+                                };
+                                let act_btn = egui::Button::new(
+                                    egui::RichText::new(act_lbl).strong().size(12.0).color(
+                                        if opp_draw {
+                                            egui::Color32::from_rgb(18, 14, 6)
+                                        } else {
+                                            egui::Color32::from_rgb(248, 220, 134)
+                                        },
+                                    ),
+                                )
+                                .min_size(egui::vec2(58.0, 28.0))
+                                .fill(if opp_draw {
+                                    egui::Color32::from_rgb(248, 208, 102)
+                                } else {
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+                                })
+                                .rounding(99.0);
+                                if ui.add(act_btn).clicked() {
+                                    self.show_mobile_actions = !self.show_mobile_actions;
+                                }
+                            });
+
+                            // Slim horizontal advantage gauge on mobile (hidden during live Lichess Fair Play!)
+                            if !online_fair_play {
+                                ui.add_space(2.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new(fmt_cp_eval(self.eval_cp))
+                                            .monospace()
+                                            .size(10.5)
+                                            .strong()
+                                            .color(egui::Color32::from_rgb(248, 224, 142)),
+                                    );
+                                    let bar_w = (ui.available_width()).max(90.0);
+                                    let (rail, _) = ui.allocate_exact_size(
+                                        egui::vec2(bar_w, 5.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    let p = ui.painter();
+                                    p.rect_filled(
+                                        rail,
+                                        egui::Rounding::same(3.0),
+                                        egui::Color32::from_rgb(64, 24, 34),
+                                    );
+                                    let w_frac = (0.5 + (self.eval_cp as f32 / 900.0).tanh() * 0.48)
+                                        .clamp(0.04, 0.96);
+                                    p.rect_filled(
+                                        egui::Rect::from_min_size(
+                                            rail.min,
+                                            egui::vec2(rail.width() * w_frac, rail.height()),
+                                        ),
+                                        egui::Rounding::same(3.0),
+                                        egui::Color32::from_rgb(234, 244, 255),
+                                    );
+                                });
+                            }
                         });
                     });
                 })
                 .response
                 .rect;
-            push_glass_acc(glass, r, 99.0, 0.80, deep_tint, turn_accent);
+            push_glass_acc(glass, r, 99.0, 0.82, deep_tint, turn_accent);
         } else {
             let r = egui::Area::new(egui::Id::new("clock_plate"))
                 .anchor(egui::Align2::LEFT_BOTTOM, [54.0, bot_safe])
@@ -5403,9 +5751,13 @@ impl ChivalryApp {
                                     )
                                     .clicked()
                                 {
-                                    self.show_ledger = true;
-                                    self.ledger_tab = LedgerTab::Book;
-                                    self.lichess.fetch_opening_book(self.board.to_fen(), self.book_masters);
+                                    if online_fair_play {
+                                        self.show_toast("Opening Explorer is disabled during live Lichess games (Fair Play)!");
+                                    } else {
+                                        self.show_ledger = true;
+                                        self.ledger_tab = LedgerTab::Book;
+                                        self.lichess.fetch_opening_book(self.board.to_fen(), self.book_masters);
+                                    }
                                 }
                             }
 
@@ -5581,8 +5933,7 @@ impl ChivalryApp {
                                         self.show_toast("Game Drawn by Agreement");
                                     }
                                     if ui.small_button("Resign").clicked() {
-                                        self.resigned_winner = Some(self.board.side.opp());
-                                        self.show_toast("Match Resigned");
+                                        self.confirm_action = Some(ConfirmAction::Resign);
                                     }
                                     if !self.history.is_empty() && ui.small_button("Report").clicked() {
                                         self.show_accuracy = true;
@@ -5630,14 +5981,14 @@ impl ChivalryApp {
                                         if let Some(gid) = self.online_game_id.clone() {
                                             if self.history.len() < 2 {
                                                 if ui.small_button("Abort").clicked() {
-                                                    self.lichess.abort_game(&gid);
+                                                    self.confirm_action = Some(ConfirmAction::Abort);
                                                 }
                                             } else {
                                                 if ui.small_button("Offer Draw").clicked() {
                                                     self.lichess.handle_draw(&gid, true);
                                                 }
                                                 if ui.small_button("Resign").clicked() {
-                                                    self.lichess.resign_game(&gid);
+                                                    self.confirm_action = Some(ConfirmAction::Resign);
                                                 }
                                             }
                                         }
@@ -5888,12 +6239,13 @@ impl ChivalryApp {
             push_glass(glass, r, 99.0, 0.84, deep_tint);
         }
 
-        // 8B. COMPACT PRIMARY BOTTOM COMMAND DOCK (ANDROID GESTURE-BAR SAFE!)
+        // 8B. COMPACT PRIMARY BOTTOM COMMAND DOCK (ANDROID GESTURE-BAR SAFE & WRAPS ON NARROW PHONES!)
         let r = egui::Area::new(egui::Id::new("bottom_dock"))
             .anchor(egui::Align2::CENTER_BOTTOM, [0.0, bot_safe])
             .show(ctx, |ui| {
                 glass_frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
+                    ui.set_max_width((screen.width() - 18.0).max(260.0));
+                    ui.horizontal_wrapped(|ui| {
                         let new_btn = egui::Button::new(
                             egui::RichText::new("+ New")
                                 .strong()
@@ -5903,7 +6255,13 @@ impl ChivalryApp {
                         .stroke(egui::Stroke::NONE)
                         .rounding(99.0);
                         if ui.add(new_btn).clicked() {
-                            self.new_game(self.game_mode, self.player_color);
+                            if (self.is_online_active() || self.history.len() >= 4)
+                                && self.game_over_status().is_none()
+                            {
+                                self.confirm_action = Some(ConfirmAction::NewGame);
+                            } else {
+                                self.new_game(self.game_mode, self.player_color);
+                            }
                         }
                         if ui.button("Undo").clicked() {
                             self.undo_move();
@@ -6085,7 +6443,7 @@ impl ChivalryApp {
                                             self.start_game_review();
                                         }
                                     }
-                                    if self.is_reviewing() && ui.small_button("Branch").clicked() {
+                                    if self.is_reviewing() && !online_fair_play && ui.small_button("Branch").clicked() {
                                         if let Some(ply) = self.review_ply.take() {
                                             let target_board = if ply == 0 {
                                                 self.history.first().map(|h| h.0.clone()).unwrap_or_else(Board::starting)
@@ -6300,6 +6658,14 @@ impl ChivalryApp {
                                 }
                             }
                             LedgerTab::Book => {
+                                if online_fair_play {
+                                    ui.label(
+                                        egui::RichText::new("Opening Explorer is disabled during live Lichess games (Fair Play).")
+                                            .strong()
+                                            .size(12.0)
+                                            .color(egui::Color32::from_rgb(255, 208, 118)),
+                                    );
+                                } else {
                                 ui.label(
                                     egui::RichText::new(self.opening_name.as_str())
                                         .strong()
@@ -6369,41 +6735,75 @@ impl ChivalryApp {
                                         self.execute_move(m, false);
                                     }
                                 }
+                                }
                             }
                             LedgerTab::Tools => {
                                 ui.label(egui::RichText::new("FEN Position:").strong().size(11.5));
                                 ui.text_edit_singleline(&mut self.fen_input);
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     if ui.button("Load FEN").clicked() {
-                                        let f = self.fen_input.trim().to_string();
-                                        if let Some(b) = Board::from_fen(&f) {
-                                            self.board = b;
-                                            self.history.clear();
-                                            self.eval_history = vec![self.board.evaluate_cp()];
-                                            self.review_ply = None;
-                                            self.recompute_captures();
-                                            self.refresh_opening_and_book();
-                                            self.shadow_dirty = true;
-                                            self.show_toast("Loaded FEN Position!");
+                                        if online_fair_play {
+                                            self.show_toast("Cannot load FEN during an active Lichess match!");
                                         } else {
-                                            self.show_toast("Invalid FEN string");
+                                            let f = self.fen_input.trim().to_string();
+                                            if let Some(b) = Board::from_fen(&f) {
+                                                self.board = b;
+                                                self.history.clear();
+                                                self.eval_history = vec![self.board.evaluate_cp()];
+                                                self.review_ply = None;
+                                                self.recompute_captures();
+                                                self.refresh_opening_and_book();
+                                                self.shadow_dirty = true;
+                                                self.show_toast("Loaded FEN Position!");
+                                            } else {
+                                                self.show_toast("Invalid FEN string");
+                                            }
                                         }
                                     }
                                     if ui.button("Sync FEN").clicked() {
                                         self.fen_input = self.board.to_fen();
+                                        self.sound.set_clipboard_text(&self.fen_input);
+                                    }
+                                    #[cfg(target_os = "android")]
+                                    if ui.button("Paste").clicked() {
+                                        if let Some(clip) = self.sound.get_clipboard_text() {
+                                            if !clip.trim().is_empty() {
+                                                self.fen_input = clip.trim().to_string();
+                                                self.show_toast("Pasted FEN from clipboard");
+                                            }
+                                        }
+                                    }
+                                    #[cfg(target_os = "android")]
+                                    if ui.button("Type").clicked() {
+                                        self.active_prompt_target = Some(PromptTarget::Fen);
+                                        self.sound.prompt_text_input("Enter FEN Position", &self.fen_input, false);
                                     }
                                 });
                                 ui.add_space(6.0);
                                 ui.label(egui::RichText::new("PGN Moves:").strong().size(11.5));
                                 ui.add(egui::TextEdit::multiline(&mut self.pgn_input).desired_rows(4));
-                                ui.horizontal(|ui| {
+                                ui.horizontal_wrapped(|ui| {
                                     if ui.button("Export PGN").clicked() {
                                         self.pgn_input = self.export_pgn();
+                                        self.sound.set_clipboard_text(&self.pgn_input);
                                         self.show_toast("Exported game PGN");
                                     }
                                     if ui.button("Load PGN").clicked() {
-                                        let p = self.pgn_input.clone();
-                                        self.load_pgn(&p);
+                                        if online_fair_play {
+                                            self.show_toast("Cannot load PGN during an active Lichess match!");
+                                        } else {
+                                            let p = self.pgn_input.clone();
+                                            self.load_pgn(&p);
+                                        }
+                                    }
+                                    #[cfg(target_os = "android")]
+                                    if ui.button("Paste").clicked() {
+                                        if let Some(clip) = self.sound.get_clipboard_text() {
+                                            if !clip.trim().is_empty() {
+                                                self.pgn_input = clip;
+                                                self.show_toast("Pasted PGN from clipboard");
+                                            }
+                                        }
                                     }
                                 });
                             }
@@ -6459,10 +6859,10 @@ impl ChivalryApp {
                                             }
                                         }
                                     });
-                                    ui.horizontal(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
                                         let resp = ui.add(
                                             egui::TextEdit::singleline(&mut self.online_chat_input)
-                                                .desired_width(210.0)
+                                                .desired_width(185.0)
                                                 .hint_text("Message opponent..."),
                                         );
                                         let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -6470,6 +6870,11 @@ impl ChivalryApp {
                                             let msg = self.online_chat_input.clone();
                                             self.online_chat_input.clear();
                                             self.lichess.send_chat(&gid, &msg);
+                                        }
+                                        #[cfg(target_os = "android")]
+                                        if ui.button("Type").clicked() {
+                                            self.active_prompt_target = Some(PromptTarget::ChatMsg);
+                                            self.sound.prompt_text_input("Chat Message", &self.online_chat_input, false);
                                         }
                                     });
                                 } else {
@@ -7045,30 +7450,40 @@ impl ChivalryApp {
                                     self.lichess.fetch_ongoing_games();
                                 }
                                 if ui.small_button("Sign Out").clicked() {
-                                    self.lichess.sign_out();
-                                    self.lichess_token_input.clear();
-                                    self.online_ongoing.clear();
-                                    self.online_challenges.clear();
-                                    self.online_seeking = false;
-                                    self.online_seek_status.clear();
-                                    self.flush_settings_if_dirty(true);
-                                    self.show_toast("Signed out of Lichess (saved token cleared)");
+                                    self.confirm_action = Some(ConfirmAction::SignOut);
                                 }
                             });
                         } else {
                             ui.label(
-                                egui::RichText::new("Paste a Lichess Personal Access Token (lichess.org/account/oauth/token with board:play scope):")
+                                egui::RichText::new("Paste a Lichess Personal Access Token (lichess.org/account/oauth/token with board:play + challenge:write scopes):")
                                     .size(11.0)
                                     .color(egui::Color32::from_rgb(198, 208, 226)),
                             );
                         }
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.lichess_token_input)
                                     .password(true)
-                                    .desired_width((lob_w - 125.0).max(150.0))
+                                    .desired_width((lob_w - 175.0).max(140.0))
                                     .hint_text("lip_xxxxxxxxxxxxxxxx..."),
                             );
+                            #[cfg(target_os = "android")]
+                            if ui.button("Paste").clicked() {
+                                if let Some(clip) = self.sound.get_clipboard_text() {
+                                    let trimmed = clip.trim().to_string();
+                                    if !trimmed.is_empty() {
+                                        self.lichess_token_input = trimmed;
+                                        self.show_toast("Token pasted from clipboard — tap Link Account!");
+                                    } else {
+                                        self.show_toast("Clipboard is empty");
+                                    }
+                                }
+                            }
+                            #[cfg(target_os = "android")]
+                            if ui.button("Type").clicked() {
+                                self.active_prompt_target = Some(PromptTarget::LichessToken);
+                                self.sound.prompt_text_input("Lichess API Token", &self.lichess_token_input, true);
+                            }
                             if ui.button("Link Account").clicked() {
                                 let tok = self.lichess_token_input.clone();
                                 self.lichess.verify_token(tok);
@@ -7180,12 +7595,17 @@ impl ChivalryApp {
                         }
                         // Challenge a Specific Friend + Live Lichess Stockfish (plays inside app!)
                         ui.add_space(4.0);
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.online_friend_input)
-                                    .desired_width(145.0)
+                                    .desired_width(140.0)
                                     .hint_text("Lichess username..."),
                             );
+                            #[cfg(target_os = "android")]
+                            if ui.button("Type").clicked() {
+                                self.active_prompt_target = Some(PromptTarget::FriendName);
+                                self.sound.prompt_text_input("Lichess Opponent Username", &self.online_friend_input, false);
+                            }
                             if ui.button("Challenge Friend").clicked() {
                                 let opp = self.online_friend_input.clone();
                                 let col = self.online_seek_color.clone();
@@ -7308,22 +7728,276 @@ impl ChivalryApp {
             push_glass(glass, r, 26.0, 0.82, deep_tint);
         }
 
-        // 12. PROMOTION PICKER
+        // 11B. COMPACT MOBILE MATCH ACTIONS SHEET (Resign, Draw, Accept/Decline Draw, Abort, Chat, Report, Zen!)
+        if self.show_mobile_actions {
+            let r = egui::Area::new(egui::Id::new("mobile_actions_sheet"))
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    modal_frame.show(ui, |ui| {
+                        ui.set_width((screen.width() - 40.0).clamp(260.0, 340.0));
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("Match Actions")
+                                    .strong()
+                                    .size(15.5)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.button("Close").clicked() {
+                                    self.show_mobile_actions = false;
+                                }
+                            });
+                        });
+                        ui.separator();
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{}  vs  {}",
+                                self.white_name, self.black_name
+                            ))
+                            .strong()
+                            .size(12.5)
+                            .color(egui::Color32::from_rgb(218, 228, 246)),
+                        );
+                        if !self.opening_name.is_empty() && self.opening_name != "Starting Position" {
+                            ui.label(
+                                egui::RichText::new(self.opening_name.as_str())
+                                    .size(11.5)
+                                    .color(egui::Color32::from_rgb(152, 234, 255)),
+                            );
+                        }
+                        ui.add_space(6.0);
+
+                        if self.game_mode == GameMode::LichessOnline && self.is_online_active() {
+                            let opp_draw = if self.player_color == Color::White {
+                                self.online_bdraw
+                            } else {
+                                self.online_wdraw
+                            };
+                            if opp_draw {
+                                ui.label(
+                                    egui::RichText::new("Your opponent offered a draw:")
+                                        .strong()
+                                        .color(egui::Color32::from_rgb(255, 224, 118)),
+                                );
+                                ui.horizontal(|ui| {
+                                    if let Some(gid) = self.online_game_id.clone() {
+                                        if ui.add(egui::Button::new("Accept Draw").min_size(egui::vec2(110.0, 38.0))).clicked() {
+                                            self.lichess.handle_draw(&gid, true);
+                                            self.show_mobile_actions = false;
+                                        }
+                                        if ui.add(egui::Button::new("Decline").min_size(egui::vec2(96.0, 38.0))).clicked() {
+                                            self.lichess.handle_draw(&gid, false);
+                                            self.show_mobile_actions = false;
+                                        }
+                                    }
+                                });
+                                ui.add_space(6.0);
+                            }
+                            ui.horizontal_wrapped(|ui| {
+                                if let Some(gid) = self.online_game_id.clone() {
+                                    if self.history.len() < 2 {
+                                        if ui.add(egui::Button::new("Abort Game").min_size(egui::vec2(115.0, 38.0))).clicked() {
+                                            self.show_mobile_actions = false;
+                                            self.confirm_action = Some(ConfirmAction::Abort);
+                                        }
+                                    } else {
+                                        if ui.add(egui::Button::new("Offer Draw").min_size(egui::vec2(110.0, 38.0))).clicked() {
+                                            self.lichess.handle_draw(&gid, true);
+                                            self.show_mobile_actions = false;
+                                        }
+                                        if ui.add(egui::Button::new("Resign").min_size(egui::vec2(96.0, 38.0))).clicked() {
+                                            self.show_mobile_actions = false;
+                                            self.confirm_action = Some(ConfirmAction::Resign);
+                                        }
+                                    }
+                                }
+                                if ui
+                                    .add(
+                                        egui::Button::new(format!("Chat ({})", self.online_chat.len()))
+                                            .min_size(egui::vec2(96.0, 38.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.show_mobile_actions = false;
+                                    self.show_ledger = true;
+                                    self.ledger_tab = LedgerTab::Chat;
+                                }
+                            });
+                        } else if matches!(self.game_mode, GameMode::VsAi | GameMode::Local2P) {
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.add(egui::Button::new("Agree Draw").min_size(egui::vec2(106.0, 38.0))).clicked() {
+                                    self.drawn_by_agreement = true;
+                                    self.show_mobile_actions = false;
+                                    self.show_toast("Game Drawn by Agreement");
+                                }
+                                if ui.add(egui::Button::new("Resign").min_size(egui::vec2(96.0, 38.0))).clicked() {
+                                    self.show_mobile_actions = false;
+                                    self.confirm_action = Some(ConfirmAction::Resign);
+                                }
+                                if !self.history.is_empty()
+                                    && ui.add(egui::Button::new("Coach Report").min_size(egui::vec2(118.0, 38.0))).clicked()
+                                {
+                                    self.show_mobile_actions = false;
+                                    self.show_accuracy = true;
+                                }
+                            });
+                        }
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.add(egui::Button::new("Flip Board").min_size(egui::vec2(96.0, 36.0))).clicked() {
+                                self.orientation = self.orientation.opp();
+                                self.apply_cam_preset(self.cam_preset_idx);
+                                self.show_mobile_actions = false;
+                            }
+                            if ui.add(egui::Button::new("Zen Mode").min_size(egui::vec2(96.0, 36.0))).clicked() {
+                                self.zen_mode = true;
+                                self.show_mobile_actions = false;
+                            }
+                            if ui.add(egui::Button::new("Lobby").min_size(egui::vec2(84.0, 36.0))).clicked() {
+                                self.show_mobile_actions = false;
+                                self.show_lobby = true;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 22.0, 0.84, deep_tint);
+        }
+
+        // 11C. DESTRUCTIVE ACTION CONFIRMATION MODAL (Prevents accidental 1-tap Resign / Abort / New Game / Sign Out!)
+        if let Some(act) = self.confirm_action {
+            let (title, body, confirm_lbl) = match act {
+                ConfirmAction::Resign => (
+                    "Resign Match?",
+                    "Are you sure you want to resign the current game?",
+                    "Yes, Resign",
+                ),
+                ConfirmAction::Abort => (
+                    "Abort Online Game?",
+                    "Abort this Lichess match before move 2 completes?",
+                    "Yes, Abort",
+                ),
+                ConfirmAction::NewGame => (
+                    "Start New Game?",
+                    "Your current match is still in progress. Start a new game?",
+                    "Start New",
+                ),
+                ConfirmAction::SignOut => (
+                    "Sign Out of Lichess?",
+                    "This will clear your saved Lichess API token from this device.",
+                    "Sign Out",
+                ),
+            };
+            let r = egui::Area::new(egui::Id::new("confirm_action_modal"))
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    modal_frame.show(ui, |ui| {
+                        ui.set_width((screen.width() - 48.0).clamp(250.0, 340.0));
+                        ui.label(
+                            egui::RichText::new(title)
+                                .strong()
+                                .size(15.5)
+                                .color(egui::Color32::from_rgb(255, 206, 118)),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(body).size(13.0));
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            let danger = egui::Button::new(
+                                egui::RichText::new(confirm_lbl)
+                                    .strong()
+                                    .color(egui::Color32::WHITE),
+                            )
+                            .min_size(egui::vec2(110.0, 36.0))
+                            .fill(egui::Color32::from_rgb(192, 46, 56))
+                            .rounding(10.0);
+                            if ui.add(danger).clicked() {
+                                self.confirm_action = None;
+                                match act {
+                                    ConfirmAction::Resign => {
+                                        if self.game_mode == GameMode::LichessOnline {
+                                            if let Some(gid) = self.online_game_id.clone() {
+                                                self.lichess.resign_game(&gid);
+                                            }
+                                        } else {
+                                            self.resigned_winner = Some(self.board.side.opp());
+                                            self.show_toast("Match Resigned");
+                                        }
+                                    }
+                                    ConfirmAction::Abort => {
+                                        if let Some(gid) = self.online_game_id.clone() {
+                                            self.lichess.abort_game(&gid);
+                                        }
+                                    }
+                                    ConfirmAction::NewGame => {
+                                        self.new_game(self.game_mode, self.player_color);
+                                    }
+                                    ConfirmAction::SignOut => {
+                                        self.lichess.sign_out();
+                                        self.lichess_token_input.clear();
+                                        self.online_ongoing.clear();
+                                        self.online_challenges.clear();
+                                        self.online_seeking = false;
+                                        self.online_seek_status.clear();
+                                        self.flush_settings_if_dirty(true);
+                                        self.show_toast("Signed out of Lichess (saved token cleared)");
+                                    }
+                                }
+                            }
+                            if ui
+                                .add(egui::Button::new("Cancel").min_size(egui::vec2(88.0, 36.0)))
+                                .clicked()
+                            {
+                                self.confirm_action = None;
+                            }
+                        });
+                    });
+                })
+                .response
+                .rect;
+            push_glass(glass, r, 22.0, 0.86, deep_tint);
+        }
+
+        // 12. PROMOTION PICKER (with piece glyphs + Cancel button!)
         if let Some((from, to)) = self.pending_promo {
             let r = egui::Area::new(egui::Id::new("promo_sheet"))
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
                     modal_frame.show(ui, |ui| {
-                        ui.label(egui::RichText::new("Promote Pawn:").strong().size(15.0));
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("Promote Pawn")
+                                    .strong()
+                                    .size(15.5)
+                                    .color(egui::Color32::from_rgb(248, 214, 122)),
+                            );
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("Cancel").clicked() {
+                                    self.pending_promo = None;
+                                }
+                            });
+                        });
+                        ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             for (pk, lbl) in [
-                                (PieceKind::Queen, "Queen"),
-                                (PieceKind::Rook, "Rook"),
-                                (PieceKind::Bishop, "Bishop"),
-                                (PieceKind::Knight, "Knight"),
+                                (PieceKind::Queen, "Q  Queen"),
+                                (PieceKind::Rook, "R  Rook"),
+                                (PieceKind::Bishop, "B  Bishop"),
+                                (PieceKind::Knight, "N  Knight"),
                             ] {
-                                if ui.button(lbl).clicked() {
+                                if ui
+                                    .add(
+                                        egui::Button::new(egui::RichText::new(lbl).strong().size(13.5))
+                                            .min_size(egui::vec2(78.0, 42.0))
+                                            .rounding(12.0),
+                                    )
+                                    .clicked()
+                                {
                                     let chosen = self.board.legal_moves().into_iter().find(|m| {
                                         m.from == from && m.to == to && m.promotion == Some(pk)
                                     });
@@ -7338,7 +8012,7 @@ impl ChivalryApp {
                 })
                 .response
                 .rect;
-            push_glass(glass, r, 22.0, 0.44, deep_tint);
+            push_glass(glass, r, 22.0, 0.84, deep_tint);
         }
 
         // 13. COMMAND PALETTE MODAL (Ctrl+K)
@@ -7410,9 +8084,13 @@ impl ChivalryApp {
                                     self.trigger_multi_pv();
                                 }
                                 "open_book" => {
-                                    self.show_ledger = true;
-                                    self.ledger_tab = LedgerTab::Book;
-                                    self.lichess.fetch_opening_book(self.board.to_fen(), self.book_masters);
+                                    if online_fair_play {
+                                        self.show_toast("Opening Explorer is disabled during live Lichess games (Fair Play)!");
+                                    } else {
+                                        self.show_ledger = true;
+                                        self.ledger_tab = LedgerTab::Book;
+                                        self.lichess.fetch_opening_book(self.board.to_fen(), self.book_masters);
+                                    }
                                 }
                                 "accuracy" => self.show_accuracy = true,
                                 "cycle_theme" => {
@@ -7685,7 +8363,7 @@ impl ApplicationHandler for ChivalryApp {
             return;
         }
         let attrs = WindowAttributes::default()
-            .with_title("Chivalry Chess v8.6 — Expansive Valley, Refined Warriors & Polished Boards")
+            .with_title("ChivalryChess v8.7 — 3D, HD-2D & Tournament Lichess War-Table")
             .with_inner_size(winit::dpi::LogicalSize::new(1360.0, 860.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         let egui_state = egui_winit::State::new(
@@ -7708,9 +8386,31 @@ impl ApplicationHandler for ChivalryApp {
     #[cfg(target_os = "android")]
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
         self.sound.set_suspended(true);
+        self.sound.hide_soft_input();
+        self.ime_shown = false;
         self.flush_settings_if_dirty(true);
+        // Drop GPU renderer AND reset egui_ctx + 2D piece atlas so resumed() re-uploads all font & piece textures cleanly!
         self.renderer = None;
         self.egui_state = None;
+        self.lichess_atlas = None;
+        self.egui_ctx = egui::Context::default();
+        apply_dark_glass_theme(&self.egui_ctx);
+        let mut style = (*self.egui_ctx.style()).clone();
+        style.spacing.button_padding = egui::vec2(11.0, 6.0);
+        style.spacing.item_spacing = egui::vec2(6.0, 6.0);
+        style.text_styles.insert(
+            egui::TextStyle::Button,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Body,
+            egui::FontId::new(13.5, egui::FontFamily::Proportional),
+        );
+        style.text_styles.insert(
+            egui::TextStyle::Small,
+            egui::FontId::new(12.0, egui::FontFamily::Proportional),
+        );
+        self.egui_ctx.set_style(style);
         self.window = None;
     }
 
@@ -7901,7 +8601,9 @@ impl ApplicationHandler for ChivalryApp {
                                 }
                             } else if let Some(prev_p) = prev {
                                 let d = p - prev_p;
-                                if (p - self.drag_origin_px).length() > 14.0 && !self.cam_locked {
+                                let scale = self.window.as_ref().map(|w| w.scale_factor() as f32).unwrap_or(1.0);
+                                let orbit_slop = (10.0 * scale).max(14.0);
+                                if (p - self.drag_origin_px).length() > orbit_slop && !self.cam_locked {
                                     self.orbit_dragging = true;
                                     self.cam_yaw -= d.x * 0.0055;
                                     self.cam_pitch = (self.cam_pitch + d.y * 0.0048).clamp(0.22, 1.46);
@@ -7919,6 +8621,9 @@ impl ApplicationHandler for ChivalryApp {
                             let was_orbit = self.orbit_dragging;
                             self.orbit_dragging = false;
                             let dragged = self.dragging_sq.take();
+                            let scale = self.window.as_ref().map(|w| w.scale_factor() as f32).unwrap_or(1.0);
+                            let tap_slop = (10.0 * scale).max(12.0);
+                            let moved_dist = (p - self.drag_origin_px).length();
                             if !was_orbit
                                 && !consumed
                                 && !over_ui
@@ -7928,6 +8633,9 @@ impl ApplicationHandler for ChivalryApp {
                                     if let Some(from_sq) = dragged {
                                         if from_sq != sq {
                                             self.handle_square_tap(sq);
+                                        } else if moved_dist < tap_slop && self.drag_started_on_selected {
+                                            self.selected_sq = None;
+                                            self.legal_for_selected.clear();
                                         }
                                     } else {
                                         self.handle_square_tap(sq);
@@ -7955,6 +8663,9 @@ impl ApplicationHandler for ChivalryApp {
                         self.show_lobby = false;
                         self.show_accuracy = false;
                         self.show_mode_menu = false;
+                        self.show_mobile_actions = false;
+                        self.confirm_action = None;
+                        self.pending_promo = None;
                         self.pending_confirm = None;
                         return;
                     }

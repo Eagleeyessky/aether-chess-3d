@@ -191,6 +191,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-native-pc-
 
+      - name: Run Rust Unit Tests (perft, FIDE Rules, Puzzles & Cinema)
+        shell: pwsh
+        run: |
+          cargo test --manifest-path native-rs/Cargo.toml --lib --release -- --nocapture
+
       - name: Compile Pure Native Rust Windows Binary (DX12 / Vulkan + Liquid Glass Shader)
         shell: pwsh
         run: |
@@ -231,16 +236,16 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: Publish GitHub Release v8.6.0
+      - name: Publish GitHub Release v8.7.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -lh release-assets/
-          TAG="v8.6.0"
+          TAG="v8.7.0"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe --clobber
           else
             gh release create "$TAG" release-assets/ChivalryChess-release.apk release-assets/ChivalryChess-PC-Native.exe \
-              --title "CHIVALRY CHESS ${TAG} — EXPANSIVE CITADEL VALLEY, REFINED 3D WARRIORS & POLISHED BOARDS!" \
-              --notes "CHIVALRY CHESS ${TAG} — EXPANSIVE 3D MEDIEVAL VALLEY, REFINED 12 WARRIORS & MUSEUM-POLISHED 3D / 2D BOARDS (100% Pure Native Rust + wgpu 120Hz)! (1) Expansive Grand Siege Valley (+45-55% More Breathing Room Around Board): Widened the Council Terrace from r=12 -> r=17.6 and Outer Bastion to r=25.4, pushed colonnade columns, pavilions, weapon racks, braziers & banners generously back from the 8x8 board, broadened the Sapphire River Moat (r=25.4..36.8), relocated Agatha Cathedral Keep & Mason Forge Citadel to majestic z=±38.5 fortresses, and surrounded the 124-unit meadow valley with 32 towering snow-capped Alpine peaks (r=58..92, z_far=290); (2) Refined All 12 Agatha & Mason 3D Warriors: Added royal velvet Cap of Maintenance inside the White King's arched Imperial Crown, gold-damascened sunburst Krug disc on the Ottoman Sultan, pearl-tipped coronet & gold bodice stomacher on the White Queen, jeweled Boqta medallion on the Mongol Khatun, steel peytral cross & brass-studded steppe breastcollar on the Warhorses, crimson-gold hooded trim on the Dark Inquisitor, stepped buttresses on the White Donjon Rook, crimson horsehair plume on the War Chariot, crossed brass-buckled baldric on the Barbary Corsair, and cobalt-gold halberd tassel on the Agatha Pawn; (3) Polished 3D & 2D Chessboards: Upgraded 3D tiles to true 45° chamfered marble slabs with glossy Calacatta Ivory & Royal Emerald-Slate lacquer sheen, stepped ebony-walnut & triple mitered brass War-Table chassis, and added sunlit top-left micro-bevels + bottom-right depth shading + subtle central-4 tactical dots to Lichess 2D!"
+              --title "CHIVALRYCHESS ${TAG} — MOBILE HUD, ANDROID LIFECYCLE & IME, FAIR PLAY & VERIFIED TACTICS" \
+              --notes "CHIVALRYCHESS ${TAG} — Tier 1 Reliability, Mobile UX, Fair Play & Chess Correctness Overhaul (100% Pure Native Rust + wgpu): (1) Android Lifecycle & Input: Fixed suspend/resume UI font & 2D piece texture wipe, added Android soft keyboard (IME) + native input prompt + ClipboardManager paste + real WindowInsets cutout margins + Back-gesture dismissal + desktop egui-winit clipboard/links; (2) Mobile Match HUD (<980dp): Replaced hardcoded faction labels with real player names, material delta, low-time red alerts, mobile eval strip, accessible Match Actions sheet (Resign, Offer/Accept/Decline Draw, Abort, Chat, Report, Zen), and confirmation modals for destructive taps; (3) Lichess Fair-Play Lockdowns: Automatically hides Eval Bar, disables Heatmap/Threat Radar, and blocks manual Opening Book / FEN / PGN / Branch during active online matches; (4) Chess Rules & Puzzles: Added threefold repetition (game + AI search), FIDE insufficient-material & timeout-vs-insufficient-material rules, strict FEN/castling checks, replaced all 7 broken built-in puzzles with 10 verified tactics, fixed Lichess Daily Puzzle initial_ply+1 & state reset, and stopped Reveal from inflating streaks; (5) Input & Modal Fixes + CI Tests: Fixed stuck 2D off-board drag drops, interactive modal scrim, cancellable Pawn Promotion with piece badges, second-tap confirm_moves (including LichessOnline), DPI-scaled touch orbit slop, HD-2D coords + Vision Blitz 2D coord hiding, and automated perft/rules/puzzle cargo test gate in CI!"
           fi
