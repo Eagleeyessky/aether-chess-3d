@@ -1,5 +1,5 @@
 [package]
-name = "crownbreaker-pc"
+name = "chivalry-chess-pc"
 version = "4.3.0"
 edition = "2021"
 description = "CHIVALRY CHESS — Native Rust Windows PC Edition (4K 3D, HD-2D & Lichess War-Table)"

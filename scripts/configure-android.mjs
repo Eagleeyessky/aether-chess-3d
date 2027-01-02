@@ -48,14 +48,14 @@ if (fs.existsSync(manifestPath)) {
       '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.VIBRATE" />'
     );
   }
-  // Add deep-link intent-filter for native Lichess OAuth2 PKCE callback (crownbreaker://oauth)
-  if (!m.includes('android:scheme="crownbreaker"')) {
+  // Add deep-link intent-filter for native Lichess OAuth2 PKCE callback (chivalrychess://oauth)
+  if (!m.includes('android:scheme="chivalrychess"')) {
     const oauthIntent = `
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="crownbreaker" android:host="oauth" />
+                <data android:scheme="chivalrychess" android:host="oauth" />
             </intent-filter>
         </activity>`;
     m = m.replace(/<\/activity>/, oauthIntent);
@@ -65,10 +65,10 @@ if (fs.existsSync(manifestPath)) {
 }
 
 // 4. Write True 120Hz Android 13 Immersive MainActivity.java
-const mainActPath = 'android/app/src/main/java/com/crownbreaker/chess/MainActivity.java';
+const mainActPath = 'android/app/src/main/java/com/chivalrychess/chess/MainActivity.java';
 fs.mkdirSync(path.dirname(mainActPath), { recursive: true });
 
-const mainActJava = `package com.crownbreaker.chess;
+const mainActJava = `package com.chivalrychess.chess;
 
 import android.app.GameManager;
 import android.app.GameState;
@@ -107,7 +107,7 @@ public class MainActivity extends BridgeActivity {
     private SurfaceView refreshVoterView = null;
     private Surface voterSurface = null;
 
-    private class CrownbreakerNativeBridge {
+    private class ChivalryChessNativeBridge {
         @JavascriptInterface
         public void openExternalUrl(String url) {
             runOnUiThread(() -> {
@@ -177,7 +177,7 @@ public class MainActivity extends BridgeActivity {
     private void tuneWebViewFor120Hz() {
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView wv = this.bridge.getWebView();
-            wv.addJavascriptInterface(new CrownbreakerNativeBridge(), "CrownbreakerNative");
+            wv.addJavascriptInterface(new ChivalryChessNativeBridge(), "ChivalryChessNative");
             // Keep LAYER_TYPE_NONE on a FLAG_HARDWARE_ACCELERATED window so HWUI skips
             // allocating a redundant 2560x1600 offscreen FBO copy every frame!
             wv.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -265,7 +265,7 @@ public class MainActivity extends BridgeActivity {
     private void captureOAuthIntent(Intent intent) {
         if (intent == null) return;
         Uri data = intent.getData();
-        if (data != null && "crownbreaker".equals(data.getScheme()) && "oauth".equals(data.getHost())) {
+        if (data != null && "chivalrychess".equals(data.getScheme()) && "oauth".equals(data.getHost())) {
             pendingOAuthUrl = data.toString();
         }
     }
@@ -276,7 +276,7 @@ public class MainActivity extends BridgeActivity {
         pendingOAuthUrl = null;
         WebView wv = this.bridge.getWebView();
         wv.postDelayed(() -> wv.evaluateJavascript(
-            "(function(){ if(typeof window.__crownbreakerOAuthCallback==='function'){ window.__crownbreakerOAuthCallback(" + JSONObject.quote(urlToSend) + "); } })()",
+            "(function(){ if(typeof window.__chivalryChessOAuthCallback==='function'){ window.__chivalryChessOAuthCallback(" + JSONObject.quote(urlToSend) + "); } })()",
             null
         ), 280);
     }
@@ -358,7 +358,7 @@ public class MainActivity extends BridgeActivity {
                     return;
                 }
                 wv.evaluateJavascript(
-                    "(function(){ return typeof window.__crownbreakerHandleBack === 'function' ? !!window.__crownbreakerHandleBack() : false; })()",
+                    "(function(){ return typeof window.__chivalryChessHandleBack === 'function' ? !!window.__chivalryChessHandleBack() : false; })()",
                     value -> {
                         if ("true".equals(value)) {
                             return;
@@ -385,7 +385,7 @@ public class MainActivity extends BridgeActivity {
 fs.writeFileSync(mainActPath, mainActJava, 'utf8');
 console.log('Wrote True 120Hz Android 13 Immersive MainActivity.java.');
 
-// 5. Install Custom CROWNBREAKER Launcher Icons & Android 8-15 Adaptive Icon XML across all densities!
+// 5. Install Custom ChivalryChess Launcher Icons & Android 8-15 Adaptive Icon XML across all densities!
 const resDir = 'android/app/src/main/res';
 const densityMap = [
   ['mipmap-mdpi', 'icons/android-mdpi.png'],
@@ -406,7 +406,7 @@ for (const [dirName, srcFile] of densityMap) {
 if (fs.existsSync('icons/android-fg-432.png')) {
   const fgDir = path.join(resDir, 'drawable-nodpi');
   fs.mkdirSync(fgDir, { recursive: true });
-  fs.copyFileSync('icons/android-fg-432.png', path.join(fgDir, 'ic_launcher_crownbreaker_fg.png'));
+  fs.copyFileSync('icons/android-fg-432.png', path.join(fgDir, 'ic_launcher_chivalrychess_fg.png'));
 
   const valuesDir = path.join(resDir, 'values');
   fs.mkdirSync(valuesDir, { recursive: true });
@@ -426,8 +426,8 @@ if (fs.existsSync('icons/android-fg-432.png')) {
 
   const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
   fs.mkdirSync(anydpiDir, { recursive: true });
-  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@drawable/ic_launcher_crownbreaker_fg" />\n</adaptive-icon>\n`;
+  const adaptiveXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background" />\n    <foreground android:drawable="@drawable/ic_launcher_chivalrychess_fg" />\n</adaptive-icon>\n`;
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveXml, 'utf8');
-  console.log(`Installed custom CROWNBREAKER Adaptive Launcher Icons across ${installedIcons} densities + nodpi foreground.`);
+  console.log(`Installed custom ChivalryChess Adaptive Launcher Icons across ${installedIcons} densities + nodpi foreground.`);
 }

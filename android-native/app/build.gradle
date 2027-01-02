@@ -3,11 +3,11 @@ plugins {
 }
 
 android {
-    namespace 'com.crownbreaker.chess'
+    namespace 'com.chivalrychess.chess'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.crownbreaker.chess"
+        applicationId "com.chivalrychess.chess"
         minSdk 26
         targetSdk 33
         versionCode 860

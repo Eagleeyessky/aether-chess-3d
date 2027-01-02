@@ -36,7 +36,7 @@ const result = await build({
   target: ['es2020', 'chrome80'],
   minify: true,
   sourcemap: false,
-  define: { __CROWNBREAKER_BUNDLED__: 'true' },
+  define: { __CHIVALRYCHESS_BUNDLED__: 'true' },
   outfile: path.join(outDir, 'app.bundle.js'),
   metafile: true,
 });

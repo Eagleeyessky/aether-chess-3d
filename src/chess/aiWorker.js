@@ -1,4 +1,4 @@
-// CROWNBREAKER Off-Thread 0x88 Web Worker Chess AI Engine
+// ChivalryChess Off-Thread 0x88 Web Worker Chess AI Engine
 // Zero-allocation packed moves, Zobrist Transposition Table, Iterative Deepening,
 // Quiescence Search, Null-Move Pruning, LMR, Killer/History Ordering, Tapered PeSTO MG/EG Eval & Opening Book!
 

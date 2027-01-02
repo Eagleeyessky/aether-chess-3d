@@ -113,7 +113,7 @@ jobs:
 
       - name: Zipalign & Sign Release APK (v1 + v2 + v3 Persistent Keystore)
         env:
-          CROWNBREAKER_KEYSTORE_B64: ${{ secrets.CROWNBREAKER_KEYSTORE_B64 }}
+          CHIVALRYCHESS_KEYSTORE_B64: ${{ secrets.CHIVALRYCHESS_KEYSTORE_B64 || secrets.CROWNBREAKER_KEYSTORE_B64 }}
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           BUILD_TOOLS=$(ls -d "$SDK/build-tools/"* | sort -V | tail -n 1)
@@ -124,24 +124,24 @@ jobs:
             exit 1
           fi
 
-          if [ -n "$CROWNBREAKER_KEYSTORE_B64" ]; then
-            echo "Using persistent Crownbreaker release keystore from GitHub Secrets (in-place updates enabled!)"
-            printf "%s" "$CROWNBREAKER_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > crownbreaker-release.p12
-            KS_FILE="crownbreaker-release.p12"
+          if [ -n "$CHIVALRYCHESS_KEYSTORE_B64" ]; then
+            echo "Using persistent ChivalryChess release keystore from GitHub Secrets (in-place updates enabled!)"
+            printf "%s" "$CHIVALRYCHESS_KEYSTORE_B64" | tr -d '\r\n' | base64 -d > chivalrychess-release.p12
+            KS_FILE="chivalrychess-release.p12"
             KS_TYPE="PKCS12"
             keytool -list -keystore "$KS_FILE" -storetype PKCS12 -storepass crownbreaker2026 | head -n 12
           else
-            echo "No CROWNBREAKER_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
+            echo "No CHIVALRYCHESS_KEYSTORE_B64 secret found — generating temporary fallback keystore..."
             keytool -genkeypair -v \
-              -keystore crownbreaker-release.jks \
-              -alias crownbreaker \
+              -keystore chivalrychess-release.jks \
+              -alias chivalrychess \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
               -storepass crownbreaker2026 \
               -keypass crownbreaker2026 \
               -dname "CN=ChivalryChess, OU=Studio, O=ChivalryChess, L=Earth, S=Web, C=US"
-            KS_FILE="crownbreaker-release.jks"
+            KS_FILE="chivalrychess-release.jks"
             KS_TYPE="JKS"
           fi
 

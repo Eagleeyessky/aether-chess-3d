@@ -10,7 +10,7 @@ function getAIWorker() {
   if (aiWorker) return aiWorker;
   try {
     // eslint-disable-next-line no-undef
-    const isBundled = typeof __CROWNBREAKER_BUNDLED__ !== 'undefined' && __CROWNBREAKER_BUNDLED__;
+    const isBundled = typeof __CHIVALRYCHESS_BUNDLED__ !== 'undefined' && __CHIVALRYCHESS_BUNDLED__;
     aiWorker = isBundled
       ? new Worker('./ai.worker.js')
       : new Worker('./src/chess/aiWorker.js', { type: 'module' });

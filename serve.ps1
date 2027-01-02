@@ -27,7 +27,7 @@ $prefix = "http://localhost:$Port/"
 $listener.Prefixes.Add($prefix)
 $listener.Start()
 
-Write-Host "CROWNBREAKER server running at $prefix" -ForegroundColor Cyan
+Write-Host "ChivalryChess server running at $prefix" -ForegroundColor Cyan
 Write-Host "Serving directory: $Root" -ForegroundColor DarkGray
 Write-Host "Press Ctrl+C to stop." -ForegroundColor Yellow
 

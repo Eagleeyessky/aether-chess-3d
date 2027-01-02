@@ -1,4 +1,4 @@
-package com.crownbreaker.chess;
+﻿package com.chivalrychess.chess;
 
 import android.app.GameManager;
 import android.app.GameState;

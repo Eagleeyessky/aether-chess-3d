@@ -21,15 +21,15 @@ const WINDOW_ICON_PNG: &[u8] = include_bytes!("../../icons/icon-192.png");
 
 const INIT_BRIDGE_SCRIPT: &str = r#"
 (function() {
-  if (window.CrownbreakerDesktop) return;
-  window.CrownbreakerNative = {
+  if (window.ChivalryChessDesktop) return;
+  window.ChivalryChessNative = {
     openExternalUrl: function(url) {
       if (typeof url === 'string' && (url.indexOf('https://') === 0 || url.indexOf('http://') === 0)) {
         window.ipc.postMessage('open:' + url);
       }
     }
   };
-  window.CrownbreakerDesktop = {
+  window.ChivalryChessDesktop = {
     isDesktop: true,
     runtime: 'rust',
     platform: 'win32',
@@ -66,7 +66,7 @@ fn app_data_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let dir = base.join("Crownbreaker");
+    let dir = base.join("ChivalryChess");
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -461,7 +461,7 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
 
     let port = start_embedded_server(proxy.clone())
-        .expect("Failed to bind local Crownbreaker loopback server");
+        .expect("Failed to bind local ChivalryChess loopback server");
     let server_url = format!("http://127.0.0.1:{}/", port);
 
     let mut builder = WindowBuilder::new()
@@ -475,7 +475,7 @@ fn main() -> wry::Result<()> {
         builder = builder.with_window_icon(Some(icon));
     }
 
-    let window = builder.build(&event_loop).expect("Failed to create Crownbreaker window");
+    let window = builder.build(&event_loop).expect("Failed to create ChivalryChess window");
     apply_windows_dark_titlebar(&window);
 
     // Clamp non-maximized initial size to 90% of the active monitor's logical resolution (ideal for 1080p/1220p HiDPI!)
@@ -547,7 +547,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(UserEvent::OAuthCallback(cb_url)) => {
                 window.set_focus();
                 let script = format!(
-                    "if (window.__crownbreakerOAuthCallback) {{ window.__crownbreakerOAuthCallback({}); }}",
+                    "if (window.__chivalryChessOAuthCallback) {{ window.__chivalryChessOAuthCallback({}); }}",
                     js_string_literal(&cb_url)
                 );
                 let _ = webview.evaluate_script(&script);

@@ -1,4 +1,4 @@
-# Local Android APK Builder for Aether Chess (requires Node.js 20+, JDK 17+, and Android SDK)
+# Local Android APK Builder for ChivalryChess (requires Node.js 20+, JDK 17+, and Android SDK)
 $ErrorActionPreference = 'Stop'
 
 Write-Host "Checking prerequisites..." -ForegroundColor Cyan
@@ -41,6 +41,6 @@ try {
 
 $apk = ".\android\app\build\outputs\apk\debug\app-debug.apk"
 if (Test-Path $apk) {
-    Copy-Item $apk ".\AetherChess-debug.apk" -Force
-    Write-Host "SUCCESS! APK generated at: $((Resolve-Path '.\AetherChess-debug.apk').Path)" -ForegroundColor Green
+    Copy-Item $apk ".\ChivalryChess-debug.apk" -Force
+    Write-Host "SUCCESS! APK generated at: $((Resolve-Path '.\ChivalryChess-debug.apk').Path)" -ForegroundColor Green
 }

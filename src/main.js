@@ -19,10 +19,10 @@ import {
   computeControlHeatmap,
 } from './chess/engine.js';
 
-const SETTINGS_KEY = 'aether_chess_settings_v2';
-const AUTOSAVE_KEY = 'aether_chess_autosave_v1';
+const SETTINGS_KEY = 'chivalry_chess_settings_v2';
+const AUTOSAVE_KEY = 'chivalry_chess_autosave_v1';
 
-class AetherChessApp {
+class ChivalryChessApp {
   constructor() {
     this.chess = new Chess();
     this.sound = new SoundEngine();
@@ -200,7 +200,7 @@ class AetherChessApp {
       this.match.aiLevel = data.aiLevel || 2;
       this.match.myColor = data.myColor || 'w';
       this.match.white = data.white || { name: 'You', rating: 'Commander' };
-      this.match.black = data.black || { name: 'Aether Tactician', rating: 'Club' };
+      this.match.black = data.black || { name: 'Chivalry Tactician', rating: 'Club' };
       this.match.clocks = {
         ...(data.clocks || { w: 600000, b: 600000, initialMs: 600000, incW: 0, incB: 0, active: true }),
         lastTick: performance.now(),
@@ -331,8 +331,8 @@ class AetherChessApp {
       gpuNote.textContent = `${modeLabel} • ${w}×${h} • ${pipe} • ${hz}${draws}`;
       return;
     }
-    const desktopRuntime = typeof window !== 'undefined' ? window.CrownbreakerDesktop?.runtime : null;
-    const isPcDesktop = !!(typeof window !== 'undefined' && window.CrownbreakerDesktop);
+    const desktopRuntime = typeof window !== 'undefined' ? window.ChivalryChessDesktop?.runtime : null;
+    const isPcDesktop = !!(typeof window !== 'undefined' && window.ChivalryChessDesktop);
     const tier = desktopRuntime === 'rust'
       ? (this.scene.isIntegratedDesktop ? 'Chivalry Chess PC (Rust • Direct iGPU Fast-Path)' : 'Chivalry Chess PC (Rust • 4K HDR)')
       : isPcDesktop
@@ -457,8 +457,8 @@ class AetherChessApp {
   }
 
   async boot() {
-    // Native Android OAuth2 PKCE deep-link callback bridge (crownbreaker://oauth?code=...)
-    window.__crownbreakerOAuthCallback = async (callbackUrl) => {
+    // Native Android OAuth2 PKCE deep-link callback bridge (chivalrychess://oauth?code=...)
+    window.__chivalryChessOAuthCallback = async (callbackUrl) => {
       try {
         const ok = await this.lichess.handleOAuthCallbackUrl(callbackUrl);
         if (ok && this.lichess.account) {
@@ -2719,8 +2719,8 @@ class AetherChessApp {
     document.getElementById('btn-open-lichess').addEventListener('click', () => {
       const fen = encodeURIComponent(this.getViewChess().fen()).replace(/%20/g, '_');
       const url = `https://lichess.org/analysis/${fen}`;
-      if (window.CrownbreakerNative && typeof window.CrownbreakerNative.openExternalUrl === 'function') {
-        window.CrownbreakerNative.openExternalUrl(url);
+      if (window.ChivalryChessNative && typeof window.ChivalryChessNative.openExternalUrl === 'function') {
+        window.ChivalryChessNative.openExternalUrl(url);
       } else {
         window.open(url, '_blank', 'noopener');
       }
@@ -2888,7 +2888,7 @@ class AetherChessApp {
     });
 
     // Android 13 Predictive Back bridge: close open modals / Ledger drawer / selection cleanly before allowing exit!
-    window.__crownbreakerHandleBack = () => {
+    window.__chivalryChessHandleBack = () => {
       const openModal = document.querySelector('.modal-backdrop:not(.hidden)');
       if (openModal) {
         this.ui.hideAllModals();
@@ -3071,8 +3071,8 @@ class AetherChessApp {
   }
 
   toggleFullscreen() {
-    if (window.CrownbreakerDesktop && typeof window.CrownbreakerDesktop.toggleFullscreen === 'function') {
-      window.CrownbreakerDesktop.toggleFullscreen();
+    if (window.ChivalryChessDesktop && typeof window.ChivalryChessDesktop.toggleFullscreen === 'function') {
+      window.ChivalryChessDesktop.toggleFullscreen();
       return;
     }
     if (!document.fullscreenElement) {
@@ -3083,8 +3083,8 @@ class AetherChessApp {
   }
 }
 
-window.aetherApp = new AetherChessApp();
+window.chivalryChessApp = new ChivalryChessApp();
 
-if ('serviceWorker' in navigator && !window.Capacitor && !window.CrownbreakerDesktop && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+if ('serviceWorker' in navigator && !window.Capacitor && !window.ChivalryChessDesktop && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }

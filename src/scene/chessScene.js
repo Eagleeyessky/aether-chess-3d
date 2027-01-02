@@ -340,9 +340,9 @@ export class ChessScene {
     setPieceDetailLevel(this.isMobile && !this.isFlagshipMobile);
 
     // Read real Android hardware display Hz from MainActivity bridge when available
-    if (typeof window !== 'undefined' && window.CrownbreakerNative && typeof window.CrownbreakerNative.getDisplayHz === 'function') {
+    if (typeof window !== 'undefined' && window.ChivalryChessNative && typeof window.ChivalryChessNative.getDisplayHz === 'function') {
       try {
-        const nativeHz = Number(window.CrownbreakerNative.getDisplayHz());
+        const nativeHz = Number(window.ChivalryChessNative.getDisplayHz());
         if (nativeHz >= 60 && nativeHz <= 240) {
           this.detectedHz = nativeHz;
           this._hasNativeDisplayHz = true;

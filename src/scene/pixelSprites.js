@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// CROWNBREAKER v2.6 — Articulated 4-Frame High-Detail Historical 64x88 HD-2D Pixel-Art Sprite Engine!
+// ChivalryChess v2.6 — Articulated 4-Frame High-Detail Historical 64x88 HD-2D Pixel-Art Sprite Engine!
 // Frames 0-1: Crisp idle breathing & glint | Frames 2-3: Active Walking / Running / Galloping / Rolling stride!
 // WHITE (Western European Kingdom):
 //   Pawn: Western Infantry Soldier | Rook: European Stone Fortress Tower

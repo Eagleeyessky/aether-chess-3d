@@ -36,7 +36,7 @@ pub fn android_main(android_app: winit::platform::android::activity::AndroidApp)
     let act_ptr = android_app.activity_as_ptr();
     let data_dir = android_app
         .internal_data_path()
-        .unwrap_or_else(|| std::path::PathBuf::from("/data/data/com.crownbreaker.chess/files"));
+        .unwrap_or_else(|| std::path::PathBuf::from("/data/data/com.chivalrychess.chess/files"));
     let event_loop = EventLoop::builder()
         .with_android_app(android_app)
         .build()

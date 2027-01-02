@@ -2,9 +2,9 @@
 
 const LICHESS_HOST = 'https://lichess.org';
 const EXPLORER_HOST = 'https://explorer.lichess.ovh';
-const STORAGE_TOKEN_KEY = 'aether_lichess_token';
-const STORAGE_PKCE_KEY = 'aether_lichess_pkce_verifier';
-const CLIENT_ID = 'crownbreaker-3d-client';
+const STORAGE_TOKEN_KEY = 'chivalry_lichess_token';
+const STORAGE_PKCE_KEY = 'chivalry_lichess_pkce_verifier';
+const CLIENT_ID = 'chivalry-chess-3d-client';
 const SCOPES = 'board:play challenge:read challenge:write puzzle:read';
 
 function base64UrlEncode(buffer) {
@@ -61,10 +61,10 @@ export class LichessClient {
 
   getOAuthRedirectUri() {
     const isAndroidNative = !!(typeof window !== 'undefined' && window.Capacitor);
-    return isAndroidNative ? 'crownbreaker://oauth' : `${window.location.origin}${window.location.pathname}`;
+    return isAndroidNative ? 'chivalrychess://oauth' : `${window.location.origin}${window.location.pathname}`;
   }
 
-  // OAuth2 PKCE Redirect Login (uses native system browser + crownbreaker://oauth deep link on Android!)
+  // OAuth2 PKCE Redirect Login (uses native system browser + chivalrychess://oauth deep link on Android!)
   async startOAuthLogin() {
     const { verifier, challenge } = await generatePKCE();
     try { localStorage.setItem(STORAGE_PKCE_KEY, verifier); } catch { /* ignore */ }
@@ -79,8 +79,8 @@ export class LichessClient {
       code_challenge: challenge,
     });
     const authUrl = `${LICHESS_HOST}/oauth?${params.toString()}`;
-    if (window.CrownbreakerNative && typeof window.CrownbreakerNative.openExternalUrl === 'function') {
-      window.CrownbreakerNative.openExternalUrl(authUrl);
+    if (window.ChivalryChessNative && typeof window.ChivalryChessNative.openExternalUrl === 'function') {
+      window.ChivalryChessNative.openExternalUrl(authUrl);
     } else {
       window.location.href = authUrl;
     }
@@ -95,11 +95,11 @@ export class LichessClient {
     const verifier = localStorage.getItem(STORAGE_PKCE_KEY) || sessionStorage.getItem(STORAGE_PKCE_KEY);
     if (!verifier) return false;
 
-    const redirectUri = rawUrl.startsWith('crownbreaker://')
-      ? 'crownbreaker://oauth'
+    const redirectUri = rawUrl.startsWith('chivalrychess://')
+      ? 'chivalrychess://oauth'
       : `${url.origin}${url.pathname}`;
 
-    if (!rawUrl.startsWith('crownbreaker://')) {
+    if (!rawUrl.startsWith('chivalrychess://')) {
       url.searchParams.delete('code');
       url.searchParams.delete('state');
       window.history.replaceState({}, document.title, url.toString());

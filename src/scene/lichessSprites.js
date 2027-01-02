@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// CROWNBREAKER v2.9 — Ultra-Crisp 256x256 High-DPI Grandmaster Staunton Vector Piece Set for Lichess Mode!
+// ChivalryChess v2.9 — Ultra-Crisp 256x256 High-DPI Grandmaster Staunton Vector Piece Set for Lichess Mode!
 // Anti-aliased smooth Bézier silhouettes with warm studio directional gradients, refined inner engraving,
 // and soft contact drop shadow so Lichess Tournament Mode looks razor-sharp at 2K/4K & 120Hz!
 
